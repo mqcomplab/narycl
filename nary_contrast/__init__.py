@@ -1,0 +1,3 @@
+r"""
+nary_contrast
+"""
