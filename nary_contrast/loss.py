@@ -24,7 +24,7 @@ def supcon(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
 
     # Perform mean of the log probabilities, only over positive samples
     # We consider positive samples to be those that have the same label
-    same_label = (labels.unsqueeze(0) == labels.unsqueeze(1))
+    same_label = labels.unsqueeze(0) == labels.unsqueeze(1)
     same_label.fill_diagonal_(False)
 
     # Technically there must be at least one positive sample for each anchor, which
