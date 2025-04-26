@@ -26,9 +26,12 @@ class MsdSim(Sim):
 
 # Since we do this calculation in parallel over all pairs, this is
 # expected to be the memory and compute bottleneck
-def pairwise_msd_sim(z: Tensor, tau: float) -> Tensor:
+def pairwise_msd_sim(z: Tensor, tau: float, scale: bool = True) -> Tensor:
     z = torch_normalize(z, dim=1)
-    return (z.unsqueeze(0) - z.unsqueeze(1)).pow(2).mean(dim=-1) / tau
+    val = (z.unsqueeze(0) - z.unsqueeze(1)).pow(2).mean(dim=-1)
+    if scale:
+        val = 1 - val
+    return val / tau
 
 
 def pairwise_cos_sim(z: Tensor, tau: float) -> Tensor:

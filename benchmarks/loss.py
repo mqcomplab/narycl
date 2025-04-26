@@ -11,10 +11,10 @@ from nary_contrast.loss import (
 
 
 # 8 classes beats supcon (barely)
-classes = 20
-batch_size = 10000
+classes = 5
+batch_size = 8000
 runs_num = 100
-feat_num = 2048
+feat_num = 1048
 warm_up_percent = 0.1
 
 
