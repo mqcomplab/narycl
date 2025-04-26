@@ -20,7 +20,8 @@ warm_up_percent = 0.1
 
 for fn, device in itertools.product(
     # (supcon_loss, parallel_msd_loss, precalc_msd_loss, simple_msd_loss), ("cuda",)
-    (supcon_cos_loss, precalc_nary_msd_loss, simple_nary_msd_loss), ("cuda",)
+    (supcon_cos_loss, precalc_nary_msd_loss, simple_nary_msd_loss),
+    ("cuda",),
 ):
     for _ in range(int(runs_num * warm_up_percent)):
         z = torch.randn((batch_size, feat_num), requires_grad=True, device=device)
@@ -44,7 +45,7 @@ for fn, device in itertools.product(
 
         times.append(time.perf_counter() - _start)
     median_time = np.median(times)
-    max_mem_alloc = np.max(mems) / 1024 ** 2
+    max_mem_alloc = np.max(mems) / 1024**2
     parts = [
         f"loss={fn.__name__}",
         f"{device=}",

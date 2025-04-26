@@ -1,4 +1,4 @@
-import typing as tp
+# type: ignore
 from numpy.typing import NDArray
 import numpy as np
 
