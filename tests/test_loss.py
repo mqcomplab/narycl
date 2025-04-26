@@ -1,0 +1,61 @@
+import torch
+import pytorch_lightning
+from nary_contrast.loss import (
+    supcon_cos_loss,
+    simple_nary_msd_loss,
+    parallel_nary_msd_loss,
+    precalc_nary_msd_loss,
+)
+
+
+def test_supcon() -> None:
+    pytorch_lightning.seed_everything(1234, verbose=False)
+    x = torch.randn((6, 3))
+    m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
+    z = x * m
+    labels = torch.tensor([0, 1, 0, 1, 2, 2])
+    loss = supcon_cos_loss(z, labels)
+    loss.backward()
+
+    # Acceptance test for the loss
+    torch.testing.assert_close(loss.item(), 7.02671671)
+    # Backwards should give sensible results
+    expect_grad = torch.tensor([[-0.58845568, -1.10843456, 1.69689035]])
+    torch.testing.assert_close(m.grad, expect_grad)
+
+    # Supcon loss when all labels are different should be 0
+    labels = torch.tensor([0, 1, 2, 3])
+    x = torch.randn((4, 3))
+    m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
+    z = x * m
+    loss = supcon_cos_loss(z, labels)
+    torch.testing.assert_close(loss.item(), 0.0)
+
+
+def test_simple_msd() -> None:
+    pytorch_lightning.seed_everything(1234, verbose=False)
+    x = torch.randn((6, 3))
+    m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
+    z = x * m
+    labels = torch.tensor([0, 1, 0, 1, 2, 2])
+    loss = simple_nary_msd_loss(z, labels)
+    loss.backward()
+
+    # Acceptance test for the loss
+    torch.testing.assert_close(loss.item(), -2.29701447)
+    # Backwards should give sensible results
+    expect_grad = torch.tensor([[1.03371906, -1.27612305, 0.24240385]])
+    torch.testing.assert_close(m.grad, expect_grad)
+
+
+def test_equal_msd_impl() -> None:
+    pytorch_lightning.seed_everything(1234, verbose=False)
+    x = torch.randn((6, 3))
+    m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
+    z = x * m
+    labels = torch.tensor([0, 1, 0, 1, 2, 2])
+    loss1 = simple_nary_msd_loss(z, labels)
+    loss2 = precalc_nary_msd_loss(z, labels)
+    loss3 = parallel_nary_msd_loss(z, labels)
+    torch.testing.assert_close(loss1, loss2)
+    torch.testing.assert_close(loss1, loss3)
