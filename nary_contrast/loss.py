@@ -1,3 +1,9 @@
+r"""Different losses used for contrastive learning
+
+SupCon loss allows arbitrary similarity matrix calculators, NaryMsdLoss uses mean
+squared deviation. Both functional and object oriented (`torch.nn.Module`) API are
+provided.
+"""
 import typing as tp
 import torch
 from torch import Tensor

@@ -1,3 +1,9 @@
+r"""Pairwise similarity calculators
+
+Transform latent vectors of shape (batch_num feat_num) to symmetric similarity
+matrices of shape (batch_num batch_num). Both functional and object oriented
+(`torch.nn.Module`) API are provided.
+"""
 import torch
 from torch import Tensor
 from torch.nn.functional import normalize as torch_normalize
