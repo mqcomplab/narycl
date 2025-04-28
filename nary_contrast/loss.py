@@ -110,14 +110,23 @@ def _msd(z: Tensor, add_factor: bool = False) -> Tensor:
     return out
 
 
-# I'm not sure at all that this makes good sense
 def _inter_msd(z0: Tensor, z1: Tensor) -> Tensor:
-    num_z0 = z0.shape[0]
-    num_z1 = z1.shape[0]
+    N0 = z0.shape[0]
+    N1 = z1.shape[0]
+    N = N0 + N1
     z = torch.cat((z0, z1), dim=0)
-    total = num_z0 + num_z1
-    out = _msd(z) * total**2 - _msd(z0) * num_z0**2 - _msd(z1) * num_z1**2
-    return out / (num_z0 * num_z1)
+    # This calculation is numerically problematic
+    # O(N^2) - O(N^2) - O(N^2), subtraction of numbers that are potentially
+    # very similar and large (msd is ~ 1)
+    # example: np.float32(1.0000001e8) - np.float32(1.000000e8)
+    return (_msd(z) * N**2 - _msd(z0) * N0**2 - _msd(z1) * N1**2) / (N0 * N1)
+
+
+# This is cuadratic in memory, but simpler, and not numerically problematic
+# It is less demanding in memory than the supcon loss if there are many classes,
+# but not by much
+def _alt_inter_msd(z0: Tensor, z1: Tensor) -> Tensor:
+    return 2 * (z0.unsqueeze(0) * z1.unsqueeze(1)).sum() / len(z0) / len(z1)
 
 
 def _precalc_inter_msd(
