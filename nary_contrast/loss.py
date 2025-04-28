@@ -4,6 +4,7 @@ SupCon loss allows arbitrary similarity matrix calculators, NaryMsdLoss uses mea
 squared deviation. Both functional and object oriented (`torch.nn.Module`) API are
 provided.
 """
+
 import typing as tp
 import torch
 from torch import Tensor
