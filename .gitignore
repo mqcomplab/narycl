@@ -53,3 +53,7 @@ nohup.out
 
 # language server
 .ccls-cache
+
+# pytorch
+*.pkl
+*.pt
