@@ -26,7 +26,7 @@ class Tokenizer:
 
 # Taken from SmilesPE
 # https://pubs.acs.org/doi/full/10.1021/acs.jcim.0c01127
-_PATTERN = r"(\[[^\]]+]|Br?|Cl?|N|O|S|P|F|I|b|c|n|o|s|p|\(|\)|\.|=|#|-|\+|\\\\|\/|:|~|@|\?|>|\*|\$|\%[0-9]{2}|[0-9])"
+_PATTERN = r"(\[[^\]]+]|Br?|Cl?|N|O|S|P|F|I|b|c|n|o|s|p|\(|\)|\.|=|#|-|\+|\\\\|\/|:|~|@|\?|>|\*|\$|\%[0-9]{2}|[0-9])"  # noqa: E501
 SMILES_REGEX = re.compile(_PATTERN)
 # """
 # Tokenize a SMILES molecule at atom-level:
