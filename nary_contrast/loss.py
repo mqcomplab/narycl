@@ -156,7 +156,7 @@ def precalc_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor
         for j, b in enumerate(other_labels):
             z_ab = z[labels_a | (labels == b)]
             msd_ab = msd(z_ab)
-            denom = (za.size(0) * (z_ab.size(0) - za.size(0)) * tau)
+            denom = za.size(0) * (z_ab.size(0) - za.size(0)) * tau
             terms[j] = (msd_ab - msds[a] - msds[b]) / denom
         loss += (_msd - torch.logsumexp(terms, dim=0)) / za.size(0)
     return -loss
