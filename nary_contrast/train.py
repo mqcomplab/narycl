@@ -48,7 +48,7 @@ elif LAMBDA is None:
 
 model = SimpleLstmAutoEnc(vocab_len=len(CHEMBL_33_VOCAB)).to(device)
 ds = SmilesDataset.from_smiles_csv(
-    Path(Path(__file__).parent, "resources", "chembl-33-fix.csv")
+    Path(Path(__file__).parent, "resources", "chembl-33-smiles.csv")
 )
 
 dl = DataLoader(ds, batch_size=BATCH_SIZE, shuffle=True, collate_fn=collate)
@@ -61,7 +61,7 @@ contrast_loss_fn: torch.nn.Module
 if contrast_kind is ContrastKind.SUPCON:
     contrast_loss_fn = SupConLoss()
 elif contrast_kind is ContrastKind.NARYMSD:
-    contrast_loss_fn = NaryMsdLoss(strat="simple")
+    contrast_loss_fn = NaryMsdLoss(strat="parallel")
 
 
 print("Starting training ...")
