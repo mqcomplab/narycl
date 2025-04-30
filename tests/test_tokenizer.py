@@ -8,9 +8,9 @@ from nary_contrast.tokenizer import Tokenizer
 def test_tokenize_smiles() -> None:
     smiles_file = Path(
         Path(__file__).parent.parent,
-        "nary-contrast",
+        "nary_contrast",
         "resources",
-        "chembl-33-smiles-fix.csv",
+        "chembl-33-smiles.csv",
     )
     t = Tokenizer()
     smiles, _ = SmilesDataset.read_smiles_csv(smiles_file)

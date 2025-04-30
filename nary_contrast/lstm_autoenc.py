@@ -26,17 +26,13 @@ class SimpleLstmAutoEnc(torch.nn.Module):
             vocab_len,
             position_embedding=position_embedding,
         )
-        # LSTM are multi-layer short-term memory RNN
-        # Each layer in an LSTM has a "cell" vector and a "hidden" vector
+        # LSTM modules can be multi-layer
+        # Each layer in an LSTM outputs a "cell" vector (c) and a "hidden" vector (h)
 
         # LSTM can take either "batched" (N L E) or "unbatched" (L E) input
         # Batched input to the lstm is a sequence of shape (N L F) where, F is the
         # feature dimension of the vectors, and a tuple of tensors (h0, c0)
-        # c is used for "cells" and h for "hidden" state
         # In notation, the "sequence" dimension is usually indexed with "t"
-        #
-        # For encoder: the input has shape (N L E) where E is the embedded dimension.
-
         self._lstm_encode = torch.nn.LSTM(
             embed_dim, hidden_dim, layer_num, batch_first=True
         )

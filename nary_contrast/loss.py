@@ -96,91 +96,69 @@ class NaryMsdLoss(torch.nn.Module):
 def simple_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
     z = torch_normalize(z, dim=1)
     unique_labels = torch.unique(labels)
-    loss = torch.tensor(0.0, device=z.device)
-    for c in unique_labels:
-        zc = z[labels == c]
-        msd = _msd(zc)
-        weight = 1 / zc.shape[0]
-        other_labels = unique_labels[unique_labels != c]
-
-        inter_term = torch.tensor(0.0, device=z.device)
-        terms: tp.List[Tensor] = []
-        for d in other_labels:
-            zd = z[labels == d]
-            terms.append(_inter_msd(zc, zd).view(1) / tau)
-        if terms:
-            inter_term = torch.logsumexp(torch.cat(terms, dim=0), dim=0)
-        loss += weight * (msd / tau - inter_term)
+    loss = torch.tensor(0.0, device=z.device, dtype=z.dtype)
+    if unique_labels.size(0) <= 1:
+        return loss
+    for a in unique_labels:
+        labels_a = labels == a
+        za = z[labels_a]
+        _msd = msd(za) / za.size(0) ** 2 / tau
+        other_labels = unique_labels[unique_labels != a]
+        terms = torch.zeros_like(other_labels, dtype=z.dtype, device=z.device)
+        for j, b in enumerate(other_labels):
+            labels_b = labels == b
+            z_ab = z[labels_a | labels_b]
+            terms[j] = inter_msd(z_ab, za, z[labels_b]) / tau
+        loss += (_msd - torch.logsumexp(terms, dim=0)) / za.size(0)
     return -loss
 
 
 # Calculate the average msd of a batch, input has shape (N, F)
-def _msd(z: Tensor) -> Tensor:
-    if len(z) == 1:
-        return torch.tensor(0.0, device=z.device)
-    return z.sum(0).pow(2).sum() / z.shape[0] ** 2
+def msd(z: Tensor) -> Tensor:
+    if z.size(0) == 1:
+        return torch.tensor(0.0, device=z.device, dtype=z.dtype)
+    return z.sum(0).pow(2).sum()
 
 
-def _inter_msd(z0: Tensor, z1: Tensor) -> Tensor:
-    N0 = z0.shape[0]
-    N1 = z1.shape[0]
-    N = N0 + N1
-    z = torch.cat((z0, z1), dim=0)
-    # This calculation is numerically problematic
-    # O(N^2) - O(N^2) - O(N^2), subtraction of numbers that are potentially
-    # very similar and large (msd is ~ 1)
-    # example: np.float32(1.0000001e8) - np.float32(1.000000e8)
-    return (_msd(z) * N**2 - _msd(z0) * N0**2 - _msd(z1) * N1**2) / (N0 * N1)
+# This calculation is numerically problematic
+# O(N^2) - O(N^2) - O(N^2), subtraction of numbers that are potentially
+# very similar and large (msd is ~ 1)
+# example: np.float32(1.0000001e8) - np.float32(1.000000e8)
+def inter_msd(z01: Tensor, z0: Tensor, z1: Tensor) -> Tensor:
+    return (msd(z01) - msd(z0) - msd(z1)) / z0.size(0) / z1.size(0)
 
 
 # This is cuadratic in memory, but simpler, and not numerically problematic
 # It is less demanding in memory than the supcon loss if there are many classes,
 # but not by much
 def _alt_inter_msd(z0: Tensor, z1: Tensor) -> Tensor:
-    return 2 * (z0.unsqueeze(0) * z1.unsqueeze(1)).sum() / len(z0) / len(z1)
-
-
-def _precalc_inter_msd(
-    z0: Tensor, z1: Tensor, msd_z0: Tensor, msd_z1: Tensor
-) -> Tensor:
-    num_z0 = z0.shape[0]
-    num_z1 = z1.shape[0]
-    z = torch.cat((z0, z1), dim=0)
-    total = num_z0 + num_z1
-    msd_z = _msd(z)
-    denom = num_z0 * num_z1
-    out = (msd_z * total**2 - msd_z0 * num_z0**2 - msd_z1 * num_z1**2) / denom
-    return out
+    return 2 * (z0.unsqueeze(0) * z1.unsqueeze(1)).sum() / z0.size(0) / z1.size(0)
 
 
 def precalc_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
     z = torch_normalize(z, dim=1)
     unique_labels = torch.unique(labels)
-    loss = torch.tensor(0.0, device=z.device)
-
-    # Precalculate the msds
-    msds = torch.zeros(unique_labels.max() + 1, device=z.device)
-
+    loss = torch.tensor(0.0, device=z.device, dtype=z.dtype)
+    if unique_labels.size(0) <= 1:
+        return loss
     # Small optimization: pre-calculate _msd for all z before calculating the
     # "inter-msd"
-    for c in unique_labels:
-        msds[c] = _msd(z[labels == c])
+    msds = torch.zeros(unique_labels.max() + 1, device=z.device)
+    for a in unique_labels:
+        msds[a] = msd(z[labels == a])
 
-    for c in unique_labels:
-        zc = z[labels == c]
-        msd = msds[c]
-        weight = 1 / zc.shape[0]
-        other_labels = unique_labels[unique_labels != c]
-        terms: tp.List[Tensor] = []
-        # Room for small compute optim here, the catted msds are calculated twice
-        inter_term = torch.tensor(0.0, device=z.device)
-        for d in other_labels:
-            zd = z[labels == d]
-            terms.append(_precalc_inter_msd(zc, zd, msds[c], msds[d]).view(1) / tau)
-        if terms:
-            inter_term = torch.logsumexp(torch.cat(terms, dim=0), dim=0)
-        _loss = weight * (msd / tau - inter_term)
-        loss += _loss
+    for a in unique_labels:
+        labels_a = labels == a
+        za = z[labels_a]
+        _msd = msds[a] / za.size(0) ** 2 / tau
+        other_labels = unique_labels[unique_labels != a]
+        terms = torch.zeros_like(other_labels, dtype=z.dtype, device=z.device)
+        for j, b in enumerate(other_labels):
+            z_ab = z[labels_a | (labels == b)]
+            msd_ab = msd(z_ab)
+            denom = (za.size(0) * (z_ab.size(0) - za.size(0)) * tau)
+            terms[j] = (msd_ab - msds[a] - msds[b]) / denom
+        loss += (_msd - torch.logsumexp(terms, dim=0)) / za.size(0)
     return -loss
 
 
@@ -188,7 +166,7 @@ def precalc_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor
 def _parallel_msd(z: Tensor, label_counts: Tensor) -> Tensor:
     # Note that this is correct even if there are padding zeros
     # and even if there are 0 of some label
-    out = z.sum(0).pow(2).sum(-1) / label_counts.clamp(min=1).pow(2)
+    out = z.sum(0).pow(2).sum(-1)
     out.masked_fill_(label_counts == 1, 0.0)
     return out
 
@@ -200,46 +178,36 @@ def _parallel_msd(z: Tensor, label_counts: Tensor) -> Tensor:
 def parallel_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
     all_labels = torch.unique(labels)
     num_labels = len(all_labels)
+    if num_labels <= 1:
+        return torch.tensor(0.0, dtype=z.dtype, device=z.device)
 
-    zn = torch_normalize(z, dim=1)
     # Shape will be (batch, num_labels, feats)
-    zn = zn.unsqueeze(1)
+    z = torch_normalize(z, dim=1).unsqueeze(1)
     label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
-    label_counts = label_mask.sum(0)
-    zn = zn * label_mask.unsqueeze(-1)  # Here z has shape N L F which may be large
+    cnts = label_mask.sum(0)
+    z = z * label_mask.unsqueeze(-1)  # Here z has shape N L F which may be large
     # This is an advantage only if L * F << N which may be an issue
     # With low feature size and low num classes it may be good, for instance, 4 classes,
     # feat = 256, this means this will be ~ 1024, and the batch size can be
     # increased to something larger than 1024 that way
 
     # MSD has shape (L,) since there is one per label, all calculated in parallel
-    msds = _parallel_msd(zn, label_counts)
-    label_pairs = torch.triu_indices(num_labels, num_labels, device=zn.device, offset=1)
-    counts0 = label_counts[label_pairs[0]]
-    counts1 = label_counts[label_pairs[1]]
-    counts = counts0 + counts1
-    total_z = zn[:, label_pairs[0], :] + zn[:, label_pairs[1], :]
-    total_msd = _parallel_msd(total_z, counts)
-    denom = counts0 * counts1
+    msds = _parallel_msd(z, cnts)
+    label_pairs = torch.triu_indices(num_labels, num_labels, device=z.device, offset=1)
+    cnt_a = cnts[label_pairs[0]]
+    cnt_b = cnts[label_pairs[1]]
+    z_ab = z[:, label_pairs[0], :] + z[:, label_pairs[1], :]
+    msd_ab = _parallel_msd(z_ab, cnt_a + cnt_b)
     # Shape of "inter" is L * (L - 1) // 2
-    inter = (
-        total_msd * counts**2
-        - msds[label_pairs[0]] * counts0**2
-        - msds[label_pairs[1]] * counts1**2
-    ) / denom
-    inter = inter / tau
+    inter = (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / cnt_a / cnt_b / tau
     # Pad to all labels
-    # TODO: There is for sure a simple expression to get a mask of "all pairs without L"
+    # TODO: There is for sure a simple expression to get a mask of "all pairs with L"
     # TODO: This is inefficient, but probably it doesn't matter since it is over labels
     # Mask has shape (labels label-pairs)
     pairs_mask = (
         all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
     ).all(dim=1)
-    inter = inter.view(1, -1).repeat(pairs_mask.shape[0], 1)
+    inter = inter.view(1, -1).repeat(pairs_mask.size(0), 1)
     inter.masked_fill_(pairs_mask, float("-inf"))
-
-    # Special case when there is only 1 input
-    if inter.shape[1] == 0:
-        inter = inter.new_zeros((1, 1))
-    loss = (msds / tau - torch.logsumexp(inter, dim=1)) / label_counts.clamp(min=1)
-    return -loss.sum()
+    loss = msds / cnts.clamp(min=1).pow(2) / tau - torch.logsumexp(inter, dim=1)
+    return -(loss / cnts.clamp(min=1)).sum()

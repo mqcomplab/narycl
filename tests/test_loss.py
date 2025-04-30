@@ -42,7 +42,7 @@ def test_simple_msd() -> None:
     loss.backward()
 
     # Acceptance test for the loss
-    torch.testing.assert_close(loss.item(), -2.29701447)
+    torch.testing.assert_close(loss.item(), -2.29701519)
     # Backwards should give sensible results
     expect_grad = torch.tensor([[1.03371906, -1.27612305, 0.24240385]])
     torch.testing.assert_close(m.grad, expect_grad)
@@ -86,3 +86,34 @@ def test_msd_two_member_labels() -> None:
     loss3 = parallel_nary_msd_loss(z, labels)
     torch.testing.assert_close(loss1, loss2)
     torch.testing.assert_close(loss1, loss3)
+
+
+def test_msd_handwritten() -> None:
+    # This loss should be:
+    #  -log(exp(msd(1 1) / 4) / exp((msd(1 1 1 1) - 2 msd(1 1))) / 4)
+    # = (msd(1 1 1 1) - 2 msd(1 1)) / 8 - msd(1 1) / 2
+    # = (16 - 8) / 4 - 4 / 4 = 1
+    z = torch.tensor([[1], [1], [1], [1]], dtype=torch.float)
+    labels = torch.tensor([0, 0, 1, 1])
+    loss1 = simple_nary_msd_loss(z, labels, tau=1.0)
+    loss2 = precalc_nary_msd_loss(z, labels, tau=1.0)
+    loss3 = parallel_nary_msd_loss(z, labels, tau=1.0)
+    torch.testing.assert_close(loss1.item(), 1.0)
+    torch.testing.assert_close(loss1, loss2)
+    torch.testing.assert_close(loss1, loss3)
+
+    # This loss should be:
+    # 0.4 -log(exp(msd(1 1 1 1 1) / 25) / exp(msd(1 1 1 ...) - 2 msd(1 1 1 1 1)) / 25)
+    # = 0.4 * ((100 - 2 5^2) / 25 - 5^2 / 25)
+    # = 0.4
+    z = torch.ones((10, 1), dtype=torch.float)
+    labels = torch.tensor([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
+    loss1 = simple_nary_msd_loss(z, labels, tau=1.0)
+    loss2 = precalc_nary_msd_loss(z, labels, tau=1.0)
+    loss3 = parallel_nary_msd_loss(z, labels, tau=1.0)
+    torch.testing.assert_close(loss1.item(), 0.4)
+    torch.testing.assert_close(loss1, loss2)
+    torch.testing.assert_close(loss1, loss3)
+
+
+# TODO: Test a handwritten case with 3 classes
