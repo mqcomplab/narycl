@@ -88,6 +88,8 @@ class NaryMsdLoss(torch.nn.Module):
             return precalc_nary_msd_loss(z, labels, self._tau)
         elif self._strat == "parallel":
             return parallel_nary_msd_loss(z, labels, self._tau)
+        elif self._strat == "normalized-parallel":
+            return normalized_parallel_nary_msd_loss(z, labels, self._tau)
         raise ValueError("Unknown Startegy, must be one of 'simple|precalc|parallel'")
 
 
@@ -114,6 +116,7 @@ def simple_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
 
 
 # Calculate the average msd of a batch, input has shape (N, F)
+# This is the "unnormalized" msd
 def msd(z: Tensor) -> Tensor:
     if z.size(0) == 1:
         return torch.tensor(0.0, device=z.device, dtype=z.dtype)
@@ -124,6 +127,7 @@ def msd(z: Tensor) -> Tensor:
 # O(N^2) - O(N^2) - O(N^2), subtraction of numbers that are potentially
 # very similar and large (msd is ~ 1)
 # example: np.float32(1.0000001e8) - np.float32(1.000000e8)
+# This is the "normalized" msd
 def inter_msd(z01: Tensor, z0: Tensor, z1: Tensor) -> Tensor:
     return (msd(z01) - msd(z0) - msd(z1)) / z0.size(0) / z1.size(0)
 
@@ -163,11 +167,13 @@ def precalc_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor
 
 
 # Calculate the average msd of a batch, input has shape (N, F)
-def _parallel_msd(z: Tensor, label_counts: Tensor) -> Tensor:
+# Unnormalized
+def _parallel_msd(z: Tensor, label_counts: Tensor, mask: bool = True) -> Tensor:
     # Note that this is correct even if there are padding zeros
     # and even if there are 0 of some label
     out = z.sum(0).pow(2).sum(-1)
-    out.masked_fill_(label_counts == 1, 0.0)
+    if mask:
+        out.masked_fill_(label_counts == 1, 0.0)
     return out
 
 
@@ -211,3 +217,42 @@ def parallel_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tenso
     inter.masked_fill_(pairs_mask, float("-inf"))
     loss = msds / cnts.clamp(min=1).pow(2) / tau - torch.logsumexp(inter, dim=1)
     return -(loss / cnts.clamp(min=1)).sum()
+
+
+# Variation with different normalization, includes msd as last term and does *not* use
+# weights
+# Variation with yet another normalization, all msds are included in the denom
+def normalized_parallel_nary_msd_loss(
+    z: Tensor, labels: Tensor, tau: float = 0.1, mask: bool = False
+) -> Tensor:
+    # TODO: This uses = 1 for a single one, instead of =0, seems to work better somehow
+    all_labels = torch.unique(labels)
+    num_labels = len(all_labels)
+    if num_labels <= 1:
+        return torch.tensor(0.0, dtype=z.dtype, device=z.device)
+
+    # Shape will be (batch, num_labels, feats)
+    z = torch_normalize(z, dim=1).unsqueeze(1)
+    label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
+    cnts = label_mask.sum(0)
+    z = z * label_mask.unsqueeze(-1)  # Here z has shape N L F which may be large
+    # This is an advantage only if L * F << N which may be an issue
+    # With low feature size and low num classes it may be good, for instance, 4 classes,
+    # feat = 256, this means this will be ~ 1024, and the batch size can be
+    # increased to something larger than 1024 that way
+
+    # MSD has shape (L,) since there is one per label, all calculated in parallel
+    msds = _parallel_msd(z, cnts, mask=mask)
+    label_pairs = torch.triu_indices(num_labels, num_labels, device=z.device, offset=1)
+    cnt_a = cnts[label_pairs[0]]
+    cnt_b = cnts[label_pairs[1]]
+    z_ab = z[:, label_pairs[0], :] + z[:, label_pairs[1], :]
+    msd_ab = _parallel_msd(z_ab, cnt_a + cnt_b, mask=mask)
+    # Shape of "inter" is L * (L - 1) // 2
+    inter = (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / cnt_a / cnt_b / tau
+    msds = msds / cnts.clamp(min=1).pow(2) / tau
+    # TODO: Why does this still have a maximum?
+    # TODO: I think the normalization is correct since we divide by something ~
+    loss = msds - torch.logsumexp(torch.cat((inter, msds)), dim=0)
+    factor = num_labels * (num_labels + 1) / 2
+    return -loss.sum() / factor

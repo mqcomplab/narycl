@@ -4,7 +4,7 @@ from enum import Enum
 import pickle
 import math
 from pathlib import Path
-from nary_contrast.lstm_autoenc import SimpleLstmAutoEnc
+from nary_contrast.lstm_autoenc import SimpleLstmAutoenc
 from nary_contrast.dataset import SmilesDataset, collate
 from nary_contrast.tokenizer import CHEMBL_33_VOCAB, PAD
 from nary_contrast.loss import SupConLoss, NaryMsdLoss
@@ -28,6 +28,7 @@ device = "cuda"
 # TODO: nary-msd loss (and maybe supcon?) seem to be buggy
 # losses are very slow (!) and loss is inf in the parallel implementation
 contrast_kind: tp.Optional[ContrastKind] = ContrastKind.NARYMSD
+nary_contrast_strategy = "normalized-parallel"
 # contrast_kind: tp.Optional[ContrastKind] = None
 recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
 MAX_EPOCHS = 100
@@ -46,7 +47,7 @@ elif LAMBDA is None:
     LAMBDA = 0.5  # Default value of lambda for both reconstrction and contrast
 
 
-model = SimpleLstmAutoEnc(vocab_len=len(CHEMBL_33_VOCAB)).to(device)
+model = SimpleLstmAutoenc(vocab_len=len(CHEMBL_33_VOCAB)).to(device)
 ds = SmilesDataset.from_smiles_csv(
     Path(Path(__file__).parent, "resources", "chembl-33-smiles.csv")
 )
@@ -61,7 +62,7 @@ contrast_loss_fn: torch.nn.Module
 if contrast_kind is ContrastKind.SUPCON:
     contrast_loss_fn = SupConLoss()
 elif contrast_kind is ContrastKind.NARYMSD:
-    contrast_loss_fn = NaryMsdLoss(strat="parallel")
+    contrast_loss_fn = NaryMsdLoss(strat=nary_contrast_strategy)
 
 
 print("Starting training ...")
