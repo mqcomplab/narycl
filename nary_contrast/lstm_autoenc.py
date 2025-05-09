@@ -14,14 +14,14 @@ class _AutoregAutoenc(torch.nn.Module):
         raise NotImplementedError("Must be implemented by subclasses")
 
     # If x is passed to decoding functions, teacher forcing is used
-    def decode_to_logits(self, z: Tensor, x: tp.Optional[int] = None) -> Tensor:
+    def decode_to_logits(self, z: Tensor, x: tp.Optional[Tensor] = None) -> Tensor:
         raise NotImplementedError("Must be implemented by subclasses")
 
-    def decode_to_probs(self, z: Tensor, x: tp.Optional[int] = None) -> Tensor:
+    def decode_to_probs(self, z: Tensor, x: tp.Optional[Tensor] = None) -> Tensor:
         logits = self.decode_to_logits(z, x)
         return torch.softmax(logits, dim=-1)
 
-    def decode_to_tokens(self, z: Tensor, x: tp.Optional[int] = None) -> Tensor:
+    def decode_to_tokens(self, z: Tensor, x: tp.Optional[Tensor] = None) -> Tensor:
         tokens = torch.argmax(self.decode_to_probs(z, x), dim=-1)
         if z.ndim == 1:
             return tokens.squeeze(0)
