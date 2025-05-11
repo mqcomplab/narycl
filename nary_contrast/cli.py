@@ -14,7 +14,10 @@ app = Typer()
 
 @app.command()
 def train(
-    name: tp.Annotated[str, Option("-n", "--name"),] = "run",
+    name: tp.Annotated[
+        str,
+        Option("-n", "--name"),
+    ] = "run",
     device: tp.Annotated[str, Option(help="Device to use (cuda|cpu)")] = "cuda",
     # Arch options: TODO: separate
     layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 3,
