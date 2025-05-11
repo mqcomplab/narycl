@@ -1,10 +1,6 @@
 # nary-contrast
 
-## Overview
-
-## Important
-
-This is work in progress, all API and flags are subject to change at any moment,
+:warning: IMPORTANT: This is work in progress, don't rely on stability, etc.
 
 ## Installation
 
