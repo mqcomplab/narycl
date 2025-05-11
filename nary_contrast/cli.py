@@ -1,5 +1,6 @@
 r"""Command line interface entrypoints"""
 
+import typing_extensions as tpx
 import json
 from pathlib import Path
 import typing as tp
@@ -18,7 +19,9 @@ def train(
     # Arch options: TODO: separate
     layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 3,
     hidden_dim: tp.Annotated[int, Option(help="Hidden dimension size")] = 256,
-    kind: tp.Annotated[str, Option(help="Type of model (gru|lstm)")] = "gru",
+    kind: tp.Annotated[
+        str, Option("--cell-kind", help="Type of cell in model (gru|lstm)")
+    ] = "gru",
     max_epochs: tp.Annotated[
         int, Option(help="Maximum number of training epochs")
     ] = 400,
@@ -27,15 +30,23 @@ def train(
     lr_step: tp.Annotated[int, Option(help="Step size for learning rate decay")] = 100,
     lr_factor: tp.Annotated[float, Option(help="Factor for learning rate decay")] = 0.5,
     contrast_kind: tp.Annotated[
-        tp.Optional[ContrastKind], Option("--contrast", help="Type of contrastive loss")
+        tp.Optional[ContrastKind],
+        Option(
+            "--contrast",
+            help="Type of contrastive loss",
+            case_sensitive=False,
+        ),
     ] = None,
     nary_contrast_strategy: tp.Annotated[
         str,
-        Option(help="N-ary contrast strategy, only if --contrast is 'narymsd'"),
+        Option(
+            help="N-ary contrast strategy, only if --contrast is 'narymsd'",
+        ),
     ] = "normalized-parallel-mask",
-    recon_kind: tp.Annotated[
-        tp.Optional[ReconKind], Option("--recon", help="Reconstruction kind")
-    ] = None,
+    xent: tpx.Annotated[
+        bool,
+        Option(" /--no-xent"),
+    ] = True,
     _lambda: tp.Annotated[
         tp.Optional[float], Option("--lambda", help="Lambda for loss balancing")
     ] = None,
@@ -55,9 +66,7 @@ def train(
     if out_path is None:
         out_path = Path.cwd()
 
-    if contrast_kind is None and recon_kind is None:
-        recon_kind = ReconKind.CROSS_ENTROPY
-
+    recon_kind = ReconKind.CROSS_ENTROPY if xent else None
     if ds_path is None:
         if ds_vocab_path is not None:
             print("Vocab path can't be specified with no dataset path")
