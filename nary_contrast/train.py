@@ -144,11 +144,14 @@ def run_training(
 
 
 def save_training_result(
-    model: torch.nn.Module, metrics: tp.Dict[str, tp.List[float]], config: TrainConfig
+    model: torch.nn.Module,
+    metrics: tp.Dict[str, tp.List[float]],
+    config: TrainConfig,
+    name: str,
 ) -> None:
     # Quick and dirty logging TODO: Improve, use tensorboard / wandb, lightning, etc
     _out = Path(config.out_path)
-    with open(_out / "losses-logs.pkl", mode="wb") as f:
+    with open(_out / f"{name}-losses.pkl", mode="wb") as f:
         pickle.dump(metrics["losses"], f)
-    torch.save(model.state_dict(), _out / "last-statedict.pt")
-    torch.save(model, _out / "last-fullmodel.pt")
+    torch.save(model.state_dict(), _out / f"{name}-last-statedict.pt")
+    torch.save(model, _out / f"{name}-last-fullmodel.pt")
