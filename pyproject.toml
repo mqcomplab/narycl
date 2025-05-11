@@ -19,7 +19,7 @@ repository = "https://github.com/IgnacioJPickering/nary-contrast.git"
 documentation = "https://github.com/IgnacioJPickering/nary-contrast.git"
 
 [project.scripts]
-nary-contrast="nary_contrast.cli:app"
+narycl="nary_contrast.cli:app"
 
 [tool.setuptools_scm]
 version_file = "nary_contrast/_version.py"

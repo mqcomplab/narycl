@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 from nary_contrast.rnn_autoenc import AutoregRnnAutoenc
 from nary_contrast.dataset import SmilesDataset, collate
-from nary_contrast.tokenizer import CHEMBL_33_VOCAB
 from nary_contrast.loss import (
     SupConLoss,
     NaryMsdLoss,
@@ -22,8 +21,9 @@ from tqdm import tqdm
 
 
 @dataclasses.dataclass
-class TrainingConfig:
-    ds_name: str
+class TrainConfig:
+    ds_path: str
+    out_path: str
     ds_vocab: tp.Dict[str, int]
     device: str = "cuda"
     layer_num: int = 3
@@ -55,97 +55,100 @@ class TrainingConfig:
         return 0.5 if self.lambda_factor is None else self.lambda_factor
 
 
-# Training params
-config = TrainingConfig(
-    ds_name="chembl-33-smiles.csv",
-    ds_vocab=CHEMBL_33_VOCAB,
-    # contrast_kind=ContrastKind.NARYMSD_NORM,
-    contrast_kind=None,
-)
+def run_training(
+    config: TrainConfig,
+) -> tp.Tuple[torch.nn.Module, tp.Dict[str, tp.List[float]], TrainConfig]:
+    ds = SmilesDataset.from_smiles_csv(config.ds_path, vocab=config.ds_vocab)
+    model = AutoregRnnAutoenc(
+        vocab_len=ds.vocab_len,
+        layer_num=config.layer_num,
+        embed_dim=config.hidden_dim,
+        hidden_dim=config.hidden_dim,
+        kind=config.kind,
+    ).to(config.device)
+    print(model)
 
-ds_path = Path(Path(__file__).parent, "resources", config.ds_name)
-ds = SmilesDataset.from_smiles_csv(ds_path, vocab=config.ds_vocab)
+    dl = DataLoader(ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate)
+    opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
+    sched = StepLR(opt, step_size=config.lr_step, gamma=config.lr_factor)
 
-model = AutoregRnnAutoenc(
-    vocab_len=ds.vocab_len,
-    layer_num=config.layer_num,
-    embed_dim=config.hidden_dim,
-    hidden_dim=config.hidden_dim,
-    kind=config.kind,
-).to(config.device)
-print(model)
+    # Loss functions
+    recon_loss_fn = CrossEntropyLoss(ignore_index=0)
+    if config.contrast_kind is ContrastKind.SUPCON:
+        contrast_loss_fn: torch.nn.Module = SupConLoss()
+    elif config.contrast_kind is ContrastKind.NARYMSD:
+        contrast_loss_fn = NaryMsdLoss(strat=config.nary_contrast_strategy)
+    elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
+        contrast_loss_fn = NaryMsdNormLoss()
 
-dl = DataLoader(ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate)
-opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
-sched = StepLR(opt, step_size=config.lr_step, gamma=config.lr_factor)
+    print("Starting training ...")
+    _tot_loss = math.inf
+    _recon_loss = math.inf
+    _contrast_loss = math.inf
+    losses = []
+    for e in range(config.max_epochs):
+        pbar = tqdm(total=len(dl), leave=False, position=0)
+        for batch in dl:
+            pbar.update()
+            if config.recon_kind is None:
+                pbar.set_description(
+                    f"Epoch {e + 1}/{config.max_epochs}, contrast-loss: {_tot_loss:.5f}"
+                )
+            elif config.contrast_kind is None:
+                pbar.set_description(
+                    f"Epoch {e + 1}/{config.max_epochs}, recon-loss: {_tot_loss:.5f}"
+                )
+            else:
+                parts = [f"Epoch {e + 1}/{config.max_epochs}"]
+                parts.append(f"total-loss: {_tot_loss:.5f}")
+                parts.append(f"recon-loss: {_recon_loss:.5f}")
+                parts.append(f"contrast-loss: {_contrast_loss:.5f}")
+                pbar.set_description(", ".join(parts))
+            tokens, labels = batch
+            labels = labels.to(config.device)
+            tokens = tokens.to(config.device)
 
-# Loss functions
-recon_loss_fn = CrossEntropyLoss(ignore_index=0)
-if config.contrast_kind is ContrastKind.SUPCON:
-    contrast_loss_fn: torch.nn.Module = SupConLoss()
-elif config.contrast_kind is ContrastKind.NARYMSD:
-    contrast_loss_fn = NaryMsdLoss(strat=config.nary_contrast_strategy)
-elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
-    contrast_loss_fn = NaryMsdNormLoss()
-
-
-print("Starting training ...")
-_total_loss = math.inf
-_recon_loss = math.inf
-_contrast_loss = math.inf
-losses = []
-for e in range(config.max_epochs):
-    pbar = tqdm(total=len(dl), leave=False, position=0)
-    for batch in dl:
-        pbar.update()
-        if config.recon_kind is None:
-            pbar.set_description(
-                f"Epoch {e + 1}/{config.max_epochs}, contrast-loss: {_total_loss:.5f}"
+            use_forcing = (
+                torch.bernoulli(torch.tensor(config.forcing_percent)).item() == 1
             )
-        elif config.contrast_kind is None:
-            pbar.set_description(
-                f"Epoch {e + 1}/{config.max_epochs}, recon-loss: {_total_loss:.5f}"
-            )
-        else:
-            parts = [f"Epoch {e + 1}/{config.max_epochs}"]
-            parts.append(f"total-loss: {_total_loss:.5f}")
-            parts.append(f"recon-loss: {_recon_loss:.5f}")
-            parts.append(f"contrast-loss: {_contrast_loss:.5f}")
-            pbar.set_description(", ".join(parts))
-        tokens, labels = batch
-        labels = labels.to(config.device)
-        tokens = tokens.to(config.device)
 
-        use_forcing = torch.bernoulli(torch.tensor(config.forcing_percent)).item() == 1
+            # This predicts logits, which then go through a softmax
+            if use_forcing:
+                logits, latent = model(tokens, teacher_forcing=True)
+            else:
+                logits, latent = model(tokens)
 
-        # This predicts logits, which then go through a softmax
-        if use_forcing:
-            logits, latent = model(tokens, teacher_forcing=True)
-        else:
-            logits, latent = model(tokens)
+            opt.zero_grad()
+            # Reconstruction loss
+            recon_loss = torch.tensor(0.0, device=config.device)
+            if config.recon_kind is not None:
+                recon_loss = recon_loss_fn(logits.flatten(0, 1), target=tokens.view(-1))
 
-        opt.zero_grad()
-        # Reconstruction loss
-        recon_loss = torch.tensor(0.0, device=config.device)
-        if config.recon_kind is not None:
-            recon_loss = recon_loss_fn(logits.flatten(0, 1), target=tokens.view(-1))
+            contrast_loss = torch.tensor(0.0, device=config.device)
+            if config.contrast_kind is not None:
+                contrast_loss = contrast_loss_fn(latent, labels)
 
-        contrast_loss = torch.tensor(0.0, device=config.device)
-        if config.contrast_kind is not None:
-            contrast_loss = contrast_loss_fn(latent, labels)
+            _lambda = config.get_lambda()
+            loss = _lambda * recon_loss + (1 - _lambda) * contrast_loss
+            loss.backward()
 
-        _lambda = config.get_lambda()
-        loss = _lambda * recon_loss + (1 - _lambda) * contrast_loss
-        loss.backward()
+            _tot_loss = loss.item()
+            _recon_loss = recon_loss.item()
+            _contrast_loss = contrast_loss.item()
+            losses.append(_tot_loss)
+            opt.step()
+        sched.step()
+    print("Done!")
+    metrics = {"losses": losses}
+    return model, metrics, config
 
-        _total_loss = loss.item()
-        _recon_loss = recon_loss.item()
-        _contrast_loss = contrast_loss.item()
-        losses.append(_total_loss)
-        opt.step()
-    sched.step()
-print("Done!")
 
-with open(Path("./losses.pkl"), mode="wb") as f:
-    pickle.dump(losses, f)
-torch.save(model.state_dict(), "./last.pt")
+def save_training_result(
+    model: torch.nn.Module, metrics: tp.Dict[str, tp.List[float]], config: TrainConfig
+) -> None:
+    # Quick and dirty logging TODO: Improve, use tensorboard / wandb, lightning, etc
+    _out = Path(config.out_path)
+    with open(_out / "losses-logs.pkl", mode="wb") as f:
+        pickle.dump(metrics["losses"], f)
+    torch.save(model.state_dict(), _out / "last-statedict.pt")
+    torch.save(model, _out / "last-fullmodel.pt")

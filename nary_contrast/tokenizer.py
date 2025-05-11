@@ -136,6 +136,7 @@ CHEMBL_33_VOCAB = {k: v for v, k in enumerate(sorted(_VOCAB), start=1)}
 
 ZINC_250K_VOCAB["[PAD]"] = 0
 CHEMBL_33_VOCAB["[PAD]"] = 0
+# TODO: Correctly implement EOS
 
 # ZINC_250K_VOCAB["[EOS]"] = 1
 # CHEMBL_33_VOCAB["[EOS]"] = 1
