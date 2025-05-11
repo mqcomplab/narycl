@@ -1,112 +1,154 @@
-# TODO: Example training script, should be improved
 import typing as tp
-from enum import Enum
 import pickle
+import dataclasses
 import math
 from pathlib import Path
-from nary_contrast.lstm_autoenc import SimpleLstmAutoenc
+from nary_contrast.rnn_autoenc import AutoregRnnAutoenc
 from nary_contrast.dataset import SmilesDataset, collate
-from nary_contrast.tokenizer import CHEMBL_33_VOCAB, PAD
-from nary_contrast.loss import SupConLoss, NaryMsdLoss
+from nary_contrast.loss import (
+    SupConLoss,
+    NaryMsdLoss,
+    NaryMsdNormLoss,
+    ContrastKind,
+    ReconKind,
+)
 
 import torch
 from torch.utils.data import DataLoader
 from torch.nn import CrossEntropyLoss
+from torch.optim.lr_scheduler import StepLR
 from tqdm import tqdm
 
 
-class ContrastKind(Enum):
-    NARYMSD = "narymsd"
-    SUPCON = "supcon"
+@dataclasses.dataclass
+class TrainConfig:
+    ds_path: str
+    out_path: str
+    ds_vocab: tp.Dict[str, int]
+    device: str = "cuda"
+    layer_num: int = 3
+    hidden_dim: int = 256
+    kind: str = "gru"
+    max_epochs: int = 400
+    batch_size: int = 64
+    lr: float = 1e-3
+    lr_step: int = 100
+    lr_factor: float = 0.5
+    recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
+    contrast_kind: tp.Optional[ContrastKind] = None
+    # Only if using NARYMSD loss
+    nary_contrast_strategy: str = "parallel"
+    # By default 0.5 if using both recon + contrast
+    lambda_factor: tp.Optional[float] = None
+    # Probability of applying teacher forcing (only for autoreg autoencoders)
+    forcing_percent: float = 0.5
+
+    def get_lambda(self) -> float:
+        if self.recon_kind is None or self.contrast_kind is None:
+            # Only contrastive *or* reconstruction
+            if self.lambda_factor is not None:
+                raise ValueError(
+                    "Lambda can't be specified if only contrastive or recon"
+                )
+            return 0.0 if self.recon_kind is None else 1.0
+        # Both contrastive *and* reconstruction
+        return 0.5 if self.lambda_factor is None else self.lambda_factor
 
 
-class ReconKind(Enum):
-    CROSS_ENTROPY = "xent"
+def run_training(
+    config: TrainConfig,
+) -> tp.Tuple[torch.nn.Module, tp.Dict[str, tp.List[float]], TrainConfig]:
+    ds = SmilesDataset.from_smiles_csv(config.ds_path, vocab=config.ds_vocab)
+    model = AutoregRnnAutoenc(
+        vocab_len=ds.vocab_len,
+        layer_num=config.layer_num,
+        embed_dim=config.hidden_dim,
+        hidden_dim=config.hidden_dim,
+        kind=config.kind,
+    ).to(config.device)
+    print(model)
+
+    dl = DataLoader(ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate)
+    opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
+    sched = StepLR(opt, step_size=config.lr_step, gamma=config.lr_factor)
+
+    # Loss functions
+    recon_loss_fn = CrossEntropyLoss(ignore_index=0)
+    if config.contrast_kind is ContrastKind.SUPCON:
+        contrast_loss_fn: torch.nn.Module = SupConLoss()
+    elif config.contrast_kind is ContrastKind.NARYMSD:
+        contrast_loss_fn = NaryMsdLoss(strat=config.nary_contrast_strategy)
+    elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
+        contrast_loss_fn = NaryMsdNormLoss()
+
+    print("Starting training ...")
+    _tot_loss = math.inf
+    _recon_loss = math.inf
+    _contrast_loss = math.inf
+    losses = []
+    for e in range(config.max_epochs):
+        pbar = tqdm(total=len(dl), leave=False, position=0)
+        for batch in dl:
+            pbar.update()
+            if config.recon_kind is None:
+                pbar.set_description(
+                    f"Epoch {e + 1}/{config.max_epochs}, contrast-loss: {_tot_loss:.5f}"
+                )
+            elif config.contrast_kind is None:
+                pbar.set_description(
+                    f"Epoch {e + 1}/{config.max_epochs}, recon-loss: {_tot_loss:.5f}"
+                )
+            else:
+                parts = [f"Epoch {e + 1}/{config.max_epochs}"]
+                parts.append(f"total-loss: {_tot_loss:.5f}")
+                parts.append(f"recon-loss: {_recon_loss:.5f}")
+                parts.append(f"contrast-loss: {_contrast_loss:.5f}")
+                pbar.set_description(", ".join(parts))
+            tokens, labels = batch
+            labels = labels.to(config.device)
+            tokens = tokens.to(config.device)
+
+            use_forcing = (
+                torch.bernoulli(torch.tensor(config.forcing_percent)).item() == 1
+            )
+
+            # This predicts logits, which then go through a softmax
+            if use_forcing:
+                logits, latent = model(tokens, teacher_forcing=True)
+            else:
+                logits, latent = model(tokens)
+
+            opt.zero_grad()
+            # Reconstruction loss
+            recon_loss = torch.tensor(0.0, device=config.device)
+            if config.recon_kind is not None:
+                recon_loss = recon_loss_fn(logits.flatten(0, 1), target=tokens.view(-1))
+
+            contrast_loss = torch.tensor(0.0, device=config.device)
+            if config.contrast_kind is not None:
+                contrast_loss = contrast_loss_fn(latent, labels)
+
+            _lambda = config.get_lambda()
+            loss = _lambda * recon_loss + (1 - _lambda) * contrast_loss
+            loss.backward()
+
+            _tot_loss = loss.item()
+            _recon_loss = recon_loss.item()
+            _contrast_loss = contrast_loss.item()
+            losses.append(_tot_loss)
+            opt.step()
+        sched.step()
+    print("Done!")
+    metrics = {"losses": losses}
+    return model, metrics, config
 
 
-device = "cuda"
-# TODO: nary-msd loss (and maybe supcon?) seem to be buggy
-# losses are very slow (!) and loss is inf in the parallel implementation
-contrast_kind: tp.Optional[ContrastKind] = ContrastKind.NARYMSD
-nary_contrast_strategy = "normalized-parallel"
-# contrast_kind: tp.Optional[ContrastKind] = None
-recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
-MAX_EPOCHS = 100
-BATCH_SIZE = 64
-LAMBDA: tp.Optional[float] = None
-
-if recon_kind is None:
-    print("Training with *contrastive* loss only")
-    assert LAMBDA is None, "Lambda can't be specified if only contrastive or recon"
-    LAMBDA = 0.0
-elif contrast_kind is None:
-    print("Training with *reconstruction* loss only")
-    assert LAMBDA is None, "Lambda can't be specified if only contrastive or recon"
-    LAMBDA = 1.0
-elif LAMBDA is None:
-    LAMBDA = 0.5  # Default value of lambda for both reconstrction and contrast
-
-
-model = SimpleLstmAutoenc(vocab_len=len(CHEMBL_33_VOCAB)).to(device)
-ds = SmilesDataset.from_smiles_csv(
-    Path(Path(__file__).parent, "resources", "chembl-33-smiles.csv")
-)
-
-dl = DataLoader(ds, batch_size=BATCH_SIZE, shuffle=True, collate_fn=collate)
-opt = torch.optim.AdamW(model.parameters(), lr=1e-5)
-
-recon_loss_fn = CrossEntropyLoss(ignore_index=PAD)
-
-# TODO: Make this a proper class
-contrast_loss_fn: torch.nn.Module
-if contrast_kind is ContrastKind.SUPCON:
-    contrast_loss_fn = SupConLoss()
-elif contrast_kind is ContrastKind.NARYMSD:
-    contrast_loss_fn = NaryMsdLoss(strat=nary_contrast_strategy)
-
-
-print("Starting training ...")
-_total_loss = math.inf
-_recon_loss = math.inf
-_contrast_loss = math.inf
-losses = []
-for e in range(MAX_EPOCHS):
-    pbar = tqdm(total=len(dl), leave=False, position=0)
-    for batch in dl:
-        pbar.update()
-        if recon_kind is None or contrast_kind is None:
-            pbar.set_description(f"Epoch {e + 1}/{MAX_EPOCHS}, loss: {_total_loss:.5f}")
-        else:
-            parts = [f"Epoch {e + 1}/{MAX_EPOCHS}"]
-            parts.append(f"total-loss: {_total_loss:.5f}")
-            parts.append(f"recon-loss: {_recon_loss:.5f}")
-            parts.append(f"contrast-loss: {_contrast_loss:.5f}")
-            pbar.set_description(", ".join(parts))
-        tokens, labels = batch
-        labels = labels.to(device)
-        tokens = tokens.to(device)
-        # This predicts logits, which then go through a softmax
-        logits, latent = model(tokens)
-        opt.zero_grad()
-        # Reconstruction loss
-        recon_loss = torch.tensor(0.0, device=device)
-        if recon_kind is not None:
-            recon_loss = recon_loss_fn(logits.flatten(0, 1), target=tokens.view(-1))
-
-        contrast_loss = torch.tensor(0.0, device=device)
-        if contrast_kind is not None:
-            contrast_loss = contrast_loss_fn(latent, labels)
-
-        loss = LAMBDA * recon_loss + (1 - LAMBDA) * contrast_loss
-        loss.backward()
-
-        _total_loss = loss.item()
-        _recon_loss = recon_loss.item()
-        _contrast_loss = contrast_loss.item()
-        losses.append(_total_loss)
-        opt.step()
-print("Done!")
-
-with open(Path("./losses.pkl"), mode="wb") as f:
-    pickle.dump(losses, f)
-torch.save(model.state_dict(), "./last.pt")
+def save_training_result(
+    model: torch.nn.Module, metrics: tp.Dict[str, tp.List[float]], config: TrainConfig
+) -> None:
+    # Quick and dirty logging TODO: Improve, use tensorboard / wandb, lightning, etc
+    _out = Path(config.out_path)
+    with open(_out / "losses-logs.pkl", mode="wb") as f:
+        pickle.dump(metrics["losses"], f)
+    torch.save(model.state_dict(), _out / "last-statedict.pt")
+    torch.save(model, _out / "last-fullmodel.pt")
