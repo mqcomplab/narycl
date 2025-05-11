@@ -43,13 +43,13 @@ def train(
         float, Option(help="Probability of applying teacher forcing")
     ] = 0.5,
     out_path: tp.Annotated[
-        tp.Optional[Path], Option("-o", "--output", help="Full path to csv dataset")
+        tp.Optional[Path], Option("-o", "--output", help="Path where outputs are saved")
     ] = None,
     ds_path: tp.Annotated[
         tp.Optional[Path], Option("-d", "--dataset", help="Full path to csv dataset")
     ] = None,
     ds_vocab_path: tp.Annotated[
-        tp.Optional[Path], Option("-k", "--vocab", help="Full path to csv dataset")
+        tp.Optional[Path], Option("-k", "--vocab", help="Path to vocabulary json file")
     ] = None,
 ) -> None:
     if out_path is None:
