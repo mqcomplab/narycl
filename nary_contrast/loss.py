@@ -90,6 +90,8 @@ class NaryMsdLoss(torch.nn.Module):
             return parallel_nary_msd_loss(z, labels, self._tau)
         elif self._strat == "normalized-parallel":
             return normalized_parallel_nary_msd_loss(z, labels, self._tau)
+        elif self._strat == "normalized-parallel-mask":
+            return normalized_parallel_nary_msd_loss(z, labels, self._tau, mask=True)
         raise ValueError("Unknown Startegy, must be one of 'simple|precalc|parallel'")
 
 
@@ -223,7 +225,10 @@ def parallel_nary_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tenso
 # weights
 # Variation with yet another normalization, all msds are included in the denom
 def normalized_parallel_nary_msd_loss(
-    z: Tensor, labels: Tensor, tau: float = 0.1, mask: bool = False
+    z: Tensor,
+    labels: Tensor,
+    tau: float = 0.1,
+    mask: bool = False,
 ) -> Tensor:
     # TODO: This uses = 1 for a single one, instead of =0, seems to work better somehow
     all_labels = torch.unique(labels)
@@ -249,10 +254,24 @@ def normalized_parallel_nary_msd_loss(
     z_ab = z[:, label_pairs[0], :] + z[:, label_pairs[1], :]
     msd_ab = _parallel_msd(z_ab, cnt_a + cnt_b, mask=mask)
     # Shape of "inter" is L * (L - 1) // 2
-    inter = (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / cnt_a / cnt_b / tau
-    msds = msds / cnts.clamp(min=1).pow(2) / tau
-    # TODO: Why does this still have a maximum?
-    # TODO: I think the normalization is correct since we divide by something ~
-    loss = msds - torch.logsumexp(torch.cat((inter, msds)), dim=0)
-    factor = num_labels * (num_labels + 1) / 2
-    return -loss.sum() / factor
+    # NOTE: This one is normalized with a 1/2
+
+    # TODO: There is for sure a simple expression to get a mask of "all pairs with L"
+    # TODO: This is inefficient, but probably it doesn't matter since it is over labels
+    # Mask has shape (labels label-pairs)
+    inter = (
+        (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / cnt_a / cnt_b / tau / 2
+    )
+    pairs_mask = (
+        all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
+    ).all(dim=1)
+    inter = inter.view(1, -1).repeat(pairs_mask.size(0), 1)
+    inter.masked_fill_(pairs_mask, float("-inf"))
+    # Add self-term
+    logsumexp = torch.logsumexp(torch.cat((inter, msds.unsqueeze(1)), dim=1), dim=1)
+    loss = msds / cnts.clamp(min=1).pow(2) / tau - logsumexp
+    return -loss.sum() / num_labels
+
+    # msds = msds / cnts.clamp(min=1).pow(2) / tau
+    # loss = msds - torch.logsumexp(torch.cat((inter, msds)), dim=0)
+    # return -loss.sum() / num_labels

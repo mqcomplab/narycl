@@ -31,7 +31,7 @@ class SinPositionalEmbedding(torch.nn.Module):
         self.register_buffer("_pos_embed", pe.unsqueeze(0))
 
     def forward(self, x: Tensor) -> Tensor:
-        # Positional encoding is a constant added to all embeddings
+        # Positional embedding is a constant added to all embeddings
         #
         # Each token in the sequence gets a different positional encoding
         # added, only dependent on its position in the seq
@@ -50,8 +50,7 @@ class SinPositionalEmbedding(torch.nn.Module):
         plt.show()
 
 
-# len(vocab) is used as a padding index always, so if the vocab len is 40, that means it
-# is 40 non-pad tkn + 1 pad tkn
+# 0 is used as a padding index always
 class Embedding(torch.nn.Module):
     def __init__(
         self,
@@ -61,23 +60,23 @@ class Embedding(torch.nn.Module):
         position_embedding: str = "learnable",
     ):
         super().__init__()
-
         self.position_embed: torch.nn.Module
         if position_embedding == "sin":
             self.position_embed = SinPositionalEmbedding(max_seq_len, embed_dim)
         elif position_embedding == "learnable":
-            # e.g. BERT uses learnable embeddings, and in general it seems
+            # e.g. BERT uses learnable embeddings, and in general it seems better
             self.position_embed = torch.nn.Embedding(max_seq_len, embed_dim)
         elif position_embedding == "none":
-            # No position embedding for needed RNN, since they are sequential
+            # No position embedding, e.g. for RNN, since they are sequential
             self.position_embed = DummyEmbedding(embed_dim)
         else:
             # TODO: Maybe rotary embeddings? Investigate other strats
-            raise ValueError("Incorrect positional embedding kind")
-        self.token_embed = torch.nn.Embedding(vocab_len + 1, embed_dim, vocab_len)
+            raise ValueError("Unknown positional embedding kind")
+        self.token_embed = torch.nn.Embedding(vocab_len, embed_dim, padding_idx=0)
 
-    def forward(self, x: Tensor) -> Tensor:
+    def forward(self, tkns: Tensor) -> Tensor:
         # input is a sequence of integers, of shape (batch seqlen)
-        # where 0 is used as a padding idx
-        # Output embedding vector has shape (batch seqlen embed_dim)
-        return self.token_embed(x) + self.position_embed(x)
+        # 0 is used as a padding idx
+        # Output embedded vector "x" has shape (batch seqlen embed_dim)
+        x = self.token_embed(tkns) + self.position_embed(tkns)
+        return x
