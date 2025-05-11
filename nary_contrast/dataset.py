@@ -17,9 +17,7 @@ def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor
     for tup in batch:
         tokens.append(tup[0])
         labels.append(tup[1])
-    return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(
-        labels
-    )
+    return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(labels)
 
 
 # TODO: Inefficient, saves everything in RAM, only proof of concept
