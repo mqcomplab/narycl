@@ -1,6 +1,5 @@
 r"""Command line interface entrypoints"""
 
-import typing_extensions as tpx
 import json
 from pathlib import Path
 import typing as tp
@@ -15,6 +14,10 @@ app = Typer()
 
 @app.command()
 def train(
+    name: tp.Annotated[
+        str,
+        Option("-n", "--name"),
+    ] = "run",
     device: tp.Annotated[str, Option(help="Device to use (cuda|cpu)")] = "cuda",
     # Arch options: TODO: separate
     layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 3,
@@ -43,7 +46,7 @@ def train(
             help="N-ary contrast strategy, only if --contrast is 'narymsd'",
         ),
     ] = "normalized-parallel-mask",
-    xent: tpx.Annotated[
+    xent: tp.Annotated[
         bool,
         Option(" /--no-xent"),
     ] = True,
@@ -108,4 +111,4 @@ def train(
         # Get previous frame
         _vars = e.__traceback__.tb_next.tb_frame.f_locals  # type: ignore
         result = (_vars["model"], {"losses": _vars["losses"]}, _vars["config"])
-    save_training_result(*result)
+    save_training_result(*result, name=name)
