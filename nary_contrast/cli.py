@@ -12,6 +12,7 @@ from nary_contrast.tokenizer import CHEMBL_33_VOCAB
 app = Typer()
 
 
+# TODO: LR warmup to train transformer
 @app.command()
 def train(
     name: tp.Annotated[
@@ -20,10 +21,15 @@ def train(
     ] = "run",
     device: tp.Annotated[str, Option(help="Device to use (cuda|cpu)")] = "cuda",
     # Arch options: TODO: separate
-    layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 3,
-    hidden_dim: tp.Annotated[int, Option(help="Hidden dimension size")] = 256,
+    layer_num: tp.Annotated[
+        int, Option("-l", help="Number of layers in the model")
+    ] = 3,
+    model_dim: tp.Annotated[int, Option("-d", help="Hidden dimension size")] = 256,
+    head_num: tp.Annotated[
+        int, Option("-e", help="Num. heads in model (only used for transformers)")
+    ] = 4,
     kind: tp.Annotated[
-        str, Option("--cell-kind", help="Type of cell in model (gru|lstm)")
+        str, Option("--model", help="Type of model (gru|lstm|transformer)")
     ] = "gru",
     max_epochs: tp.Annotated[
         int, Option(help="Maximum number of training epochs")
@@ -60,12 +66,13 @@ def train(
         tp.Optional[Path], Option("-o", "--output", help="Path where outputs are saved")
     ] = None,
     ds_path: tp.Annotated[
-        tp.Optional[Path], Option("-d", "--dataset", help="Full path to csv dataset")
+        tp.Optional[Path], Option("-s", "--dataset", help="Full path to csv dataset")
     ] = None,
     ds_vocab_path: tp.Annotated[
         tp.Optional[Path], Option("-k", "--vocab", help="Path to vocabulary json file")
     ] = None,
 ) -> None:
+    kind = kind.lower()
     if out_path is None:
         out_path = Path.cwd()
 
@@ -89,7 +96,8 @@ def train(
         ds_vocab=ds_vocab,
         device=device,
         layer_num=layer_num,
-        hidden_dim=hidden_dim,
+        model_dim=model_dim,
+        head_num=head_num,
         kind=kind,
         max_epochs=max_epochs,
         batch_size=batch_size,
