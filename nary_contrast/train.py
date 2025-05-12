@@ -28,7 +28,8 @@ class TrainConfig:
     ds_vocab: tp.Dict[str, int]
     device: str = "cuda"
     layer_num: int = 3
-    head_num: int = 4  # Only used for transformers
+    head_num: int = 4  # Only for transformers
+    dropout: float = 0.0  # Only for transformers
     model_dim: int = 256
     kind: str = "gru"
     max_epochs: int = 400
@@ -77,6 +78,7 @@ def run_training(
             layer_num=config.layer_num,
             model_dim=config.model_dim,
             head_num=config.head_num,
+            dropout=config.dropout,
         ).to(config.device)
     else:
         raise ValueError("Unknown model kind")

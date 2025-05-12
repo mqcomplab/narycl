@@ -118,7 +118,7 @@ class SimpleRnnAutoenc(Autoenc):
         hidden_dim: int = 32,
         latent_dim: int = 32,
         vocab_len: int = 40,
-        layer_num: int = 1,
+        layer_num: int = 2,
         position_embedding: str = "none",
         kind: str = "lstm",
     ) -> None:
@@ -168,7 +168,7 @@ class AutoregRnnAutoenc(Autoenc):
         hidden_dim: int = 32,
         latent_dim: int = 32,
         vocab_len: int = 40,
-        layer_num: int = 1,
+        layer_num: int = 2,
         position_embedding: str = "none",
         kind: str = "lstm",
         teacher_forcing: bool = False,
