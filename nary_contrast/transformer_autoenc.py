@@ -81,8 +81,8 @@ class TransformerAutoenc(Autoenc):
     def decode_latent_to_logits(
         self, z: Tensor, seq_len: int, x: tp.Optional[Tensor] = None
     ) -> Tensor:
-        # TODO: Should also generate sequences starting from [SOS] and end with [EOS]
-        # Also maybe [CLS] token should be included in vocab
+        # TODO: Should also generate sequences starting from [BOS]/[CLS] and end with
+        # [EOS], these should be included in the vocab
         if x is None:
             raise ValueError("Transformer encoder requires target sequence")
         if z.ndim == 1:
@@ -96,6 +96,8 @@ class TransformerAutoenc(Autoenc):
         # the Tensor, but the seq_len is not known a priori, so there is no way
         # to know the appropriate size of the linear op
         memory = self._deproject_from_latent(z).unsqueeze(1).repeat(1, seq_len, 1)
+        # TODO: I believe this is incorrect, and sequences should all start with
+        # [BOS]/[CLS]
         mask = Transformer.generate_square_subsequent_mask(seq_len)
         decoded = self._decoder(x, memory, tgt_mask=mask, tgt_is_causal=True)
         logits = self._project_to_logits(decoded)
