@@ -23,11 +23,15 @@ def train(
     # Arch options: TODO: separate
     layer_num: tp.Annotated[
         int, Option("-l", help="Number of layers in the model")
-    ] = 3,
+    ] = 2,
     model_dim: tp.Annotated[int, Option("-d", help="Hidden dimension size")] = 256,
     head_num: tp.Annotated[
         int, Option("-e", help="Num. heads in model (only used for transformers)")
     ] = 4,
+    dropout: tp.Annotated[
+        float,
+        Option(help="Dropout fraction (only used for transformers)"),
+    ] = 0.0,
     kind: tp.Annotated[
         str, Option("--model", help="Type of model (gru|lstm|transformer)")
     ] = "gru",
@@ -98,6 +102,7 @@ def train(
         layer_num=layer_num,
         model_dim=model_dim,
         head_num=head_num,
+        dropout=dropout,
         kind=kind,
         max_epochs=max_epochs,
         batch_size=batch_size,

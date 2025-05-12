@@ -10,6 +10,7 @@ dependencies:
   - pip>=24.0  # Installs python packages
   - setuptools>=64
   - setuptools-scm>=8
+  - typing_extensions>=4.0.0
   # Automatic linters / checkers / tests / CI
   - pre-commit  # Runs pre commit/push hooks
   - black  # Code formatter

@@ -18,6 +18,7 @@ class TransformerAutoenc(Autoenc):
         vocab_len: int = 40,
         head_num: int = 4,
         layer_num: int = 2,
+        dropout: float = 0.0,
         normalize: bool = True,
         position_embedding: str = "learnable",
     ) -> None:
@@ -27,14 +28,19 @@ class TransformerAutoenc(Autoenc):
             vocab_len,
             position_embedding=position_embedding,
         )
+        # TODO: Unclear what SALSA does for dim_feedforward
         encoder_layer = torch.nn.TransformerEncoderLayer(
             d_model=model_dim,
+            dim_feedforward=model_dim,
             nhead=head_num,
+            dropout=dropout,
             batch_first=True,
         )
         decoder_layer = torch.nn.TransformerDecoderLayer(
             d_model=model_dim,
+            dim_feedforward=model_dim,
             nhead=head_num,
+            dropout=dropout,
             batch_first=True,
         )
 
@@ -52,6 +58,8 @@ class TransformerAutoenc(Autoenc):
         # it is unclear how they perform positional embedding, also the "upsample"
         # operation is unclear, and the tokenization strategy is learned, and not
         # one-hot for now (but this should be an improvement overall)
+        # also unclear what dim_feedforward is, and whether they use dropout, or where
+        # the layernorm is located
         return cls(
             layer_num=8, latent_dim=32, head_num=8, model_dim=512, normalize=True
         )
