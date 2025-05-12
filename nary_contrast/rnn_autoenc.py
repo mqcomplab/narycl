@@ -13,6 +13,7 @@ class LogitsResult(tp.NamedTuple):
 
 class EncoderAdaptor(torch.nn.Module):
     def __init__(self, rnn: torch.nn.Module) -> None:
+        super().__init__()
         self._rnn = rnn
 
     def forward(self, x: Tensor) -> Tensor:
