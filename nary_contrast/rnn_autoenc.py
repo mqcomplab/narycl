@@ -213,8 +213,9 @@ class AutoregRnnAutoenc(Autoenc):
 
         # Initial token is zeros for all sequences, sequence length is 1
         cell = torch.zeros_like(hidden)  # initial cell
-        input = z.new_zeros((z.size(0), 1, self._embed_dim))
         logits = z.new_zeros((z.size(0), seq_len, self._vocab_len))
+        # TODO: Probably input should be a BOS token?
+        input = z.new_zeros((z.size(0), 1, self._embed_dim))
 
         # Loop over the sequence length
         for j in range(seq_len):
