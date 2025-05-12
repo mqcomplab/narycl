@@ -1,7 +1,8 @@
 import warnings
 import typing as tp
-from torch import Tensor
 import torch
+from torch import Tensor
+from torch.nn import Module
 from nary_contrast.embedding import Embedding
 
 
@@ -10,59 +11,79 @@ class LogitsResult(tp.NamedTuple):
     latent: Tensor
 
 
-class _Autoenc(torch.nn.Module):
-    _rnn_encode: torch.nn.Module
-    _embed: torch.nn.Module
+class EncoderAdaptor(torch.nn.Module):
+    def __init__(self, rnn: torch.nn.Module) -> None:
+        self._rnn = rnn
 
-    def encode_tokens(self, tkns: Tensor) -> Tensor:
-        squeeze = False
-        if tkns.dim() == 1:
-            tkns = tkns.unsqueeze(0)
-            squeeze = True
-        z = self.encode_embedding(self.embed(tkns))
-        if squeeze:
-            return z.squeeze(0)
-        return z
-
-    def embed(self, tkns: Tensor) -> Tensor:
-        squeeze = False
-        if tkns.dim() == 1:
-            tkns = tkns.unsqueeze(0)
-            squeeze = True
-        x = self._embed(tkns)
-        if squeeze:
-            return x.squeeze(0)
-        return x
-
-    def encode_embedding(self, x: Tensor) -> Tensor:
-        squeeze = False
-        if x.dim() == 2:
-            x = x.unsqueeze(0)
-            squeeze = True
-        outputs, _ = self._rnn_encode(x)
-        z = self.project(outputs[:, -1, :])
-        if squeeze:
-            return z.squeeze(0)
-        return z
+    def forward(self, x: Tensor) -> Tensor:
+        outputs, _ = self._rnn(x)
+        return outputs
 
 
-class _AutoregAutoenc(_Autoenc):
-    _rnn_encode: torch.nn.Module
-    _embed: torch.nn.Module
+class Autoenc(Module):
+    r"""Base class for autoencoders
+
+    Subclasses must have:
+    - A "decoder" module which takes
+    - An "encoder" module
+    - An "embeder" module
+
+    They must also implement "decode_latent_to_logits"
+    """
+
+    _encoder: Module
+    _embedder: Module
 
     # If x is passed to decoding functions, teacher forcing is used
-    def decode_to_logits(
+    # Sequence len is required to decode if the decoder doesn't output EOS
+    def decode_latent_to_logits(
         self, z: Tensor, seq_len: int, x: tp.Optional[Tensor] = None
     ) -> Tensor:
         raise NotImplementedError("Must be implemented by subclasses")
 
-    def decode_to_probs(
+    def encode_embedded_to_latent(self, x: Tensor) -> Tensor:
+        r"""Encode a tensor of embeddings (x -> z)
+
+        Converts a tensor of shape (N L E) or (L E) into latent space (N L Z) or (L Z)
+        """
+        squeeze = False
+        if x.dim() == 2:
+            x = x.unsqueeze(0)
+            squeeze = True
+        outputs = self._encoder(x)
+        z = self._project_to_latent(outputs[:, -1, :])
+        if squeeze:
+            return z.squeeze(0)
+        return z
+
+    def embed_tokens(self, tkns: Tensor) -> Tensor:
+        r"""Embed a tensor of integer tokens (tkns -> x)
+
+        Converts a tensor of shape (N, L) or (L,) into an embedding (N, L, E) or (L, E)
+        """
+        squeeze = False
+        if tkns.dim() == 1:
+            tkns = tkns.unsqueeze(0)
+            squeeze = True
+        x = self._embedder(tkns)
+        if squeeze:
+            return x.squeeze(0)
+        return x
+
+    def encode_tokens_to_latent(self, tkns: Tensor) -> Tensor:
+        r"""Encode a tensor of integer tokens (tkns -> z)
+
+        Converts a tensor of shape (N, L) or (L,) into latent space (N, Z) or (Z,)
+        """
+        return self.encode_embedded_to_latent(self.embed_tokens(tkns))
+
+    def decode_latent_to_probs(
         self, z: Tensor, seq_len: int, x: tp.Optional[Tensor] = None
     ) -> Tensor:
-        logits = self.decode_to_logits(z, seq_len, x)
+        logits = self.decode_latent_to_logits(z, seq_len, x)
         return torch.softmax(logits, dim=-1)
 
-    def decode_to_tokens(
+    def decode_latent_to_tokens(
         self, z: Tensor, seq_len: int, x: tp.Optional[Tensor] = None
     ) -> Tensor:
         squeeze = False
@@ -72,47 +93,24 @@ class _AutoregAutoenc(_Autoenc):
                 x = x.unsqueeze(0)
             squeeze = True
 
-        tokens = self.decode_to_logits(z, seq_len, x).argmax(-1)
+        tokens = self.decode_latent_to_logits(z, seq_len, x).argmax(-1)
 
         if squeeze:
             return tokens.squeeze(0)
         return tokens
 
     def forward(self, tkns: Tensor, teacher_forcing: bool = False) -> LogitsResult:
-        x = self.embed(tkns)
-        z = self.encode_embedding(x)
+        x = self.embed_tokens(tkns)
+        z = self.encode_embedded_to_latent(x)
         if teacher_forcing:
-            logits = self.decode_to_logits(z, x.size(1), x)
+            logits = self.decode_latent_to_logits(z, x.size(1), x)
         else:
-            logits = self.decode_to_logits(z, x.size(1))
-        return LogitsResult(logits, z)
-
-
-# Sequence len is required to decode simple (non-autoregressive) autoencoder
-class _SimpleAutoenc(_Autoenc):
-    def decode_to_logits(self, z: Tensor, seq_len: int) -> Tensor:
-        raise NotImplementedError("Must be implemented by subclassses")
-
-    def decode_to_probs(self, z: Tensor, seq_len: int) -> Tensor:
-        logits = self.decode_to_logits(z, seq_len)
-        return torch.softmax(logits, dim=-1)
-
-    def decode_to_tokens(self, z: Tensor, seq_len: int) -> Tensor:
-        tokens = torch.argmax(self.decode_to_probs(z, seq_len), dim=-1)
-        if z.ndim == 1:
-            return tokens.squeeze(0)
-        return tokens
-
-    def forward(self, tkns: Tensor, teacher_forcing: bool = False) -> LogitsResult:
-        if teacher_forcing:
-            warnings.warn("Teacher forcing has no effect in non-autoreg autoencoder")
-        z = self.encode_tokens(tkns)
-        logits = self.decode_to_logits(z, tkns.size(1))
+            logits = self.decode_latent_to_logits(z, x.size(1))
         return LogitsResult(logits, z)
 
 
 # This model is non-autoregressive
-class SimpleRnnAutoenc(_SimpleAutoenc):
+class SimpleRnnAutoenc(Autoenc):
     def __init__(
         self,
         embed_dim: int = 32,
@@ -124,39 +122,45 @@ class SimpleRnnAutoenc(_SimpleAutoenc):
         kind: str = "lstm",
     ) -> None:
         super().__init__()
-        self._embed = Embedding(
+        self._embedder = Embedding(
             embed_dim,
             vocab_len,
             position_embedding=position_embedding,
         )
 
         self._kind = kind
-        _Class: tp.Type[torch.nn.Module]
+        _Class: tp.Type[Module]
         if kind == "lstm":
             _Class = torch.nn.LSTM
         elif kind == "gru":
             _Class = torch.nn.GRU
         else:
             raise ValueError(f"Unknown RNN kind {self._kind}")
-        self._rnn_encode = _Class(embed_dim, hidden_dim, layer_num, batch_first=True)
-        self._rnn_decode = _Class(hidden_dim, hidden_dim, layer_num, batch_first=True)
+        self._encoder = EncoderAdaptor(
+            _Class(embed_dim, hidden_dim, layer_num, batch_first=True)
+        )
+        self._decoder = _Class(hidden_dim, hidden_dim, layer_num, batch_first=True)
 
-        self.project = torch.nn.Linear(hidden_dim, latent_dim)
-        self.deproject = torch.nn.Linear(latent_dim, hidden_dim)
-        self._linear = torch.nn.Linear(hidden_dim, vocab_len)
+        self._project_to_latent = torch.nn.Linear(hidden_dim, latent_dim)
+        self._deproject_from_latent = torch.nn.Linear(latent_dim, hidden_dim)
+        self._project_to_logits = torch.nn.Linear(hidden_dim, vocab_len)
 
-    def decode_to_logits(self, z: Tensor, seq_len: int) -> Tensor:
+    def decode_latent_to_logits(
+        self, z: Tensor, seq_len: int, x: tp.Optional[Tensor] = None
+    ) -> Tensor:
         # Repeat the hidden-space vector to span the length of the sequence
+        if x is not None:
+            warnings.warn("Teacher forcing has no effect in non-autoreg autoencoder")
         if z.ndim == 1:
             z = z.view(1, -1)
-        hidden = self.deproject(z).unsqueeze(1).repeat(1, seq_len, 1)
-        decoded, _ = self._rnn_decode(hidden)
-        logits = self._linear(decoded)
+        hidden = self._deproject_from_latent(z).unsqueeze(1).repeat(1, seq_len, 1)
+        decoded, _ = self._decoder(hidden)
+        logits = self._project_to_logits(decoded)
         return logits
 
 
 # This model *is* autoregressive
-class AutoregRnnAutoenc(_AutoregAutoenc):
+class AutoregRnnAutoenc(Autoenc):
     def __init__(
         self,
         embed_dim: int = 32,
@@ -169,29 +173,31 @@ class AutoregRnnAutoenc(_AutoregAutoenc):
         teacher_forcing: bool = False,
     ) -> None:
         super().__init__()
-        self._embed = Embedding(
+        self._embedder = Embedding(
             embed_dim,
             vocab_len,
             position_embedding=position_embedding,
         )
         self._kind = kind
-        _Class: tp.Type[torch.nn.Module]
+        _Class: tp.Type[Module]
         if kind == "lstm":
             _Class = torch.nn.LSTM
         elif kind == "gru":
             _Class = torch.nn.GRU
         else:
             raise ValueError(f"Unknown RNN kind {self._kind}")
-        self._rnn_encode = _Class(embed_dim, hidden_dim, layer_num, batch_first=True)
-        self._rnn_decode = _Class(embed_dim, hidden_dim, layer_num, batch_first=True)
-        self.project = torch.nn.Linear(hidden_dim, latent_dim)
-        self.deproject = torch.nn.Linear(latent_dim, hidden_dim)
-        self._linear = torch.nn.Linear(hidden_dim, vocab_len)
+        self._encoder = EncoderAdaptor(
+            _Class(embed_dim, hidden_dim, layer_num, batch_first=True)
+        )
+        self._decoder = _Class(embed_dim, hidden_dim, layer_num, batch_first=True)
+        self._project_to_latent = torch.nn.Linear(hidden_dim, latent_dim)
+        self._deproject_from_latent = torch.nn.Linear(latent_dim, hidden_dim)
+        self._project_to_logits = torch.nn.Linear(hidden_dim, vocab_len)
 
         self._embed_dim = embed_dim
         self._vocab_len = vocab_len
 
-    def decode_to_logits(
+    def decode_latent_to_logits(
         self, z: Tensor, seq_len: int, x: tp.Optional[Tensor] = None
     ) -> Tensor:
         if z.ndim == 1:
@@ -199,7 +205,9 @@ class AutoregRnnAutoenc(_AutoregAutoenc):
 
         # Add extra dimension at the start, to represent number of layers in decoder
         hidden = (
-            self.deproject(z).unsqueeze(0).repeat(self._rnn_decode.num_layers, 1, 1)
+            self._deproject_from_latent(z)
+            .unsqueeze(0)
+            .repeat(self._decoder.num_layers, 1, 1)
         )
 
         # Initial token is zeros for all sequences, sequence length is 1
@@ -209,22 +217,19 @@ class AutoregRnnAutoenc(_AutoregAutoenc):
 
         # Loop over the sequence length
         for j in range(seq_len):
-
             if self._kind == "lstm":
-                decoded, (hidden, cell) = self._rnn_decode(input, (hidden, cell))
+                decoded, (hidden, cell) = self._decoder(input, (hidden, cell))
             elif self._kind == "gru":
-                decoded, hidden = self._rnn_decode(input, hidden)
+                decoded, hidden = self._decoder(input, hidden)
             else:
                 raise RuntimeError(f"Unknwon RNN kind {self._kind}")
-            logit = self._linear(decoded)
-            logits[:, j, :] = logit.squeeze(1)
-
+            logits[:, j, :] = self._project_to_logits(decoded).squeeze(1)
             if x is not None:
                 # Teacher forcing: feed initial sequence for the reconstructed output
                 input = x[:, j, :].unsqueeze(1)
             else:
-                # Embed embed output logits
-                input = self.embed(logit.argmax(-1))
+                # Embed embed output tokens
+                input = self.embed_tokens(logits[:, j, :].argmax(-1)).unsqueeze(1)
 
         # Here I should probably add zeros after an "end-of-sequence" token is output,
         # for all sequences? this would allow the model to just learn to add a zero

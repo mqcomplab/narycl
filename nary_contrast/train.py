@@ -3,7 +3,8 @@ import pickle
 import dataclasses
 import math
 from pathlib import Path
-from nary_contrast.rnn_autoenc import AutoregRnnAutoenc
+from nary_contrast.rnn_autoenc import AutoregRnnAutoenc, Autoenc
+from nary_contrast.transformer_autoenc import TransformerAutoenc
 from nary_contrast.dataset import SmilesDataset, collate
 from nary_contrast.loss import (
     SupConLoss,
@@ -27,7 +28,8 @@ class TrainConfig:
     ds_vocab: tp.Dict[str, int]
     device: str = "cuda"
     layer_num: int = 3
-    hidden_dim: int = 256
+    head_num: int = 4  # Only used for transformers
+    model_dim: int = 256
     kind: str = "gru"
     max_epochs: int = 400
     batch_size: int = 64
@@ -59,13 +61,25 @@ def run_training(
     config: TrainConfig,
 ) -> tp.Tuple[torch.nn.Module, tp.Dict[str, tp.List[float]], TrainConfig]:
     ds = SmilesDataset.from_smiles_csv(config.ds_path, vocab=config.ds_vocab)
-    model = AutoregRnnAutoenc(
-        vocab_len=ds.vocab_len,
-        layer_num=config.layer_num,
-        embed_dim=config.hidden_dim,
-        hidden_dim=config.hidden_dim,
-        kind=config.kind,
-    ).to(config.device)
+    kind = config.kind
+    model: Autoenc
+    if kind in ["gru", "lstm"]:
+        model = AutoregRnnAutoenc(
+            vocab_len=ds.vocab_len,
+            layer_num=config.layer_num,
+            embed_dim=config.model_dim,
+            hidden_dim=config.model_dim,
+            kind=config.kind,
+        ).to(config.device)
+    elif kind == "transformer":
+        model = TransformerAutoenc(
+            vocab_len=ds.vocab_len,
+            layer_num=config.layer_num,
+            model_dim=config.model_dim,
+            head_num=config.head_num,
+        ).to(config.device)
+    else:
+        raise ValueError("Unknown model kind")
     print(model)
 
     dl = DataLoader(ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate)
@@ -113,7 +127,9 @@ def run_training(
             )
 
             # This predicts logits, which then go through a softmax
-            if use_forcing:
+            # Transformers almost always use teacher forcing, otherwise its hard to
+            # train them
+            if use_forcing or isinstance(model, TransformerAutoenc):
                 logits, latent = model(tokens, teacher_forcing=True)
             else:
                 logits, latent = model(tokens)
