@@ -1,3 +1,4 @@
+import typing_extensions as tpx
 import typing as tp
 
 import torch
@@ -52,7 +53,7 @@ class TransformerAutoenc(Autoenc):
         self._normalize = normalize
 
     @classmethod
-    def like_salsa(cls) -> tp.Self:
+    def like_salsa(cls) -> tpx.Self:
         # NOTE: This is similar to the SALSA paper, but not exactly equal, since
         # it is unclear how they perform positional embedding, also the "upsample"
         # operation is unclear, and the tokenization strategy is learned, and not
