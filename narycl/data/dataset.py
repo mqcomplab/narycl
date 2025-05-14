@@ -8,7 +8,7 @@ from torch.utils.data import Dataset
 import torch
 from torch import Tensor
 
-from narycl.tokenizer import RegexTokenizer, Tokenizer
+from narycl.data.tokenizer import RegexTokenizer, Tokenizer
 
 
 def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor]:

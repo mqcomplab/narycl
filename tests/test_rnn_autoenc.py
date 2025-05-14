@@ -30,6 +30,6 @@ def test_padding() -> None:
     # 0 is used as a padding index
     seq = torch.full((10, 5), fill_value=0, dtype=torch.long)
     model(seq).logits.sum().backward()
-    grad = model._embed.token_embed.weight.grad
+    grad = model._embedder.token_embed.weight.grad
     assert grad is not None
     torch.testing.assert_close(grad, grad.new_zeros(grad.shape))
