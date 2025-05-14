@@ -6,7 +6,7 @@ import typing as tp
 from typer import Typer, Option, Abort
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
-from narycl.tokenizer import CHEMBL_33_VOCAB
+from narycl.data.vocab import CHEMBL_33_VOCAB
 
 
 app = Typer()

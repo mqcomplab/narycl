@@ -1,8 +1,7 @@
 import torch
 from pathlib import Path
 
-from narycl.dataset import SmilesDataset
-from narycl.tokenizer import RegexTokenizer
+from narycl.data import SmilesDataset, RegexTokenizer
 
 
 def test_tokenize_smiles() -> None:

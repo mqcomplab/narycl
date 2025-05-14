@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from narycl.rnn_autoenc import AutoregRnnAutoenc, Autoenc
 from narycl.transformer_autoenc import TransformerAutoenc
-from narycl.dataset import SmilesDataset, collate
+from narycl.data import SmilesDataset, collate
 from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
