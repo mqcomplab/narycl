@@ -4,7 +4,6 @@ from pathlib import Path
 import typing as tp
 import typing_extensions as tpx
 from rdkit import Chem
-import csv
 
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
@@ -162,8 +161,3 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             self._labels = new_labels
             print("Done!")
         return None
-
-
-ds = SmilesDataset.from_smiles_csv("./chembl-33-smiles.csv")
-ds.cleanup()
-ds.to_smiles_csv("./chembl-33-smiles-clean.csv")
