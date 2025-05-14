@@ -55,7 +55,7 @@ def train(
         Option(
             help="N-ary contrast strategy, only if --contrast is 'narymsd'",
         ),
-    ] = "normalized-parallel-mask",
+    ] = "parallel",
     xent: tp.Annotated[
         bool,
         Option(" /--no-xent"),
