@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 import typing as tp
 from typer import Typer, Option, Abort
-from nary_contrast.loss import ContrastKind, ReconKind
-from nary_contrast.train import TrainConfig, run_training, save_training_result
-from nary_contrast.tokenizer import CHEMBL_33_VOCAB
+from narycl.loss import ContrastKind, ReconKind
+from narycl.train import TrainConfig, run_training, save_training_result
+from narycl.tokenizer import CHEMBL_33_VOCAB
 
 
 app = Typer()

@@ -3,7 +3,7 @@ import typing as tp
 import torch
 from torch import Tensor
 from torch.nn import Module
-from nary_contrast.embedding import Embedding
+from narycl.embedding import Embedding
 
 
 class LogitsResult(tp.NamedTuple):

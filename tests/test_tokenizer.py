@@ -1,14 +1,14 @@
 import torch
 from pathlib import Path
 
-from nary_contrast.dataset import SmilesDataset
-from nary_contrast.tokenizer import RegexTokenizer
+from narycl.dataset import SmilesDataset
+from narycl.tokenizer import RegexTokenizer
 
 
 def test_tokenize_smiles() -> None:
     smiles_file = Path(
         Path(__file__).parent.parent,
-        "nary_contrast",
+        "narycl",
         "resources",
         "chembl-33-smiles.csv",
     )

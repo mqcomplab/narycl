@@ -1,5 +1,5 @@
 import torch
-from nary_contrast.rnn_autoenc import SimpleRnnAutoenc
+from narycl.rnn_autoenc import SimpleRnnAutoenc
 
 
 # Sanity check for the lstm autoencoder

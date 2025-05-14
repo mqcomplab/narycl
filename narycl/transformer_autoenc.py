@@ -6,8 +6,8 @@ from torch import Tensor
 from torch.nn import Transformer
 from torch.nn.functional import normalize as torch_normalize
 
-from nary_contrast.rnn_autoenc import Autoenc
-from nary_contrast.embedding import Embedding
+from narycl.rnn_autoenc import Autoenc
+from narycl.embedding import Embedding
 
 
 class TransformerAutoenc(Autoenc):

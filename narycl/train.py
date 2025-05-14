@@ -3,10 +3,10 @@ import pickle
 import dataclasses
 import math
 from pathlib import Path
-from nary_contrast.rnn_autoenc import AutoregRnnAutoenc, Autoenc
-from nary_contrast.transformer_autoenc import TransformerAutoenc
-from nary_contrast.dataset import SmilesDataset, collate
-from nary_contrast.loss import (
+from narycl.rnn_autoenc import AutoregRnnAutoenc, Autoenc
+from narycl.transformer_autoenc import TransformerAutoenc
+from narycl.dataset import SmilesDataset, collate
+from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
     NaryMsdNormLoss,

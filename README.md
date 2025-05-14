@@ -1,4 +1,4 @@
-# nary-contrast
+# NaryCL
 
 :warning: IMPORTANT: This is work in progress, don't rely on stability, etc.
 
@@ -8,7 +8,7 @@ To install:
 
 ```bash
 conda env create --file ./environment.yaml
-conda activate nary-contrast
+conda activate narycl
 pip install -e .
 ```
 
@@ -37,7 +37,7 @@ the `--lambda` flag (as in the SALSA article).
 narycl --data ./smiles.csv --vocab ./vocab.json --contrast supcon --lambda 0.5
 ```
 
-To use the nary-contrast:
+To use the nary-contrast loss:
 
 ```bash
 narycl --data ./smiles.csv --vocab ./vocab.json --contrast narymsd --lambda 0.5

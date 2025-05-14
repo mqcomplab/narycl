@@ -1,6 +1,6 @@
 import torch
 import pytorch_lightning
-from nary_contrast.loss import (
+from narycl.loss import (
     supcon_cos_loss,
     simple_nary_msd_loss,
     parallel_nary_msd_loss,

@@ -1,4 +1,4 @@
-name: nary-contrast
+name: narycl
 channels:
   - nodefaults
   - https://conda.anaconda.org/pytorch

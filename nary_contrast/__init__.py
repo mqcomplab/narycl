@@ -1,3 +1,0 @@
-r"""
-nary_contrast
-"""

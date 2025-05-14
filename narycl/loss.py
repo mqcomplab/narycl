@@ -11,7 +11,7 @@ from enum import Enum
 
 from torch import Tensor
 from torch.nn.functional import normalize as torch_normalize
-from nary_contrast.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
+from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
 
 
 class ContrastKind(Enum):
