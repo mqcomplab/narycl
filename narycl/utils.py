@@ -118,3 +118,4 @@ ATOMIC_NUMBER = {
     "Ts": 117,
     "Og": 118,
 }
+SYMBOL = {v: k for k, v in ATOMIC_NUMBER.items()}
