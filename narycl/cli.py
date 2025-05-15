@@ -1,12 +1,10 @@
 r"""Command line interface entrypoints"""
 
-import json
 from pathlib import Path
 import typing as tp
-from typer import Typer, Option, Abort
+from typer import Typer, Option
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
-from narycl.data.vocab import CHEMBL_33_VOCAB
 
 
 app = Typer()
@@ -73,7 +71,7 @@ def train(
         tp.Optional[Path], Option("-s", "--dataset", help="Full path to csv dataset")
     ] = None,
     ds_vocab_path: tp.Annotated[
-        tp.Optional[Path], Option("-k", "--vocab", help="Path to vocabulary json file")
+        tp.Optional[Path], Option("-k", "--vocab", help="Path to vocabulary file")
     ] = None,
 ) -> None:
     kind = kind.lower()
@@ -81,18 +79,14 @@ def train(
         out_path = Path.cwd()
 
     recon_kind = ReconKind.CROSS_ENTROPY if xent else None
+
+    ds_vocab: tp.List[str] = []
+    if ds_vocab_path is not None:
+        # Simple parsing, vocabulary files are just newline separated tokens
+        ds_vocab = ds_vocab_path.read_text().split()
+
     if ds_path is None:
-        if ds_vocab_path is not None:
-            print("Vocab path can't be specified with no dataset path")
-            raise Abort()
         ds_path = Path(Path(__file__).parent, "resources", "chembl-33-smiles.csv")
-        ds_vocab = CHEMBL_33_VOCAB
-    else:
-        if ds_vocab_path is None:
-            print("Vocab must be specified together with dataset path")
-            raise Abort()
-        with open(ds_vocab_path, mode="rt", encoding="utf-8") as f:
-            ds_vocab = json.load(f)
 
     config = TrainConfig(
         out_path=str(out_path),

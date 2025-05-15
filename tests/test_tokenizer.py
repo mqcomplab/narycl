@@ -14,8 +14,8 @@ def test_tokenize_smiles() -> None:
     t = RegexTokenizer()
     smiles, _ = SmilesDataset.read_smiles_csv(smiles_file)
     out = t.tokenize(smiles)
-    assert len(out) == 8221
+    assert len(out) == 8216
     torch.testing.assert_close(
         out[-3][:10],
-        torch.tensor([139, 100, 139, 139, 139, 93, 115, 101, 115, 115]),
+        torch.tensor([141, 102, 141, 141, 141, 95, 117, 103, 117, 117]),
     )

@@ -13,11 +13,14 @@ import torch
 from torch import Tensor
 from tqdm import tqdm
 
-from narycl.data.tokenizer import RegexTokenizer, Tokenizer
+from narycl.data.tokenizer import (
+    RegexTokenizer,
+    Tokenizer,
+    raw_tokenize_with_complete_regex,
+)
 from narycl.utils import SYMBOL
 from narycl.data.smiles_edits import generate_edited_smiles
 from narycl.data.hub import fetch_file, DatasetKind
-from narycl.data.vocab import CHEMBL_33_VOCAB
 
 
 def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor]:
@@ -60,7 +63,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self,
         smiles: tp.Sequence[str],
         labels: tp.Optional[tp.Sequence[int]] = None,
-        vocab: tp.Optional[tp.Dict[str, int]] = None,
+        vocab: tp.Optional[tp.List[str]] = None,
     ) -> None:
         self._smiles = list(smiles)
         # If the dataset is unlabeled then "labels" is None, and -1 is returned
@@ -68,6 +71,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self._labels: tp.Optional[tp.List[int]] = (
             list(labels) if labels is not None else None
         )
+        if vocab is None:
+            vocab = self.get_minimal_vocab()
         self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
 
         # Save label idxs in cache if we want to force same labels
@@ -95,6 +100,10 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return self._tokenizer.vocab_len
 
     @property
+    def vocab(self) -> tp.List[str]:
+        return self._tokenizer.vocab
+
+    @property
     def smiles(self) -> tp.List[str]:
         return self._smiles
 
@@ -104,7 +113,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     @classmethod
     def from_smiles_csv(
-        cls, path: tp.Union[str, Path], vocab: tp.Optional[tp.Dict[str, int]] = None
+        cls, path: tp.Union[str, Path],
+        vocab: tp.Optional[tp.List[str]] = None,
     ) -> tpx.Self:
         return cls(*cls.read_smiles_csv(path), vocab=vocab)
 
@@ -112,7 +122,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def from_chembl_smi(
         cls,
         path: tp.Union[str, Path],
-        vocab: tp.Optional[tp.Dict[str, int]] = None,
+        vocab: tp.Optional[tp.List[str]] = None,
         sep: str = "\t",
     ) -> tpx.Self:
         # read from an unlabeled chembl smi dataset
@@ -274,13 +284,14 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             DatasetKind.CHEMBL_BITBIRCH_SMALL_SAMPLE,
             token=token,
         )
-        return cls(*cls.read_smiles_csv(path), vocab=CHEMBL_33_VOCAB)
+        return cls(*cls.read_smiles_csv(path))
 
     @classmethod
     def chembl_salsa(
         cls,
         subset: str = "10pcent",
         labels: str = "1gedx4",
+        vocab: tp.Optional[tp.List[str]] = None,
         token: tp.Optional[str] = None,
     ) -> tpx.Self:
         # Note that 10pcent is 10pcent of the full set
@@ -305,8 +316,23 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             DatasetKind.CHEMBL_SALSA,
             token=token,
         )
-        # TODO: Add correct vocabulary
-        return cls(*cls.read_smiles_csv(path), vocab=CHEMBL_33_VOCAB)
+        return cls(*cls.read_smiles_csv(path), vocab=vocab)
+
+    def get_minimal_vocab(
+        self,
+        add_bos_token: bool = True,
+        add_eos_token: bool = True,
+    ) -> tp.List[str]:
+        tokens_set: tp.Set[str] = set()
+        for smi in self._smiles:
+            tokens_set.update(raw_tokenize_with_complete_regex(smi))
+        tokens = sorted(tokens_set)
+        tokens.insert(0, "[PAD]")
+        if add_eos_token:
+            tokens.insert(1, "[EOS]")
+        if add_bos_token:
+            tokens.insert(1, "[BOS]")
+        return tokens
 
     def _check_and_cleanup(
         self,
