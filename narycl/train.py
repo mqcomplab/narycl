@@ -25,7 +25,7 @@ from tqdm import tqdm
 class TrainConfig:
     ds_path: str
     out_path: str
-    ds_vocab: tp.Dict[str, int]
+    ds_vocab: tp.List[str]
     device: str = "cuda"
     layer_num: int = 3
     head_num: int = 4  # Only for transformers
@@ -61,7 +61,12 @@ class TrainConfig:
 def run_training(
     config: TrainConfig,
 ) -> tp.Tuple[torch.nn.Module, tp.Dict[str, tp.List[float]], TrainConfig]:
-    ds = SmilesDataset.from_smiles_csv(config.ds_path, vocab=config.ds_vocab)
+    # If the vocab is None, it is inferred from the dataset
+    ds = SmilesDataset.from_smiles_csv(
+        config.ds_path, vocab=config.ds_vocab if config.ds_vocab else None
+    )
+    # Overwrite the configuration after vocab has been inferred
+    config.ds_vocab = ds.vocab
     kind = config.kind
     model: Autoenc
     if kind in ["gru", "lstm"]:
