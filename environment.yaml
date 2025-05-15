@@ -24,6 +24,7 @@ dependencies:
   - typer  # Handy cli library with support for type checking
   - rich  # Colorful styles and terminal outputs
   # ML / cheminfo
+  - huggingface_hub  # Datasets
   - rdkit
   - pandas
   - numpy  # Multidimensional array support

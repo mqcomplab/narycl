@@ -1,11 +1,10 @@
 import typing as tp
 from enum import Enum
-import numpy as np
-import pandas as pd
-from rdkit import Chem
-from narycl.utils import ATOMIC_NUMBER
 
-df = pd.read_csv("./chembl-33-smiles.csv")
+import numpy as np
+from rdkit import Chem
+
+from narycl.utils import ATOMIC_NUMBER
 
 
 class EditError(Exception):
@@ -84,12 +83,21 @@ def add_atom(
 
 def generate_edited_smiles(
     smi: str,
-    num_edits: int,
-    edit_weights: tp.Dict[EditKind, float],
-    symbol_weights: tp.Dict[str, float],
+    edits_num: int,
+    symbol_weights: tp.Optional[tp.Dict[str, float]] = None,
+    edit_weights: tp.Optional[tp.Dict[EditKind, float]] = None,
     check_canonical: bool = True,
     check_input_frags: bool = True,
 ) -> tp.List[str]:
+    if edit_weights is None:
+        edit_weights = {
+            EditKind.ADD: 1.0,
+            EditKind.REPLACE: 1.0,
+            EditKind.REMOVE_LEAF: 1.0,
+        }
+    if symbol_weights is None:
+        symbol_weights = ESTIMATED_CHEMBL_SYMBOL_WEIGHTS
+
     choice_keys = np.array(list(edit_weights.keys()))
     choice_vals = np.array(list(edit_weights.values()))
     molec = Chem.RWMol(Chem.MolFromSmiles(smi, sanitize=True))
@@ -107,10 +115,10 @@ def generate_edited_smiles(
             )
 
     choices = np.random.choice(
-        choice_keys, p=choice_vals / sum(choice_vals), size=num_edits
+        choice_keys, p=choice_vals / sum(choice_vals), size=edits_num
     ).tolist()
 
-    # Less than num_edits may be performed
+    # Less than edits_num may be performed
     edits = []
     for choice in choices:
         new_molec: tp.Optional[Chem.RWMol] = None
@@ -132,11 +140,14 @@ def generate_edited_smiles(
     return edits
 
 
-edit_weights = {EditKind.ADD: 1.0, EditKind.REPLACE: 1.0, EditKind.REMOVE_LEAF: 1.0}
-symbol_weights = {"H": 1.0, "C": 1.0, "N": 1.0, "O": 1.0}
-num_edits = 10
-
-for j, row in df.iterrows():
-    smi = row["smiles"]
-    edits = generate_edited_smiles(smi, 10, edit_weights, symbol_weights)
-    print(len(edits))
+# This was estimated from a random sample of ~175k
+ESTIMATED_CHEMBL_SYMBOL_WEIGHTS = {
+    "C": 0.735,
+    "O": 0.118,
+    "N": 0.111,
+    "S": 0.013,
+    "F": 0.012,
+    "Cl": 0.008,
+    "Br": 0.002,
+    "P": 0.001,
+}
