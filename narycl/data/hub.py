@@ -7,9 +7,7 @@ from pathlib import Path
 import typing as tp
 from huggingface_hub import HfApi, hf_hub_download
 
-_CACHE_DIR: Path = Path(
-    Path.home(), ".local", "share", "narycl", "datasets-cache"
-)
+_CACHE_DIR: Path = Path(Path.home(), ".local", "share", "narycl", "datasets-cache")
 try:
     _CACHE_DIR.mkdir(exist_ok=True, parents=True)
     CUSTOM_CACHE_DIR = True

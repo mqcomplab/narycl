@@ -78,17 +78,17 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     # @property
     # def force_same_label(self) -> int:
-        # return self._force_same_label
+    # return self._force_same_label
 
     # @force_same_label.setter
     # def force_same_label(self, value: int) -> None:
-        # self._force_same_label = value
-        # if not self._label_cache and value > 0:
-        # unique, inverse, counts = np.unique(
-        # self._labels, return_inverse=True, return_counts=True
-        # )
-        # idxs = np.split(np.argsort(inverse), np.cumsum(counts)[:-1])
-        # self._label_cache = {u: idxs[j] for j, u in enumerate(unique)}
+    # self._force_same_label = value
+    # if not self._label_cache and value > 0:
+    # unique, inverse, counts = np.unique(
+    # self._labels, return_inverse=True, return_counts=True
+    # )
+    # idxs = np.split(np.argsort(inverse), np.cumsum(counts)[:-1])
+    # self._label_cache = {u: idxs[j] for j, u in enumerate(unique)}
 
     @property
     def vocab_len(self) -> int:
