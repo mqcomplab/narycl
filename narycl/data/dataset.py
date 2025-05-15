@@ -113,7 +113,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     @classmethod
     def from_smiles_csv(
-        cls, path: tp.Union[str, Path],
+        cls,
+        path: tp.Union[str, Path],
         vocab: tp.Optional[tp.List[str]] = None,
     ) -> tpx.Self:
         return cls(*cls.read_smiles_csv(path), vocab=vocab)
