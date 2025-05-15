@@ -2,7 +2,7 @@ r"""Command line interface entrypoints"""
 
 from pathlib import Path
 import typing as tp
-from typer import Typer, Option
+from typer import Typer, Option, Abort
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 
@@ -67,8 +67,17 @@ def train(
     out_path: tp.Annotated[
         tp.Optional[Path], Option("-o", "--output", help="Path where outputs are saved")
     ] = None,
+    ds_id: tp.Annotated[
+        str,
+        Option(
+            "-i",
+            "--ds-id",
+            help="ID of dataset to train on, mutually exclusive with --ds-path. Only 'chembl-mini' and 'chembl-salsa' are currently supported",  # noqa
+        ),
+    ] = "",
     ds_path: tp.Annotated[
-        tp.Optional[Path], Option("-s", "--dataset", help="Full path to csv dataset")
+        tp.Optional[Path],
+        Option("-s", "--ds-path", help="Full path to csv dataset"),
     ] = None,
     ds_vocab_path: tp.Annotated[
         tp.Optional[Path], Option("-k", "--vocab", help="Path to vocabulary file")
@@ -85,12 +94,17 @@ def train(
         # Simple parsing, vocabulary files are just newline separated tokens
         ds_vocab = ds_vocab_path.read_text().split()
 
-    if ds_path is None:
-        ds_path = Path(Path(__file__).parent, "resources", "chembl-33-smiles.csv")
+    if ds_path is None and not ds_id:
+        ds_id = "chembl-mini"
+
+    if ds_path is not None and ds_id:
+        print("--ds-path and --ds-id are mutually exclusive")
+        raise Abort()
 
     config = TrainConfig(
         out_path=str(out_path),
-        ds_path=str(ds_path),
+        ds_path=str(ds_path) if ds_path is not None else "",
+        ds_id=ds_id,
         ds_vocab=ds_vocab,
         device=device,
         layer_num=layer_num,

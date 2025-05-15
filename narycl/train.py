@@ -26,6 +26,7 @@ class TrainConfig:
     ds_path: str
     out_path: str
     ds_vocab: tp.List[str]
+    ds_id: str = ""
     device: str = "cuda"
     layer_num: int = 3
     head_num: int = 4  # Only for transformers
@@ -62,9 +63,19 @@ def run_training(
     config: TrainConfig,
 ) -> tp.Tuple[torch.nn.Module, tp.Dict[str, tp.List[float]], TrainConfig]:
     # If the vocab is None, it is inferred from the dataset
-    ds = SmilesDataset.from_smiles_csv(
-        config.ds_path, vocab=config.ds_vocab if config.ds_vocab else None
-    )
+    vocab = config.ds_vocab if config.ds_vocab else None
+    ds_id = config.ds_id
+    if config.ds_path:
+        ds = SmilesDataset.from_smiles_csv(config.ds_path, vocab=vocab)
+    elif ds_id:
+        if ds_id == "chembl-salsa":
+            ds = SmilesDataset.chembl_salsa(vocab=vocab)
+        elif ds_id == "chembl-mini":
+            ds = SmilesDataset.chembl_mini(vocab=vocab)
+        else:
+            raise ValueError(f"Unsupported ds_id {ds_id}")
+    else:
+        raise ValueError("Either ds_path or ds_id have to be specified")
     # Overwrite the configuration after vocab has been inferred
     config.ds_vocab = ds.vocab
     kind = config.kind

@@ -270,8 +270,10 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     # TODO: Vocabularies should be correct, currently they are not
     @classmethod
-    def chembl_bitbirch_small_sample(
-        cls, labels: str = "1gedx3", token: tp.Optional[str] = None
+    def chembl_mini(
+        cls, labels: str = "bitbirch",
+        vocab: tp.Optional[tp.List[str]] = None,
+        token: tp.Optional[str] = None,
     ) -> tpx.Self:
         label_dict = {
             "bitbirch": "chembl-bitbirch.csv",
@@ -285,7 +287,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             DatasetKind.CHEMBL_BITBIRCH_SMALL_SAMPLE,
             token=token,
         )
-        return cls(*cls.read_smiles_csv(path))
+        return cls(*cls.read_smiles_csv(path), vocab=vocab)
 
     @classmethod
     def chembl_salsa(
