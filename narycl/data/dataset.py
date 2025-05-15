@@ -324,18 +324,12 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     def get_minimal_vocab(
         self,
-        add_bos_token: bool = True,
-        add_eos_token: bool = True,
     ) -> tp.List[str]:
         tokens_set: tp.Set[str] = set()
         for smi in self._smiles:
             tokens_set.update(raw_tokenize_with_complete_regex(smi))
         tokens = sorted(tokens_set)
-        tokens.insert(0, "[PAD]")
-        if add_eos_token:
-            tokens.insert(1, "[EOS]")
-        if add_bos_token:
-            tokens.insert(1, "[BOS]")
+        tokens[:0] = ["[PAD]", "[BOS]", "[EOS]"]
         return tokens
 
     def _check_and_cleanup(

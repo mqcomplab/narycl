@@ -26,6 +26,4 @@ _VOCAB.update(
     }
 )
 CHEMBL_MINI_VOCAB = sorted(_VOCAB)
-CHEMBL_MINI_VOCAB.insert(0, "[PAD]")
-CHEMBL_MINI_VOCAB.insert(1, "[EOS]")
-CHEMBL_MINI_VOCAB.insert(1, "[BOS]")
+CHEMBL_MINI_VOCAB[:0] = ["[PAD]", "[BOS]", "[EOS]"]
