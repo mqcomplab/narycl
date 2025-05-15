@@ -271,7 +271,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     # TODO: Vocabularies should be correct, currently they are not
     @classmethod
     def chembl_mini(
-        cls, labels: str = "bitbirch",
+        cls,
+        labels: str = "bitbirch",
         vocab: tp.Optional[tp.List[str]] = None,
         token: tp.Optional[str] = None,
     ) -> tpx.Self:
