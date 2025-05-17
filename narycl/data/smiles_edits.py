@@ -105,11 +105,16 @@ def generate_supermutants(
     check_input_frags: bool = True,
 ) -> tp.List[MutantSmiles]:
     mutants = []
-    for _j in range(num):
+    for _ in range(num):
         mut_smi = smi
         for _ in range(mut_num):
             mut_smi = generate_edited_smiles(
-                smi, 1, symbol_weights, edit_weights, check_canonical, check_input_frags
+                mut_smi,
+                1,
+                symbol_weights,
+                edit_weights,
+                check_canonical,
+                check_input_frags,
             )[0]
         mutants.append(MutantSmiles(smi, mut_smi, mut_num))
     return mutants
