@@ -66,7 +66,11 @@ class FixedSampleNumPerLabelBatchSampler:
         distinct_labels_per_batch: int = 2,
         samples_per_label: int = 3,
         always_include_anchor: bool = False,
-        discard_small_classes: bool = True,  # TODO: Change this to false
+        # TODO: Change this to false
+        # TODO: The procedure to generate 1-GED should be made more robust so that this
+        # is not needed. Currently some anchors have very few successful mutations (or
+        # none)
+        discard_small_classes: bool = True,
         seed: tp.Optional[int] = None,
     ) -> None:
         _labels = torch.tensor(labels, dtype=torch.long)
