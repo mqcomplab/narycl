@@ -17,7 +17,7 @@ def train(
     name: tp.Annotated[
         str,
         Option("-n", "--name"),
-    ] = "run",
+    ] = "",
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -26,7 +26,7 @@ def train(
         int, Option("-e", help="Maximum number of training epochs")
     ] = 400,
     batch_size: tp.Annotated[int, Option("-b", help="Batch size for training")] = 64,
-    model: tp.Annotated[
+    model_kind: tp.Annotated[
         str, Option("-m", "--model", help="Type of model (gru|lstm|transformer)")
     ] = "transformer",
     layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 2,
@@ -90,12 +90,14 @@ def train(
         ),
     ] = None,
 ) -> None:
+    if not name:
+        name = model_kind
     if device is None:
         import torch
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    model = model.lower()
+    model_kind = model_kind.lower()
     if out_path is None:
         out_path = Path.cwd()
 
@@ -113,10 +115,7 @@ def train(
         print("--ds-path and --ds-id are mutually exclusive")
         raise Abort()
     if forcing_percent is None:
-        if model == "transformer":
-            forcing_percent = 1.0
-        else:
-            forcing_percent = 0.5
+        forcing_percent = 1.0 if model_kind == "transformer" else 0.5
 
     config = TrainConfig(
         out_path=str(out_path),
@@ -128,7 +127,7 @@ def train(
         model_dim=model_dim,
         head_num=head_num,
         dropout=dropout,
-        model_kind=model,
+        model_kind=model_kind,
         max_epochs=max_epochs,
         batch_size=batch_size,
         lr=lr,
