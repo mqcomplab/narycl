@@ -14,11 +14,11 @@ app = Typer()
 
 
 @app.command()
-def midpoint(
+def autoenc(
     model_file: tpx.Annotated[
-        tp.Optional[Path],
-        Option("-m", "--model-file", show_default=False),
-    ] = None,
+        Path,
+        Option(..., "-m", "--model-file", show_default=False),
+    ],
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -31,11 +31,44 @@ def midpoint(
 
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
-    # TODO: Fix these, allow smile files and other ways to specify model
     if smiles is None:
+        # Test with this smiles
+        smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
+
+    model = torch.load(model_file, map_location=device, weights_only=False)
+    tokenizer = model.get_tokenizer()
+    for smi in smiles:
+        tkns = tokenizer.tokenize_one(smi).to(device)
+        z = model.encode(tkns)
+        # Greedy reconstruction from the latent vector
+        tkns_re = model.decode(z)
+        smi_re = tokenizer.detokenize_one(tkns_re)
+        print(f"{smi} {smi_re}")
+
+
+@app.command()
+def midpoint(
+    model_file: tpx.Annotated[
+        Path,
+        Option(..., "-m", "--model-file", show_default=False),
+    ],
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    smiles: tpx.Annotated[
+        tp.Optional[tp.List[str]],
+        Option("-s", "--smiles", show_default=False),
+    ] = None,
+) -> None:
+    import torch
+
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    if smiles is None:
+        # Test with these smiles
+        smiles = ["CCO", "CCC"]
         raise ValueError("At least one smile must be passed")
-    if model_file is None:
-        raise ValueError("Model file is required")
     model = torch.load(model_file, map_location=device, weights_only=False)
     calc = Ecfp4TanimotoCalculator()
     triples = calc.pairwise_midpoint_distances(model, smiles)
