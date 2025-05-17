@@ -14,7 +14,7 @@ app = Typer()
 
 
 @app.command()
-def midpoints(
+def midpoint(
     model_file: tpx.Annotated[
         tp.Optional[Path],
         Option("-m", "--model-file", show_default=False),
@@ -36,10 +36,13 @@ def midpoints(
         raise ValueError("At least one smile must be passed")
     if model_file is None:
         raise ValueError("Model file is required")
-    model = torch.load(model_file, map_location=device)
+    model = torch.load(model_file, map_location=device, weights_only=False)
     calc = Ecfp4TanimotoCalculator()
-    dists = calc.distances_to_midpoint_interpolants(model, smiles)
-    print(dists)
+    triples = calc.pairwise_midpoint_distances(model, smiles)
+    for t in triples:
+        print(t.left, t.mid if t.mid else "(not found)", t.right)
+        print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)
+        print()
 
 
 # TODO: LR warmup to train transformer

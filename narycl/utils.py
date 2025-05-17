@@ -1,3 +1,4 @@
+import dataclasses
 import itertools
 import numpy as np
 import typing as tp
@@ -5,7 +6,7 @@ import typing as tp
 import torch
 from torch import Tensor
 from torch.nn.functional import cosine_similarity
-from rdkit import Chem
+from rdkit import Chem, RDLogger
 from rdkit.Chem import rdFingerprintGenerator, DataStructs
 
 from narycl.autoenc import Autoenc
@@ -28,6 +29,7 @@ def smiles_midpoint_interpolant(
     tokenizer: tp.Optional[Tokenizer] = None,
     samples: int = 100,
     temperature: float = 1.0,
+    discard_invalid_smiles: bool = True,
 ) -> str:
     if tokenizer is None:
         tokenizer = model.get_tokenizer()
@@ -36,19 +38,43 @@ def smiles_midpoint_interpolant(
     z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
     z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
     z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
-
+    # TODO: Reduce code duplication and check what to do with invalid smiles
     if samples == 0:
         # Use deterministic greedy decoding
         tkns_mid = model.decode(z_mid)
         smi_mid = tokenizer.detokenize_one(tkns_mid)
+        if discard_invalid_smiles:
+            RDLogger.DisableLog("rdApp.*")  # type: ignore
+            mol = Chem.MolFromSmiles(smi_mid)
+            RDLogger.EnableLog("rdApp.*")  # type: ignore
+            if mol is None:
+                return ""
     else:
         smis_mid = []
         for _ in range(samples):
             tkns_mid = model.decode(z_mid, strat="sample", temperature=temperature)
-            smis_mid.append(tokenizer.detokenize_one(tkns_mid))
+            smi_mid = tokenizer.detokenize_one(tkns_mid)
+            if discard_invalid_smiles:
+                RDLogger.DisableLog("rdApp.*")  # type: ignore
+                mol = Chem.MolFromSmiles(smi_mid)
+                RDLogger.EnableLog("rdApp.*")  # type: ignore
+                if mol is None:
+                    continue
+            smis_mid.append(smi_mid)
+        if not smis_mid:
+            return ""
         smis_mid_arr, counts = np.unique(smis_mid, return_counts=True)
         smi_mid = smis_mid_arr[np.argmax(counts)].item()
     return smi_mid
+
+
+@dataclasses.dataclass
+class SmilesTriple:
+    left: str
+    mid: str
+    right: str
+    left_mid_tanimoto_dist: float
+    right_mid_tanimoto_dist: float
 
 
 class Ecfp4TanimotoCalculator:
@@ -66,7 +92,7 @@ class Ecfp4TanimotoCalculator:
         return 1 - DataStructs.TanimotoSimilarity(fp0, fp1)
 
     # TODO: This raises if the smile decodes to a non-molecule
-    def distances_to_midpoint_interpolants(
+    def pairwise_midpoint_distances(
         self,
         model: Autoenc,
         smis: tp.Sequence[str],
@@ -74,20 +100,31 @@ class Ecfp4TanimotoCalculator:
         samples: int = 100,
         temperature: float = 1.0,
         allow_auto_interpolant: bool = False,
-    ) -> tp.Dict[tp.Set[str], float]:
+    ) -> tp.List[SmilesTriple]:
         if len(smis) != len(set(smis)):
             raise ValueError("Repeated values not allowed in smiles")
         # Given a set of smiles, calculate all the pairwise interpolants
         # and the tanimoto distance of each endpoint to the interpolant
         if tokenizer is None:
             tokenizer = model.get_tokenizer()
-        distances: tp.Dict[tp.Set[str], float] = {}
+        triples: tp.List[SmilesTriple] = []
         for smi0, smi1 in itertools.combinations(smis, 2):
             smi_mid = smiles_midpoint_interpolant(
-                model, smi0, smi1, tokenizer, samples=samples, temperature=temperature
+                model,
+                smi0,
+                smi1,
+                tokenizer,
+                samples=samples,
+                temperature=temperature,
+                discard_invalid_smiles=True,
             )
             if len({smi0, smi1, smi_mid}) != 3 and not allow_auto_interpolant:
                 raise RuntimeError("Midpoint between {smi0} and {smi1} is {smi_mid}")
-                distances[{smi0, smi_mid}] = self.distance(smi0, smi_mid)
-                distances[{smi1, smi_mid}] = self.distance(smi1, smi_mid)
-        return distances
+            if smi_mid:
+                dist_0_mid = self.distance(smi0, smi_mid)
+                dist_1_mid = self.distance(smi1, smi_mid)
+            else:
+                dist_0_mid = 1.0
+                dist_1_mid = 1.0
+            triples.append(SmilesTriple(smi0, smi_mid, smi1, dist_0_mid, dist_1_mid))
+        return triples

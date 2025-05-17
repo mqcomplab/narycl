@@ -6,8 +6,7 @@ from pathlib import Path
 import typing as tp
 import typing_extensions as tpx
 
-from rdkit import Chem
-from rdkit import RDLogger
+from rdkit import Chem, RDLogger
 import pandas as pd
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
