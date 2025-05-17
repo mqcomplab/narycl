@@ -1,5 +1,6 @@
 r"""Utilities to perform graph edits on smiles"""
 
+import dataclasses
 import typing as tp
 from enum import Enum
 
@@ -83,9 +84,36 @@ def add_atom(
     return molec
 
 
+@dataclasses.dataclass
+class MutantSmiles:
+    smi: str
+    mut_smi: str
+    mut_num: int
+
+
+def generate_supermutants(
+    smi: str,
+    num: int = 1,
+    mut_num: int = 5,
+    symbol_weights: tp.Optional[tp.Dict[str, float]] = None,
+    edit_weights: tp.Optional[tp.Dict[EditKind, float]] = None,
+    check_canonical: bool = True,
+    check_input_frags: bool = True,
+) -> tp.List[MutantSmiles]:
+    mutants = []
+    for _j in range(num):
+        mut_smi = smi
+        for _ in range(mut_num):
+            mut_smi = generate_edited_smiles(
+                smi, 1, symbol_weights, edit_weights, check_canonical, check_input_frags
+            )[0]
+        mutants.append(MutantSmiles(smi, mut_smi, mut_num))
+    return mutants
+
+
 def generate_edited_smiles(
     smi: str,
-    edits_num: int,
+    num: int,
     symbol_weights: tp.Optional[tp.Dict[str, float]] = None,
     edit_weights: tp.Optional[tp.Dict[EditKind, float]] = None,
     check_canonical: bool = True,
@@ -117,7 +145,7 @@ def generate_edited_smiles(
             )
 
     choices = np.random.choice(
-        choice_keys, p=choice_vals / sum(choice_vals), size=edits_num
+        choice_keys, p=choice_vals / sum(choice_vals), size=num
     ).tolist()
 
     # Less than edits_num may be performed

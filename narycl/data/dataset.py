@@ -249,7 +249,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return self
 
     def create_1ged_smiles_and_label(
-        self, edits_num: int = 4, verbose: bool = True
+        self, num_1ged_variants: int = 4, verbose: bool = True
     ) -> tpx.Self:
         if self._labels is not None:
             raise ValueError(
@@ -263,7 +263,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             iterable = tqdm(iterable, total=len(self))
         for j, smi in iterable:
             edits = generate_edited_smiles(
-                smi, edits_num, check_canonical=False, check_input_frags=False
+                smi, num_1ged_variants, check_canonical=False, check_input_frags=False
             )
             new_smiles.append(smi)
             new_smiles.extend(edits)
