@@ -119,7 +119,9 @@ def train(
             help="If defined, fix a given number of samples per label for each batch",
         ),
     ] = None,
-    batch_size: tp.Annotated[int, Option("-b", "--batch-size", help="Batch size for training")] = 64,
+    batch_size: tp.Annotated[
+        int, Option("-b", "--batch-size", help="Batch size for training")
+    ] = 64,
     model_kind: tp.Annotated[
         str, Option("-m", "--model", help="Type of model (gru|lstm|transformer)")
     ] = "transformer",
