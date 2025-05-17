@@ -1,10 +1,11 @@
 import torch
-from narycl.rnn_autoenc import SimpleRnnAutoenc
+
+from narycl.rnn_autoenc import RnnAutoenc
 
 
 # Sanity check for the lstm autoencoder
 def test_instantiate() -> None:
-    model = SimpleRnnAutoenc(vocab_len=4, layer_num=1)
+    model = RnnAutoenc(vocab_len=4, layer_num=1)
     # 0 is used as a padding index
     seq = torch.randint(1, 4, (10, 5))
     out = model(seq)
@@ -15,7 +16,7 @@ def test_instantiate() -> None:
 
 
 def test_many_layers() -> None:
-    model = SimpleRnnAutoenc(vocab_len=4, layer_num=3)
+    model = RnnAutoenc(vocab_len=4, layer_num=3)
     # 0 is used as a padding index
     seq = torch.randint(1, 4, (10, 5))
     out = model(seq)
@@ -26,7 +27,7 @@ def test_many_layers() -> None:
 
 
 def test_padding() -> None:
-    model = SimpleRnnAutoenc(vocab_len=3, layer_num=1)
+    model = RnnAutoenc(vocab_len=3, layer_num=1)
     # 0 is used as a padding index
     seq = torch.full((10, 5), fill_value=0, dtype=torch.long)
     model(seq).logits.sum().backward()

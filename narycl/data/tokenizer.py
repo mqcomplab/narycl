@@ -1,4 +1,5 @@
 r"""Basic tokenization of smiles"""
+
 from abc import abstractmethod, ABC
 import typing as tp
 import re

@@ -1,4 +1,5 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
+
 from collections import Counter
 import dataclasses
 from pathlib import Path

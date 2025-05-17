@@ -1,4 +1,5 @@
 r"""Utilities to perform graph edits on smiles"""
+
 import typing as tp
 from enum import Enum
 
