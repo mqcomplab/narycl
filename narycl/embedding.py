@@ -1,5 +1,7 @@
 r"""Embedding module"""
 
+import typing as tp
+import typing_extensions as tpx
 import matplotlib.pyplot as plt
 
 import torch
@@ -53,33 +55,40 @@ class SinPositionalEmbedding(torch.nn.Module):
         plt.show()
 
 
-# 0 is used as a padding index always
 class Embedding(torch.nn.Module):
     def __init__(
         self,
+        vocab_len: int,
+        pad_tkn: int = 0,
         embed_dim: int = 64,
-        vocab_len: int = 40,
+        position: str = "learnable",
         max_seq_len: int = 1000,
-        position_embedding: str = "learnable",
     ):
         super().__init__()
         self.position_embed: torch.nn.Module
-        if position_embedding == "sin":
+        if position == "sin":
             self.position_embed = SinPositionalEmbedding(max_seq_len, embed_dim)
-        elif position_embedding == "learnable":
+        elif position == "learnable":
             # e.g. BERT uses learnable embeddings, and in general it seems better
             self.position_embed = torch.nn.Embedding(max_seq_len, embed_dim)
-        elif position_embedding == "none":
+        elif position == "none":
             # No position embedding, e.g. for RNN, since they are sequential
             self.position_embed = DummyEmbedding(embed_dim)
         else:
             # TODO: Maybe rotary embeddings? Investigate other strats
             raise ValueError("Unknown positional embedding kind")
-        self.token_embed = torch.nn.Embedding(vocab_len, embed_dim, padding_idx=0)
+        self.token_embed = torch.nn.Embedding(vocab_len, embed_dim, padding_idx=pad_tkn)
+
+    @classmethod
+    def from_vocab(
+        cls,
+        vocab: tp.List[str],
+        embed_dim: int = 64,
+        position: str = "learnable",
+        max_seq_len: int = 1000,
+    ) -> tpx.Self:
+        pad_tkn = vocab.index("[PAD]")
+        return cls(len(vocab), pad_tkn, embed_dim, position, max_seq_len)
 
     def forward(self, tkns: Tensor) -> Tensor:
-        # input is a sequence of integers, of shape (batch seqlen)
-        # 0 is used as a padding idx
-        # Output embedded vector "x" has shape (batch seqlen embed_dim)
-        x = self.token_embed(tkns) + self.position_embed(tkns)
-        return x
+        return self.token_embed(tkns) + self.position_embed(tkns)

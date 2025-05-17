@@ -24,15 +24,11 @@ class TransformerAutoenc(Autoenc):
         dropout: float = 0.0,
         normalize: bool = True,
         upsample_dim: int = 4,
-        position_embedding: str = "learnable",
+        position: str = "learnable",
     ) -> None:
         super().__init__(vocab)
         self._teacher_forcing = True
-        self._embedder = Embedding(
-            model_dim,
-            self.vocab_len,
-            position_embedding=position_embedding,
-        )
+        self._embedder = Embedding.from_vocab(self._vocab, model_dim, position=position)
         encoder_layer = torch.nn.TransformerEncoderLayer(
             d_model=model_dim,
             dim_feedforward=model_dim,

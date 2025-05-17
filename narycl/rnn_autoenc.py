@@ -55,7 +55,7 @@ class RnnAutoenc(Autoenc):
             _Class = _GRU
         else:
             raise ValueError(f"Unknown RNN kind {kind}")
-        self._embedder = Embedding(embed_dim, self.vocab_len, position_embedding="none")
+        self._embedder = Embedding.from_vocab(self._vocab, embed_dim, position="none")
         self._encoder = _Class(embed_dim, hidden_dim, layer_num, batch_first=True)
         self._decoder = _Class(hidden_dim, hidden_dim, layer_num, batch_first=True)
 
