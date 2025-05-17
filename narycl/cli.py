@@ -28,6 +28,7 @@ def midpoints(
     ] = None,
 ) -> None:
     import torch
+
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     # TODO: Fix these, allow smile files and other ways to specify model
