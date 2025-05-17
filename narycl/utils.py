@@ -7,10 +7,69 @@ import torch
 from torch import Tensor
 from torch.nn.functional import cosine_similarity
 from rdkit import Chem, RDLogger
-from rdkit.Chem import rdFingerprintGenerator, DataStructs
+from rdkit.Chem import rdFingerprintGenerator, DataStructs, Descriptors
 
 from narycl.autoenc import Autoenc
 from narycl.data.tokenizer import Tokenizer
+
+
+_PROPERTIES = (
+    "NumAliphaticRings",
+    "NumAromaticRings",
+    "BertzCT",
+    "FractionCSP3",
+    "MolLogP",
+    "MolMR",
+    "MolWt",
+    "qed",
+    "TPSA",
+)
+
+
+def phys_props(smi: str, properties: tp.Sequence[str] = _PROPERTIES) -> Tensor:
+    mol = Chem.MolFromSmiles(smi)
+    vec = []
+    for p in properties:
+        vec.append(getattr(Descriptors, p)(mol))
+    return torch.tensor(vec)
+
+
+@dataclasses.dataclass
+class SmilesPair:
+    smi0: str
+    smi1: str
+    dist: float
+    property_dists: tp.Dict[str, float]
+
+
+# TODO: It is probably better to take cosine similarity than euclidean distance
+def pairwise_property_comparison(
+    model: Autoenc,
+    smiles: tp.Sequence[str],
+    properties: tp.Sequence[str] = _PROPERTIES,
+    tokenizer: tp.Optional[Tokenizer] = None,
+) -> tp.List[SmilesPair]:
+    device = next(model.parameters()).device
+    if tokenizer is None:
+        tokenizer = model.get_tokenizer()
+    pairs = []
+    for smi0, smi1 in itertools.combinations(smiles, 2):
+        props0 = phys_props(smi0, properties)
+        props1 = phys_props(smi1, properties)
+        property_dist = torch.abs(props0 - props1)
+
+        z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
+        z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
+        dist = torch.linalg.norm(z0 - z1, p=2)
+
+        pair = SmilesPair(
+            smi0,
+            smi1,
+            dist,
+            property_dists={k: v.item() for k, v in zip(properties, property_dist)},
+        )
+        pairs.append(pair)
+    return pairs
 
 
 # Spherical linear interpolation in N-dimensional space
