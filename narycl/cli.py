@@ -8,9 +8,29 @@ from typer import Typer, Option, Abort
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 from narycl.utils import Ecfp4TanimotoCalculator
+from narycl.data.smiles_edits import generate_supermutants
 
 
 app = Typer()
+
+
+@app.command()
+def mut(
+    smiles: tpx.Annotated[
+        tp.Optional[tp.List[str]],
+        Option("-s", "--smiles", show_default=False),
+    ] = None,
+    mut_num: tpx.Annotated[
+        int,
+        Option("-m", "--mut-num"),
+    ] = 1,
+) -> None:
+    if smiles is None:
+        # Test with this smiles
+        smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
+    for smi in smiles:
+        mutated = generate_supermutants(smi, mut_num)[0]
+        print(mutated.smi, mutated.mut_smi)
 
 
 @app.command()
