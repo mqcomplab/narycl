@@ -21,7 +21,7 @@ def train(
     device: tp.Annotated[str, Option(help="Device to use (cuda|cpu)")] = "cuda",
     # Arch options: TODO: separate
     layer_num: tp.Annotated[
-        int, Option("-l" "--layer-num", help="Number of layers in the model")
+        int, Option("-l", "--layer-num", help="Number of layers in the model")
     ] = 2,
     model_dim: tp.Annotated[
         int, Option("-d", "--model-dim", help="Hidden dimension size")
