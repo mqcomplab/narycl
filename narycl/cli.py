@@ -1,14 +1,44 @@
 r"""Command line interface entrypoints"""
 
+import typing_extensions as tpx
 from pathlib import Path
 import typing as tp
 from typer import Typer, Option, Abort
 
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
+from narycl.utils import Ecfp4TanimotoCalculator
 
 
 app = Typer()
+
+
+@app.command()
+def midpoints(
+    model_file: tpx.Annotated[
+        tp.Optional[Path],
+        Option("-m", "--model-file", show_default=False),
+    ] = None,
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    smiles: tpx.Annotated[
+        tp.Optional[tp.List[str]],
+        Option("-s", "--smiles", show_default=False),
+    ] = None,
+) -> None:
+    import torch
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    # TODO: Fix these, allow smile files and other ways to specify model
+    if smiles is None:
+        raise ValueError("At least one smile must be passed")
+    if model_file is None:
+        raise ValueError("Model file is required")
+    model = torch.load(model_file, map_location=device)
+    calc = Ecfp4TanimotoCalculator()
+    dists = calc.distances_to_midpoint_interpolants(model, smiles)
+    print(dists)
 
 
 # TODO: LR warmup to train transformer

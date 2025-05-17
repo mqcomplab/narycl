@@ -31,10 +31,11 @@ def smiles_midpoint_interpolant(
 ) -> str:
     if tokenizer is None:
         tokenizer = model.get_tokenizer()
+    device = next(model.parameters()).device
 
-    z0 = model.encode(tokenizer.tokenize_one(smi0))
-    z1 = model.encode(tokenizer.tokenize_one(smi1))
-    z_mid = slerp(z0, z1, 0.5)
+    z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
+    z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
+    z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
 
     if samples == 0:
         # Use deterministic greedy decoding
@@ -64,6 +65,7 @@ class Ecfp4TanimotoCalculator:
         fp1 = self._ecfp4_gen.GetFingerprint(mol1)
         return 1 - DataStructs.TanimotoSimilarity(fp0, fp1)
 
+    # TODO: This raises if the smile decodes to a non-molecule
     def distances_to_midpoint_interpolants(
         self,
         model: Autoenc,
@@ -86,6 +88,6 @@ class Ecfp4TanimotoCalculator:
             )
             if len({smi0, smi1, smi_mid}) != 3 and not allow_auto_interpolant:
                 raise RuntimeError("Midpoint between {smi0} and {smi1} is {smi_mid}")
-            distances[{smi0, smi_mid}] = self.distance(smi0, smi_mid)
-            distances[{smi1, smi_mid}] = self.distance(smi1, smi_mid)
+                distances[{smi0, smi_mid}] = self.distance(smi0, smi_mid)
+                distances[{smi1, smi_mid}] = self.distance(smi1, smi_mid)
         return distances
