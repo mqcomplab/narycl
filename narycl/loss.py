@@ -290,15 +290,17 @@ def parallel_nary_msd_norm_loss(
     z_ab = z[:, label_pairs[0], :] + z[:, label_pairs[1], :]
     msd_ab = parallel_msd(z_ab, cnt_a + cnt_b, singles_zero)
     # Divide by 2 to correct normalization
-    inter = (
-        (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / cnt_a / cnt_b / tau / 2
-    )
+    inter = (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / 2
+    norm_inter = inter / cnt_a / cnt_b / tau
     pairs_mask = (
         all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
     ).all(dim=1)
-    inter = inter.view(1, -1).repeat(pairs_mask.size(0), 1)
-    inter.masked_fill_(pairs_mask, float("-inf"))
+    norm_inter = norm_inter.view(1, -1).repeat(pairs_mask.size(0), 1)
+    norm_inter.masked_fill_(pairs_mask, float("-inf"))
     # Add self-term
-    logsumexp = torch.logsumexp(torch.cat((inter, msds.unsqueeze(1)), dim=1), dim=1)
-    loss = msds / cnts.clamp(min=1).pow(2) / tau - logsumexp
+    norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
+    logsumexp = torch.logsumexp(
+        torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1), dim=1
+    )
+    loss = norm_msds - logsumexp
     return -loss.sum() / num_labels

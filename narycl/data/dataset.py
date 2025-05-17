@@ -58,6 +58,69 @@ class ProblemSmiles:
     invalid: tp.List[InvalidSmiles]
 
 
+# This batch sampler
+class FixedSampleNumPerLabelBatchSampler:
+    def __init__(
+        self,
+        labels: tp.Sequence[int],
+        distinct_labels_per_batch: int = 2,
+        samples_per_label: int = 3,
+        always_include_anchor: bool = False,
+        discard_small_classes: bool = True,  # TODO: Change this to false
+        seed: tp.Optional[int] = None,
+    ) -> None:
+        _labels = torch.tensor(labels, dtype=torch.long)
+        if always_include_anchor:
+            raise ValueError("Not implemented yet")
+        unique, inv, cnts = torch.unique(
+            _labels, return_inverse=True, return_counts=True
+        )
+        idxs = torch.tensor_split(torch.argsort(inv), cnts.cumsum(0)[:-1])
+        self._label_to_idxs_map = {u.item(): idxs[j] for j, u in enumerate(unique)}
+        if any(
+            len(idxs) < samples_per_label for idxs in self._label_to_idxs_map.values()
+        ):
+            if not discard_small_classes:
+                raise ValueError(
+                    "Number of data points for each label must be >= samples_per_label"
+                )
+            for k, v in self._label_to_idxs_map.copy().items():
+                if len(v) < samples_per_label:
+                    self._label_to_idxs_map.pop(k)
+        self._all_labels = torch.unique(torch.tensor(list(self._label_to_idxs_map)))
+
+        if len(unique) < distinct_labels_per_batch:
+            raise ValueError(
+                "Number of unique labels must be >= distinct_labels_per_batch"
+            )
+        self._labels_per_batch = distinct_labels_per_batch
+        self._samples_per_label = samples_per_label
+        # TODO: This probably needs care if in multiprocessing / distributed ctx
+        rng = torch.Generator()
+        self._rng = rng if seed is None else rng.manual_seed(seed)
+
+    def __len__(self) -> int:
+        return (
+            len(self._label_to_idxs_map) + self._labels_per_batch - 1
+        ) // self._labels_per_batch
+
+    def __iter__(self) -> tp.Iterator[tp.List[int]]:
+        all_labels_perm = self._all_labels[
+            torch.randperm(len(self._all_labels), generator=self._rng)
+        ]
+        batches = torch.split(all_labels_perm, self._labels_per_batch)
+        for batch in batches:
+            idxs = []
+            for label in batch:
+                all_idxs = self._label_to_idxs_map[label.item()]
+                all_idxs_perm = all_idxs[
+                    torch.randperm(len(all_idxs), generator=self._rng)
+                ]
+                selected_idxs = all_idxs_perm[: self._samples_per_label]
+                idxs.extend(selected_idxs.tolist())
+            yield idxs
+
+
 # TODO: Inefficient, saves everything in RAM, only proof of concept
 class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def __init__(
