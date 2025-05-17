@@ -1,7 +1,6 @@
 r"""Basic training loop"""
 
 import typing as tp
-import pickle
 import dataclasses
 import math
 from pathlib import Path
@@ -186,7 +185,6 @@ def save_training_result(
 ) -> None:
     # Quick and dirty logging TODO: Improve, use tensorboard / wandb, lightning, etc
     _out = Path(config.out_path)
-    with open(_out / f"{name}-losses.pkl", mode="wb") as f:
-        pickle.dump(metrics["losses"], f)
+    torch.save(torch.tensor(metrics["losses"]), _out / f"{name}-loss.pt")
     torch.save(model.state_dict(), _out / f"{name}-last-statedict.pt")
     torch.save(model, _out / f"{name}-last-fullmodel.pt")
