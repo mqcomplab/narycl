@@ -311,8 +311,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             raise ValueError(f"Subset should be one of {subsets}")
         if labels == "1gedx4" and subset != "10pcent":
             raise ValueError("Subset must be 10pcent for 1gedx4")
-        if labels == "1gedx10" and subset != "full":
-            raise ValueError("Subset must be full for 1gedx10")
+        if labels == "1gedx10" and subset not in ["full", "less110"]:
+            raise ValueError("Subset must be full|less110 for 1gedx10")
         label_dict = {
             "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
             "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
