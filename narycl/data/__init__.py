@@ -1,7 +1,17 @@
 r"""Dataset manipulation and parsing for smiles data"""
 
-from narycl.data.dataset import SmilesDataset, collate
+from narycl.data.dataset import (
+    SmilesDataset,
+    collate,
+    FixedSampleNumPerLabelBatchSampler,
+)
 from narycl.data.tokenizer import RegexTokenizer, Tokenizer
 
 
-__all__ = ["SmilesDataset", "RegexTokenizer", "Tokenizer", "collate"]
+__all__ = [
+    "SmilesDataset",
+    "FixedSampleNumPerLabelBatchSampler",
+    "RegexTokenizer",
+    "Tokenizer",
+    "collate",
+]

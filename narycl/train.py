@@ -13,7 +13,7 @@ from tqdm import tqdm
 
 from narycl.rnn_autoenc import RnnAutoenc, Autoenc
 from narycl.transformer_autoenc import TransformerAutoenc
-from narycl.data import SmilesDataset, collate
+from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
 from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
@@ -40,6 +40,7 @@ class TrainConfig:
     lr: float = 1e-3
     lr_step: int = 100
     lr_factor: float = 0.5
+    samples_per_label: tp.Optional[int] = None
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
     contrast_kind: tp.Optional[ContrastKind] = None
     # Only if using NARYMSD loss
@@ -102,8 +103,26 @@ def run_training(
         raise ValueError("Unknown model kind")
     print(model)
     print("Parameters: ", sum(p.numel() for p in model.parameters()))
-
-    dl = DataLoader(ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate)
+    samples_per_label = config.samples_per_label
+    if samples_per_label is not None:
+        if not (config.batch_size % samples_per_label == 0):
+            raise ValueError(
+                "If training with a fixed sample num per label,"
+                " then batch_size must be divisible by samples_per_label"
+            )
+        distinct_labels_per_batch = config.batch_size // samples_per_label
+        _labels = ds.labels
+        assert _labels is not None
+        sampler = FixedSampleNumPerLabelBatchSampler(
+            labels=_labels,
+            distinct_labels_per_batch=distinct_labels_per_batch,
+            samples_per_label=samples_per_label,
+        )
+        dl = DataLoader(ds, batch_sampler=sampler, collate_fn=collate)
+    else:
+        dl = DataLoader(
+            ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate
+        )
     opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
     sched = StepLR(opt, step_size=config.lr_step, gamma=config.lr_factor)
 
