@@ -92,6 +92,7 @@ def train(
 ) -> None:
     if device is None:
         import torch
+
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
     model = model.lower()
