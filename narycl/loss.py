@@ -6,11 +6,12 @@ provided.
 """
 
 import typing as tp
-import torch
 from enum import Enum
 
+import torch
 from torch import Tensor
 from torch.nn.functional import normalize as torch_normalize
+
 from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
 
 

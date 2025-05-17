@@ -1,10 +1,12 @@
+r"""Utilities to perform graph edits on smiles"""
+
 import typing as tp
 from enum import Enum
 
 import numpy as np
 from rdkit import Chem
 
-from narycl.utils import ATOMIC_NUMBER
+from narycl.constants import ATOMIC_NUMBER
 
 
 class EditError(Exception):

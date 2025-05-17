@@ -1,3 +1,5 @@
+r"""Atomic constants and symbols"""
+
 ATOMIC_NUMBER = {
     "H": 1,
     "He": 2,

@@ -1,6 +1,7 @@
 # type: ignore
-from numpy.typing import NDArray
+r"""Initial implementation of the loss by RMQ, here for reference"""
 import numpy as np
+from numpy.typing import NDArray
 
 
 def msd_norm(matrix: NDArray[np.float64]) -> np.float64:
