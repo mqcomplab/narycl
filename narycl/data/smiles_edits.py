@@ -90,6 +90,7 @@ class MutantSmiles:
     mut_smi: str
     mut_num: int
 
+
 # TODO unclear how the SALSA people exaclty obtain 5 supermutants, do they keep the full
 # "supermutant history", or do they start with the anchor molecule from scratch each
 # time? probably not super relevant. It would be more efficient to keep the history, but
