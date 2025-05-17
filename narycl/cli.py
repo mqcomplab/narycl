@@ -20,12 +20,15 @@ def train(
     ] = "run",
     device: tp.Annotated[str, Option(help="Device to use (cuda|cpu)")] = "cuda",
     # Arch options: TODO: separate
-    layer_num: tp.Annotated[
-        int, Option("-l", "--layer-num", help="Number of layers in the model")
-    ] = 2,
-    model_dim: tp.Annotated[
-        int, Option("-d", "--model-dim", help="Hidden dimension size")
-    ] = 256,
+    max_epochs: tp.Annotated[
+        int, Option("-e", help="Maximum number of training epochs")
+    ] = 400,
+    batch_size: tp.Annotated[int, Option("-b", help="Batch size for training")] = 64,
+    model: tp.Annotated[
+        str, Option("-m", "--model", help="Type of model (gru|lstm|transformer)")
+    ] = "transformer",
+    layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 2,
+    model_dim: tp.Annotated[int, Option(help="Hidden dimension size")] = 256,
     head_num: tp.Annotated[
         int, Option(help="Num. heads in model (only used for transformers)")
     ] = 4,
@@ -33,14 +36,7 @@ def train(
         float,
         Option(help="Dropout fraction (only used for transformers)"),
     ] = 0.0,
-    model: tp.Annotated[
-        str, Option("--model", help="Type of model (gru|lstm|transformer)")
-    ] = "transformer",
-    max_epochs: tp.Annotated[
-        int, Option(help="Maximum number of training epochs")
-    ] = 400,
-    batch_size: tp.Annotated[int, Option(help="Batch size for training")] = 64,
-    lr: tp.Annotated[float, Option(help="Learning rate")] = 1e-3,
+    lr: tp.Annotated[float, Option("-l", "--lr", help="Learning rate")] = 1e-3,
     lr_step: tp.Annotated[int, Option(help="Step size for learning rate decay")] = 100,
     lr_factor: tp.Annotated[float, Option(help="Factor for learning rate decay")] = 0.5,
     contrast_kind: tp.Annotated[
@@ -54,12 +50,13 @@ def train(
     nary_contrast_strategy: tp.Annotated[
         str,
         Option(
-            help="N-ary contrast strategy, only if --contrast is 'narymsd'",
+            "--strat",
+            help="N-ary contrast strat, only if --contrast='narymsd' (advanced)",
         ),
     ] = "parallel",
     xent: tp.Annotated[
         bool,
-        Option(" /--no-xent"),
+        Option("--xent/--no-xent", help="Toggle cross-entropy (reconstruction) loss"),
     ] = True,
     _lambda: tp.Annotated[
         tp.Optional[float], Option("--lambda", help="Lambda for loss balancing")
