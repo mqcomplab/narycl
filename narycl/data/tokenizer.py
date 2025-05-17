@@ -1,9 +1,10 @@
+r"""Basic tokenization of smiles"""
 from abc import abstractmethod, ABC
 import typing as tp
+import re
 
 import torch
 from torch import Tensor
-import re
 
 from narycl.data.vocab import CHEMBL_MINI_VOCAB
 
@@ -13,6 +14,7 @@ regex_parts = [
     r"\[[^\]]+\]",
     # Symbols (Sc, Cn, In, Sn, Ho, Co, No, Np, Ds Cs, Hs, Os not incl. to disambiguate)
     # This has potential problems with Sc, In, Sn, Co, Cs since those could appear
+    # But that problem we can deal with in the future
     r"A[cglmrstu]",
     r"B[aehikr]?",
     r"C[adeflmru]?",
@@ -57,6 +59,11 @@ def raw_tokenize_with_complete_regex(smi: str) -> tp.List[str]:
     return list(_PATTERN.findall(smi))
 
 
+class TokensParseError(ValueError):
+    pass
+
+
+# Base class for Tokenizers
 class Tokenizer(ABC):
     _vocab: tp.List[str]
     _inv_vocab: tp.Dict[str, int]
@@ -77,20 +84,40 @@ class Tokenizer(ABC):
     def inv_vocab(self) -> tp.Dict[str, int]:
         return self._inv_vocab
 
-    def tokenize(self, smiles: tp.Sequence[str]) -> tp.List[Tensor]:
+    def tokenize(
+        self,
+        smiles: tp.Sequence[str],
+    ) -> tp.List[Tensor]:
         return [self.tokenize_one(s) for s in smiles]
 
     def detokenize(self, tokens: tp.Sequence[Tensor]) -> tp.List[str]:
         return [self.detokenize_one(t) for t in tokens]
 
-    def tokenize_one(self, smi: str) -> Tensor:
+    def tokenize_one(
+        self,
+        smi: str,
+        raise_if_ends_in_eos: bool = True,
+    ) -> Tensor:
+        # Input token must not end with '[EOS]'. It is automatically added
         str_tokens = self.raw_tokenize_one(smi)
-        return torch.tensor([self.inv_vocab[s] for s in str_tokens], dtype=torch.long)
+        tokens = [self.inv_vocab[s] for s in str_tokens]
+        if raise_if_ends_in_eos and tokens[-1] == "[EOS]":
+            raise TokensParseError("Input smiles should not end with [EOS]")
+        # Post-processing
+        tokens.append(self.inv_vocab["[EOS]"])
+        return torch.tensor(tokens, dtype=torch.long)
 
-    def detokenize_one(self, tkn: Tensor) -> str:
-        return "".join(self.vocab[t] for t in tkn.detach().cpu().tolist())
+    def detokenize_one(self, tkn: Tensor, raise_if_no_ends_in_eos: bool = True) -> str:
+        # Input sequence is assumed to end with [EOS] (token idx 2 by default)
+        raw_tokens = [self.vocab[t] for t in tkn.detach().cpu().tolist()]
+        if raw_tokens[-1] == "[EOS]":
+            raw_tokens.pop(-1)
+        elif raise_if_no_ends_in_eos:
+            raise TokensParseError("Token sequence doesn't edd with EOS")
+        return "".join(raw_tokens)
 
 
+# TODO: Probably use HuggingFace's tokenizers?
 # TODO: This class is very inefficient, it is only a proof of concept
 class RegexTokenizer(Tokenizer):
     def __init__(

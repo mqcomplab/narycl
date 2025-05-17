@@ -1,10 +1,11 @@
-r"""Utilities to communicate with huggingface"""
+r"""Utilities to communicate with huggingface-hub"""
 
 import warnings
 import os
 from enum import Enum
 from pathlib import Path
 import typing as tp
+
 from huggingface_hub import HfApi, hf_hub_download
 
 _CACHE_DIR: Path = Path(Path.home(), ".local", "share", "narycl", "datasets-cache")

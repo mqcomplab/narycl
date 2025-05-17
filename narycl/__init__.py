@@ -1,3 +1,1 @@
-r"""
-narycl
-"""
+r"""narycl"""

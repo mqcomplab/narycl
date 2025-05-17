@@ -1,4 +1,7 @@
+r"""Embedding module"""
+
 import matplotlib.pyplot as plt
+
 import torch
 from torch import Tensor
 

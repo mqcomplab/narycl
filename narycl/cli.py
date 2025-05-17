@@ -3,6 +3,7 @@ r"""Command line interface entrypoints"""
 from pathlib import Path
 import typing as tp
 from typer import Typer, Option, Abort
+
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 
@@ -20,19 +21,21 @@ def train(
     device: tp.Annotated[str, Option(help="Device to use (cuda|cpu)")] = "cuda",
     # Arch options: TODO: separate
     layer_num: tp.Annotated[
-        int, Option("-l", help="Number of layers in the model")
+        int, Option("-l" "--layer-num", help="Number of layers in the model")
     ] = 2,
-    model_dim: tp.Annotated[int, Option("-d", help="Hidden dimension size")] = 256,
+    model_dim: tp.Annotated[
+        int, Option("-d", "--model-dim", help="Hidden dimension size")
+    ] = 256,
     head_num: tp.Annotated[
-        int, Option("-e", help="Num. heads in model (only used for transformers)")
+        int, Option(help="Num. heads in model (only used for transformers)")
     ] = 4,
     dropout: tp.Annotated[
         float,
         Option(help="Dropout fraction (only used for transformers)"),
     ] = 0.0,
-    kind: tp.Annotated[
+    model: tp.Annotated[
         str, Option("--model", help="Type of model (gru|lstm|transformer)")
-    ] = "gru",
+    ] = "transformer",
     max_epochs: tp.Annotated[
         int, Option(help="Maximum number of training epochs")
     ] = 400,
@@ -62,8 +65,8 @@ def train(
         tp.Optional[float], Option("--lambda", help="Lambda for loss balancing")
     ] = None,
     forcing_percent: tp.Annotated[
-        float, Option(help="Probability of applying teacher forcing")
-    ] = 0.5,
+        tp.Optional[float], Option("-f", help="Probability of applying teacher forcing")
+    ] = None,
     out_path: tp.Annotated[
         tp.Optional[Path], Option("-o", "--output", help="Path where outputs are saved")
     ] = None,
@@ -77,13 +80,18 @@ def train(
     ] = "",
     ds_path: tp.Annotated[
         tp.Optional[Path],
-        Option("-s", "--ds-path", help="Full path to csv dataset"),
+        Option("-s", "--ds-path", help="Full path to *.csv smiles dataset"),
     ] = None,
     ds_vocab_path: tp.Annotated[
-        tp.Optional[Path], Option("-k", "--vocab", help="Path to vocabulary file")
+        tp.Optional[Path],
+        Option(
+            "-k",
+            "--vocab",
+            help="Path to vocabulary file (text file of tokens separated by newlines)",
+        ),
     ] = None,
 ) -> None:
-    kind = kind.lower()
+    model = model.lower()
     if out_path is None:
         out_path = Path.cwd()
 
@@ -100,6 +108,11 @@ def train(
     if ds_path is not None and ds_id:
         print("--ds-path and --ds-id are mutually exclusive")
         raise Abort()
+    if forcing_percent is None:
+        if model == "transformer":
+            forcing_percent = 1.0
+        else:
+            forcing_percent = 0.5
 
     config = TrainConfig(
         out_path=str(out_path),
@@ -111,7 +124,7 @@ def train(
         model_dim=model_dim,
         head_num=head_num,
         dropout=dropout,
-        kind=kind,
+        model_kind=model,
         max_epochs=max_epochs,
         batch_size=batch_size,
         lr=lr,

@@ -1,9 +1,18 @@
+r"""Basic training loop"""
+
 import typing as tp
 import pickle
 import dataclasses
 import math
 from pathlib import Path
-from narycl.rnn_autoenc import AutoregRnnAutoenc, Autoenc
+
+import torch
+from torch.utils.data import DataLoader
+from torch.nn import CrossEntropyLoss
+from torch.optim.lr_scheduler import StepLR
+from tqdm import tqdm
+
+from narycl.rnn_autoenc import RnnAutoenc, Autoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data import SmilesDataset, collate
 from narycl.loss import (
@@ -13,12 +22,6 @@ from narycl.loss import (
     ContrastKind,
     ReconKind,
 )
-
-import torch
-from torch.utils.data import DataLoader
-from torch.nn import CrossEntropyLoss
-from torch.optim.lr_scheduler import StepLR
-from tqdm import tqdm
 
 
 @dataclasses.dataclass
@@ -32,7 +35,7 @@ class TrainConfig:
     head_num: int = 4  # Only for transformers
     dropout: float = 0.0  # Only for transformers
     model_dim: int = 256
-    kind: str = "gru"
+    model_kind: str = "gru"
     max_epochs: int = 400
     batch_size: int = 64
     lr: float = 1e-3
@@ -78,19 +81,19 @@ def run_training(
         raise ValueError("Either ds_path or ds_id have to be specified")
     # Overwrite the configuration after vocab has been inferred
     config.ds_vocab = ds.vocab
-    kind = config.kind
+    model_kind = config.model_kind
     model: Autoenc
-    if kind in ["gru", "lstm"]:
-        model = AutoregRnnAutoenc(
-            vocab_len=ds.vocab_len,
+    if model_kind in ["gru", "lstm"]:
+        model = RnnAutoenc(
+            vocab=ds.vocab,
             layer_num=config.layer_num,
             embed_dim=config.model_dim,
             hidden_dim=config.model_dim,
-            kind=config.kind,
+            kind=model_kind,
         ).to(config.device)
-    elif kind == "transformer":
+    elif model_kind == "transformer":
         model = TransformerAutoenc(
-            vocab_len=ds.vocab_len,
+            vocab=ds.vocab,
             layer_num=config.layer_num,
             model_dim=config.model_dim,
             head_num=config.head_num,
@@ -99,6 +102,7 @@ def run_training(
     else:
         raise ValueError("Unknown model kind")
     print(model)
+    print("Parameters: ", sum(p.numel() for p in model.parameters()))
 
     dl = DataLoader(ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate)
     opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
@@ -112,6 +116,8 @@ def run_training(
         contrast_loss_fn = NaryMsdLoss(strat=config.nary_contrast_strategy)
     elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
         contrast_loss_fn = NaryMsdNormLoss()
+
+    forcing_percent = torch.tensor(config.forcing_percent)
 
     print("Starting training ...")
     _tot_loss = math.inf
@@ -140,24 +146,19 @@ def run_training(
             labels = labels.to(config.device)
             tokens = tokens.to(config.device)
 
-            use_forcing = (
-                torch.bernoulli(torch.tensor(config.forcing_percent)).item() == 1
-            )
-
-            # This predicts logits, which then go through a softmax
-            # Transformers almost always use teacher forcing, otherwise its hard to
-            # train them
-            if use_forcing or isinstance(model, TransformerAutoenc):
-                logits, latent = model(tokens, teacher_forcing=True)
-            else:
-                logits, latent = model(tokens)
-
+            # Transformers almost always use teacher forcing
+            # otherwise its hard to train them
+            # LSTM / GRU may or may not use it
+            model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
+            logits, latent = model(tokens)
             opt.zero_grad()
+
             # Reconstruction loss
             recon_loss = torch.tensor(0.0, device=config.device)
             if config.recon_kind is not None:
                 recon_loss = recon_loss_fn(logits.flatten(0, 1), target=tokens.view(-1))
 
+            # Contrast loss
             contrast_loss = torch.tensor(0.0, device=config.device)
             if config.contrast_kind is not None:
                 contrast_loss = contrast_loss_fn(latent, labels)

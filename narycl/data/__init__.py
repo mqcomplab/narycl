@@ -1,3 +1,4 @@
+r"""Dataset manipulation and parsing for smiles data"""
 from narycl.data.dataset import SmilesDataset, collate
 from narycl.data.tokenizer import RegexTokenizer, Tokenizer
 

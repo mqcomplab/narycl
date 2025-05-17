@@ -1,11 +1,12 @@
+r"""Main dataset class that holds and tokenizes smiles strings"""
 from collections import Counter
 import dataclasses
 from pathlib import Path
 import typing as tp
 import typing_extensions as tpx
+
 from rdkit import Chem
 from rdkit import RDLogger
-
 import pandas as pd
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
@@ -18,9 +19,9 @@ from narycl.data.tokenizer import (
     Tokenizer,
     raw_tokenize_with_complete_regex,
 )
-from narycl.utils import SYMBOL
+from narycl.constants import SYMBOL
 from narycl.data.smiles_edits import generate_edited_smiles
-from narycl.data.hub import fetch_file, DatasetKind
+from narycl.data.hfhub import fetch_file, DatasetKind
 
 
 def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor]:
@@ -162,6 +163,9 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return len(self._smiles)
 
     def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
+        # TODO: Tokenization of the full dataset should be cached
+        # This includes BOS and EOS, so tokens are always [1 ... 2]
+        # And batches are padded as [1 ... 2 0 0 0 ...] to the right
         tokens = self._tokenizer.tokenize_one(self._smiles[idx])
         return tokens, torch.tensor(
             self._labels[idx] if self._labels is not None else -1

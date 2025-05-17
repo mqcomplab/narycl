@@ -1,0 +1,90 @@
+r"""Base class for autoencoders"""
+
+import typing_extensions as tpx
+import typing as tp
+
+from torch import Tensor
+from torch.nn import Module
+
+from narycl.data import RegexTokenizer, Tokenizer
+
+
+class AutoencResult(tp.NamedTuple):
+    logits: Tensor
+    latent: Tensor
+
+
+class Autoenc(Module):
+    r"""Base class for autoencoders
+
+    They must implement:
+    - embed_tokens (tkns -> x)
+    - encode_embeddings_to_memory (x -> memory)
+    - bottleneck (memory -> z)
+    - decode_latent_to_logits (z, tkns -> logits)
+    """
+
+    def __init__(self, vocab: tp.Sequence[str]) -> None:
+        super().__init__()
+        self._vocab = list(vocab)
+        self._teacher_forcing = False
+        self._pad_tkn = vocab.index("[PAD]")
+        self._bos_tkn = vocab.index("[BOS]")
+        self._eos_tkn = vocab.index("[EOS]")
+
+    def get_tokenizer(self) -> Tokenizer:
+        return RegexTokenizer(self._vocab)
+
+    @property
+    def vocab_len(self) -> int:
+        return len(self._vocab)
+
+    def teacher_forcing_(self, val: bool = True) -> tpx.Self:
+        self._teacher_forcing = val
+        return self
+
+    def encode(self, tkns: Tensor) -> Tensor:
+        r"""Encode tensor of int tokens to a latent (N L) or (L) -> z (N Z) or (Z)"""
+        squeeze = False
+        if tkns.dim() == 1:
+            squeeze = True
+            tkns = tkns.unsqueeze(0)
+        memory = self.encode_embeddings_to_memory(self.embed_tokens(tkns))
+        z = self.bottleneck(memory)
+        if squeeze:
+            return z.squeeze(0)
+        return z
+
+    def forward(self, tkns: Tensor) -> AutoencResult:
+        z = self.encode(tkns)
+        logits = self.decode_latent_to_logits(z, tkns)
+        return AutoencResult(logits, z)
+
+    def decode(
+        self,
+        z: Tensor,
+        tgt_len: tp.Optional[int] = None,
+        strat: str = "greedy",
+        temperature: float = 1.0,  # For probabilistic sampling only
+    ) -> Tensor:
+        raise NotImplementedError("Must be implemented by subclasses")
+
+    # Subclasses must implement the following methods:
+    def embed_tokens(self, tkns: Tensor) -> Tensor:
+        # Embed a sequence of tokens (N L) into (N L E)
+        raise NotImplementedError("Must be implemented by subclasses")
+
+    def encode_embeddings_to_memory(self, x: Tensor) -> Tensor:
+        # Embed a tensor of embeddings (N L E) into memory (N L M)
+        raise NotImplementedError("Must be implemented by subclasses")
+
+    def bottleneck(self, memory: Tensor) -> Tensor:
+        # Memory is the output from the encoder, it has to be reduced
+        # to a latent vector, from (N L M) -> (N Z)
+        raise NotImplementedError("Must be implemented by subclasses")
+
+    def decode_latent_to_logits(self, latent: Tensor, tkns: Tensor) -> Tensor:
+        # tkns should only be used under "teacher forcing" conditions, otherwise
+        # use only tkns.size(1) to get the (max) target sequence length
+        # This should return a tensor of logits (N L V) where V is the vocab-len
+        raise NotImplementedError("Must be implemented by subclasses")
