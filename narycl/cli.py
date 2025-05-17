@@ -18,7 +18,9 @@ def train(
         str,
         Option("-n", "--name"),
     ] = "run",
-    device: tp.Annotated[str, Option(help="Device to use (cuda|cpu)")] = "cuda",
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
     # Arch options: TODO: separate
     max_epochs: tp.Annotated[
         int, Option("-e", help="Maximum number of training epochs")
@@ -88,6 +90,10 @@ def train(
         ),
     ] = None,
 ) -> None:
+    if device is None:
+        import torch
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
     model = model.lower()
     if out_path is None:
         out_path = Path.cwd()
