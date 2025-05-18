@@ -26,7 +26,7 @@ def mut(
     ] = 1,
 ) -> None:
     if smiles is None:
-        # Test with this smiles
+        # Default smiles
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
     for smi in smiles:
         mutated = generate_supermutants(smi, mut_num)[0]
@@ -52,7 +52,7 @@ def autoenc(
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     if smiles is None:
-        # Test with this smiles
+        # Default smiles
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
 
     model = torch.load(model_file, map_location=device, weights_only=False)
@@ -86,7 +86,7 @@ def midpoint(
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if smiles is None:
-        # Test with these smiles
+        # Default smiles
         smiles = ["CCO", "CCC"]
         raise ValueError("At least one smile must be passed")
     model = torch.load(model_file, map_location=device, weights_only=False)
@@ -98,7 +98,6 @@ def midpoint(
         print()
 
 
-# TODO: LR warmup to train transformer
 @app.command()
 def train(
     name: tp.Annotated[
@@ -112,7 +111,8 @@ def train(
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
-    # Arch options: TODO: separate
+    # TODO: Separate arch options somehow, maybe pass a config json file for the model
+    # similar to Huggingface PreTrainedConfig
     amp: tpx.Annotated[
         bool,
         Option("-a/-A", "--amp/--no-amp", help="Train with automatic mixed precision"),
@@ -143,6 +143,8 @@ def train(
         float,
         Option(help="Dropout fraction (only used for transformers)"),
     ] = 0.0,
+    # TODO: Investigate LR warmup regimes to train transformer better (may not be
+    # necessary with the default pre-LN transformer)
     lr: tp.Annotated[float, Option("-l", "--lr", help="Learning rate")] = 1e-3,
     lr_step: tp.Annotated[int, Option(help="Step size for learning rate decay")] = 100,
     lr_factor: tp.Annotated[float, Option(help="Factor for learning rate decay")] = 0.5,

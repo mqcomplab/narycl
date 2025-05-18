@@ -109,7 +109,7 @@ def run_training(
     print(model)
     print("Parameters: ", sum(p.numel() for p in model.parameters()))
     samples_per_label = config.samples_per_label
-    # TODO: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
+    # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
     dl_kwargs: tp.Dict[str, tp.Any] = {
@@ -214,13 +214,14 @@ def run_training(
     return model, metrics, config
 
 
+# Quick and dirty logging
 def save_training_result(
     model: torch.nn.Module,
     metrics: tp.Dict[str, tp.List[float]],
     config: TrainConfig,
     name: str,
 ) -> None:
-    # Quick and dirty logging TODO: Improve, use tensorboard / wandb, lightning, etc
+    # TODO: Improve logging, use tensorboard / wandb, lightning, etc
     _out = Path(config.out_path)
     torch.save(torch.tensor(metrics["losses"]), _out / f"{name}-loss.pt")
     torch.save(model.state_dict(), _out / f"{name}-last-statedict.pt")

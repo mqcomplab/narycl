@@ -10,6 +10,8 @@ from torch import Tensor
 from narycl.data.vocab import CHEMBL_MINI_VOCAB
 
 # Note that < and ^ are not part of the SMILES syntax
+# NOTE: I believe non-organic elements must go in [] in SMILES. If that is the case
+# this regex should be modified accordingly
 regex_parts = [
     # Tokens in brackets, incl. chirality with @ and @@ e.g. [Fe], [C@H]
     r"\[[^\]]+\]",
@@ -118,8 +120,9 @@ class Tokenizer(ABC):
         return "".join(raw_tokens)
 
 
-# TODO: Probably use HuggingFace's tokenizers?
-# TODO: This class is very inefficient, it is only a proof of concept
+# TODO: This class is very inefficient, it is only a proof of concept.
+# Investigate using Huggingface Tokenizers, or making this more efficient
+# Not a priority however, since tokenization is pretty fast
 class RegexTokenizer(Tokenizer):
     def __init__(
         self,

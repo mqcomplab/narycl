@@ -1,5 +1,7 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
 
+from numpy.typing import NDArray
+import numpy as np
 from collections import Counter
 import dataclasses
 from pathlib import Path
@@ -7,6 +9,7 @@ import typing as tp
 import typing_extensions as tpx
 
 from rdkit import Chem, RDLogger
+from rdkit.Chem import Descriptors
 import pandas as pd
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
@@ -21,7 +24,7 @@ from narycl.data.tokenizer import (
     Tokenizer,
     raw_tokenize_with_complete_regex,
 )
-from narycl.constants import SYMBOL
+from narycl.constants import SYMBOL, RDKIT_DESCRIPTORS
 from narycl.data.smiles_edits import generate_edited_smiles
 from narycl.data.hfhub import fetch_file, DatasetKind
 
@@ -68,10 +71,9 @@ class FixedSampleNumPerLabelBatchSampler:
         distinct_labels_per_batch: int = 2,
         samples_per_label: int = 3,
         always_include_anchor: bool = False,
-        # TODO: Change this to false
-        # TODO: The procedure to generate 1-GED should be made more robust so that this
-        # is not needed. Currently some anchors have very few successful mutations (or
-        # none)
+        # TODO: The procedure to generate 1-GED could be made more robust so that
+        # discard_small_classes is not needed or less relevant. Currently some anchors
+        # have very few successful mutations (or none)
         discard_small_classes: bool = True,
         seed: tp.Optional[int] = None,
     ) -> None:
@@ -127,7 +129,7 @@ class FixedSampleNumPerLabelBatchSampler:
             yield idxs
 
 
-# TODO: Saves everything in RAM for now
+# NOTE: Saves everything in RAM for now
 class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def __init__(self, tokens: tp.List[Tensor], labels: Tensor) -> None:
         self._tokens = tokens
@@ -135,8 +137,6 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     @classmethod
     def from_tokens_pq(cls, path: tp.Union[str, Path]) -> tpx.Self:
-        # TODO: Probably can be made more efficient with pyarrow's "take" to index
-        # this directly and get the batches that way? Maybe not worth it
         table = parquet.read_table(path)
         labels = table.columns("labels").to_numpy()
         tokens = table.columns("tokens").to_numpy()
@@ -160,8 +160,7 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return self._tokens[idx], self._labels[idx]
 
 
-# TODO: Inefficient, saves everything in RAM and tokenizes on-the-fly. Only proof of
-# concept
+# NOTE: Inefficient, iteration tokenizes OTF
 class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def __init__(
         self,
@@ -175,6 +174,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self._labels: tp.Optional[tp.List[int]] = (
             list(labels) if labels is not None else None
         )
+
         if vocab is None:
             vocab = self.get_minimal_vocab()
         self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
@@ -222,7 +222,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return cls(smiles=cls.read_chembl_smi(path, sep), labels=None, vocab=vocab)
 
     def get_tokens_dataset(self) -> TokensDataset:
-        tokens = [tkns for tkns, _ in self]  # TODO believe this performs dumb copies
+        # TODO: Maybe this performs dumb copies
+        tokens = [tkns for tkns, _ in self]
         labels = torch.tensor(self._labels)
         return TokensDataset(tokens, labels)
 
@@ -230,12 +231,10 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         path = Path(path)
         assert self._labels is not None
         tokens = [tkns.tolist() for tkns, _ in self]
-        table = pyarrow.Table.from_pydict(
-            {
-                "tokens": pyarrow.array(tokens, type=pyarrow.list_(pyarrow.int64())),
-                "labels": self._labels,
-            }
-        )
+        pydict = {"tokens": pyarrow.array(tokens, type=pyarrow.list_(pyarrow.int64()))}
+        if self._labels is not None:
+            pydict["labels"] = self._labels
+        table = pyarrow.Table.from_pydict(pydict)
         parquet.write_table(table, path)
         return self
 
@@ -282,9 +281,6 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
                 break
 
     def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
-        # TODO: Tokenization of the full dataset should be cached
-        # This includes BOS and EOS, so tokens are always [1 ... 2]
-        # And batches are padded as [1 ... 2 0 0 0 ...] to the right
         tokens = self._tokenizer.tokenize_one(self._smiles[idx])
         return tokens, torch.tensor(
             self._labels[idx] if self._labels is not None else -1
@@ -322,7 +318,10 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             smiles.append(s)
             if self._labels is not None:
                 labels.append(self._labels[j])
-        return type(self)(smiles, labels if self._labels is not None else None)
+        return type(self)(
+            smiles,
+            labels if self._labels is not None else None,
+        )
 
     def element_fractions(self) -> tp.Dict[str, float]:
         counts = self.element_counts()
@@ -367,12 +366,26 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self._labels = new_labels if new_labels else None
         return self
 
+    def create_descriptor_vector(
+        self, descriptors: tp.Sequence[str] = RDKIT_DESCRIPTORS, verbose: bool = True
+    ) -> tp.List[NDArray[np.float32]]:
+        iterable: tp.Iterable[tp.Tuple[int, str]] = enumerate(self._smiles)
+        if verbose:
+            iterable = tqdm(iterable, total=len(self))
+        vectors = []
+        for j, smi in iterable:
+            mol = Chem.MolFromSmiles(smi)
+            vector = [getattr(Descriptors, d)(mol) for d in descriptors]
+            vectors.append(np.array(vector, dtype=np.float32))
+        return vectors
+
     def create_1ged_smiles_and_label(
-        self, num_1ged_variants: int = 4, verbose: bool = True
+        self, num_1ged_variants: int = 10, verbose: bool = True
     ) -> tpx.Self:
         if self._labels is not None:
             raise ValueError(
-                "Can only create 1-GED smiles and labels for unlabeled datasets"
+                "Can only create 1-GED smiles and labels"
+                " for unlabeled datasets with no descriptors"
             )
 
         labels = []
@@ -391,7 +404,6 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self._smiles = new_smiles
         return self
 
-    # TODO: Vocabularies should be correct, currently they are not
     @classmethod
     def chembl_mini(
         cls,
@@ -423,7 +435,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     ) -> tpx.Self:
         # Note that 10pcent is 10pcent of the full set
         # And less110-10pcent is 10pcent of the less110 set
-        # TODO: Bitbirch labels of these samples?
+        # TODO: Bitbirch labels of these samples
         subsets = {"10pcent", "full", "less110"}
         if subset not in subsets:
             raise ValueError(f"Subset should be one of {subsets}")
@@ -528,20 +540,14 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             print("...")
             new_smiles = []
             new_labels = []
-            if self._labels is not None:
-                for j, (smi, label) in enumerate(zip(self._smiles, self._labels)):
-                    if j in bad_idxs:
-                        continue
-                    new_smiles.append(smi)
-                    new_labels.append(label)
-                self._smiles = new_smiles
-                self._labels = new_labels
-            else:
-                for j, smi in enumerate(self._smiles):
-                    if j in bad_idxs:
-                        continue
-                    new_smiles.append(smi)
-                self._smiles = new_smiles
+            for j, smi in enumerate(self._smiles):
+                if j in bad_idxs:
+                    continue
+                new_smiles.append(smi)
+                if self._labels is not None:
+                    new_labels.append(self._labels[j])
+            self._smiles = new_smiles
+            self._labels = new_labels if new_labels else None
             print("Done!")
         # Re-enable logging
         RDLogger.EnableLog("rdApp.*")  # type: ignore

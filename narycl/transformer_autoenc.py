@@ -106,7 +106,7 @@ class TransformerAutoenc(Autoenc):
     def decode_latent_to_logits(self, z: Tensor, tkns: Tensor) -> Tensor:
         if not self._teacher_forcing:
             warnings.warn("Teacher forcing is always on for training transformer")
-        # TODO: I'm not sure how the "upsample" operation is performed in SALSA other
+        # NOTE: I'm not sure how the "upsample" operation is performed in SALSA other
         # than this, they say "reshape as needed", but the article seems to imply they
         # use seq len, which is not known a-priori. Here I use 8-headed linear
         # projection. In any case I think this approach is flawed, must investigate more
@@ -130,10 +130,9 @@ class TransformerAutoenc(Autoenc):
     ) -> Tensor:
         # NOTE: If eos is not predicted then this decodes until tgt_len and stops
         if z.dim() > 1:
-            # TODO: Maybe implement this if it is important
             raise ValueError("Decoding not implemented for batches yet")
         if tgt_len is None:
-            tgt_len = 200  # TODO probably larger sequence is needed
+            tgt_len = 200
         mem = self._memory_from_latent(z).view(-1, self._upsample_dim, self._model_dim)
         # Start with BOS always
         tkns = torch.tensor([[self._bos_tkn]], device=z.device, dtype=torch.long)
@@ -149,8 +148,8 @@ class TransformerAutoenc(Autoenc):
                 next_tkn = torch.multinomial(probs, 1).view(1, 1)
             else:
                 raise ValueError(f"Unknown strat {strat}")
-            # TODO inefficient, maybe pre-allocate, but for our purposes probably not a
-            # problem
+            # NOTE inefficient, maybe pre-allocate is better, but for our purposes
+            # probably not a problem
             tkns = torch.cat([tkns, next_tkn], dim=1)
             if tkns[:, -1] == self._eos_tkn:
                 break

@@ -217,8 +217,9 @@ def parallel_msd(z: Tensor, label_counts: Tensor, singles_zero: bool = True) -> 
     return out
 
 
-# TODO: This implementation is very memory hungry and slower than just doing a for loop
-# in some cases
+# TODO: In *some cases* (large num of classes in a batch) this implementation is very
+# memory hungry and slower than a naive for-loop. Investigate ways to improve it,
+# performance cliffs, scaling, etc.
 #
 # Parallelized impl of the msd-contrastive loss
 # Loss vectorization should act on "batches of groups", so that the input shape
@@ -251,7 +252,7 @@ def parallel_nary_msd_loss(
     # Shape of "inter" is L * (L - 1) // 2
     inter = (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / cnt_a / cnt_b / tau
     # Pad to all labels
-    # TODO: There is for sure a simple expression to get a mask of "all pairs with L"
+    # NOTE: There is for sure a simple expression to get a mask of "all pairs with L"
     # This is inefficient, but probably it doesn't matter since it is over labels
     # Mask has shape (labels label-pairs)
     pairs_mask = (
@@ -263,7 +264,9 @@ def parallel_nary_msd_loss(
     return -(loss / cnts.clamp(min=1)).sum()
 
 
-# TODO: Lots of code duplication here
+# TODO: This implementation has too much code duplication, should be merged with the
+# parallel_nary_msd_loss impl.
+#
 # Variation with different normalization, includes msd as last term and does *not* use
 # weights
 def parallel_nary_msd_norm_loss(
