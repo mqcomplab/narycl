@@ -129,9 +129,7 @@ class FixedSampleNumPerLabelBatchSampler:
 
 # TODO: Saves everything in RAM for now
 class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
-    def __init__(
-        self, tokens: tp.List[Tensor], labels: Tensor
-    ) -> None:
+    def __init__(self, tokens: tp.List[Tensor], labels: Tensor) -> None:
         self._tokens = tokens
         self._labels = labels
 
