@@ -105,10 +105,18 @@ def train(
         str,
         Option("-n", "--name"),
     ] = "",
+    workers: tpx.Annotated[
+        tp.Optional[int],
+        Option("-w", "--workers"),
+    ] = None,
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
     # Arch options: TODO: separate
+    amp: tpx.Annotated[
+        bool,
+        Option("-a/-A", "--amp/--no-amp", help="Train with automatic mixed precision"),
+    ] = False,
     max_epochs: tp.Annotated[
         int, Option("-e", help="Maximum number of training epochs")
     ] = 400,
@@ -127,8 +135,9 @@ def train(
     ] = "transformer",
     layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 2,
     model_dim: tp.Annotated[int, Option(help="Hidden dimension size")] = 256,
+    upsample_dim: tp.Annotated[int, Option(help="Upsample dim (for transformers)")] = 4,
     head_num: tp.Annotated[
-        int, Option(help="Num. heads in model (only used for transformers)")
+        int, Option(help="Num. heads in model (for transformers)")
     ] = 4,
     dropout: tp.Annotated[
         float,
@@ -219,8 +228,11 @@ def train(
         ds_id=ds_id,
         ds_vocab=ds_vocab,
         device=device,
+        amp=amp,
         layer_num=layer_num,
         model_dim=model_dim,
+        upsample_dim=upsample_dim,
+        workers=workers,
         head_num=head_num,
         dropout=dropout,
         model_kind=model_kind,
