@@ -130,7 +130,6 @@ class RnnAutoenc(Autoenc):
         temperature: float = 1.0,  # For probabilistic sampling only
     ) -> Tensor:
         if z.dim() > 1:
-            # TODO: Maybe implement this if it is important
             raise ValueError("Decoding not implemented for batches yet")
         z = z.unsqueeze(0)
         if strat not in ["greedy", "sample"]:
@@ -143,7 +142,7 @@ class RnnAutoenc(Autoenc):
         if tgt_len is None:
             if not self._autoreg:
                 raise ValueError("tgt_len is required for non-autoreg decoding")
-            tgt_len = 200  # TODO probably larger sequence is needed
+            tgt_len = 200
 
         if self._teacher_forcing:
             raise RuntimeError("Can't generate sequence if teacher forcing is True")

@@ -71,10 +71,9 @@ class FixedSampleNumPerLabelBatchSampler:
         distinct_labels_per_batch: int = 2,
         samples_per_label: int = 3,
         always_include_anchor: bool = False,
-        # TODO: Change discard_small_classes to false
-        # TODO: The procedure to generate 1-GED should be made more robust so that this
-        # is not needed. Currently some anchors have very few successful mutations (or
-        # none)
+        # TODO: The procedure to generate 1-GED could be made more robust so that
+        # discard_small_classes is not needed or less relevant. Currently some anchors
+        # have very few successful mutations (or none)
         discard_small_classes: bool = True,
         seed: tp.Optional[int] = None,
     ) -> None:

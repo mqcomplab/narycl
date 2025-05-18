@@ -75,7 +75,8 @@ class Embedding(torch.nn.Module):
             # No position embedding, e.g. for RNN, since they are sequential
             self.position_embed = DummyEmbedding(embed_dim)
         else:
-            # TODO: Maybe rotary embeddings? Investigate other strats
+            # TODO: (Not a priority) investigate rotary positional encodings (RoPE) and
+            # other alt strats
             raise ValueError("Unknown positional embedding kind")
         self.token_embed = torch.nn.Embedding(vocab_len, embed_dim, padding_idx=pad_tkn)
 

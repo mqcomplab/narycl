@@ -42,7 +42,7 @@ class SmilesPair:
     property_dists: tp.Dict[str, float]
 
 
-# TODO: It is probably better to take cosine similarity than euclidean distance
+# TODO: Investigate using cosine similarity instead of euclidean distance
 def pairwise_property_comparison(
     model: Autoenc,
     smiles: tp.Sequence[str],
@@ -81,6 +81,8 @@ def slerp(z0: Tensor, z1: Tensor, t: float) -> Tensor:
 
 
 # Get the smiles midpoint between 2 smiles strings
+# TODO: Improve implementation, reduce code duplication and improve handling of
+# generation of invalid smiles. Explore what to do in these cases.
 def smiles_midpoint_interpolant(
     model: Autoenc,
     smi0: str,
@@ -97,7 +99,6 @@ def smiles_midpoint_interpolant(
     z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
     z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
     z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
-    # TODO: Reduce code duplication and check what to do with invalid smiles
     if samples == 0:
         # Use deterministic greedy decoding
         tkns_mid = model.decode(z_mid)
@@ -150,7 +151,6 @@ class Ecfp4TanimotoCalculator:
         fp1 = self._ecfp4_gen.GetFingerprint(mol1)
         return 1 - DataStructs.TanimotoSimilarity(fp0, fp1)
 
-    # TODO: This raises if the smile decodes to a non-molecule
     def pairwise_midpoint_distances(
         self,
         model: Autoenc,
@@ -160,6 +160,7 @@ class Ecfp4TanimotoCalculator:
         temperature: float = 1.0,
         allow_auto_interpolant: bool = False,
     ) -> tp.List[SmilesTriple]:
+        # NOTE: This raises if the midpoint smiles decodes to a non-molecule
         if len(smis) != len(set(smis)):
             raise ValueError("Repeated values not allowed in smiles")
         # Given a set of smiles, calculate all the pairwise interpolants
