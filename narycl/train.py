@@ -109,7 +109,7 @@ def run_training(
     print(model)
     print("Parameters: ", sum(p.numel() for p in model.parameters()))
     samples_per_label = config.samples_per_label
-    # TODO: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
+    # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
     dl_kwargs: tp.Dict[str, tp.Any] = {
