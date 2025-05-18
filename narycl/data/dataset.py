@@ -222,7 +222,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return cls(smiles=cls.read_chembl_smi(path, sep), labels=None, vocab=vocab)
 
     def get_tokens_dataset(self) -> TokensDataset:
-        # TODO: Maybe this performs dumb copies
+        # NOTE: Maybe this performs dumb copies, but perf. is not critical here
         tokens = [tkns for tkns, _ in self]
         labels = torch.tensor(self._labels)
         return TokensDataset(tokens, labels)
@@ -433,9 +433,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         vocab: tp.Optional[tp.List[str]] = None,
         token: tp.Optional[str] = None,
     ) -> tpx.Self:
-        # Note that 10pcent is 10pcent of the full set
-        # And less110-10pcent is 10pcent of the less110 set
-        # TODO: Bitbirch labels of these samples
+        # NOTE: that 10pcent is 10pcent of the full set
+        # TODO: Add Bitbirch labels of these samples
         subsets = {"10pcent", "full", "less110"}
         if subset not in subsets:
             raise ValueError(f"Subset should be one of {subsets}")
