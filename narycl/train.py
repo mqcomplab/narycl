@@ -9,6 +9,7 @@ import torch
 from torch.utils.data import DataLoader
 from torch.nn import CrossEntropyLoss
 from torch.optim.lr_scheduler import StepLR
+from torch.amp import autocast, GradScaler
 from tqdm import tqdm
 
 from narycl.rnn_autoenc import RnnAutoenc, Autoenc
@@ -25,18 +26,21 @@ from narycl.loss import (
 
 @dataclasses.dataclass
 class TrainConfig:
-    ds_path: str
     out_path: str
     ds_vocab: tp.List[str]
+    ds_path: str = ""
     ds_id: str = ""
     device: str = "cuda"
     layer_num: int = 3
+    workers: tp.Optional[int] = None
     head_num: int = 4  # Only for transformers
     dropout: float = 0.0  # Only for transformers
+    upsample_dim: int = 4  # Only for transformers
     model_dim: int = 256
-    model_kind: str = "gru"
+    model_kind: str = "transformer"
     max_epochs: int = 400
     batch_size: int = 64
+    amp: bool = False
     lr: float = 1e-3
     lr_step: int = 100
     lr_factor: float = 0.5
@@ -48,7 +52,7 @@ class TrainConfig:
     # By default 0.5 if using both recon + contrast
     lambda_factor: tp.Optional[float] = None
     # Probability of applying teacher forcing (only for autoreg autoencoders)
-    forcing_percent: float = 0.5
+    forcing_percent: float = 1.0
 
     def get_lambda(self) -> float:
         if self.recon_kind is None or self.contrast_kind is None:
@@ -96,6 +100,7 @@ def run_training(
             vocab=ds.vocab,
             layer_num=config.layer_num,
             model_dim=config.model_dim,
+            upsample_dim=config.upsample_dim,
             head_num=config.head_num,
             dropout=config.dropout,
         ).to(config.device)
@@ -104,6 +109,13 @@ def run_training(
     print(model)
     print("Parameters: ", sum(p.numel() for p in model.parameters()))
     samples_per_label = config.samples_per_label
+    # TODO: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
+    cpus = 0 if config.workers is None else config.workers
+    # kwargs for the dataloader
+    dl_kwargs: tp.Dict[str, tp.Any] = {
+        "collate_fn": collate,
+        "num_workers": cpus,
+    }
     if samples_per_label is not None:
         if not (config.batch_size % samples_per_label == 0):
             raise ValueError(
@@ -113,18 +125,18 @@ def run_training(
         distinct_labels_per_batch = config.batch_size // samples_per_label
         _labels = ds.labels
         assert _labels is not None
-        sampler = FixedSampleNumPerLabelBatchSampler(
+        dl_kwargs["batch_sampler"] = FixedSampleNumPerLabelBatchSampler(
             labels=_labels,
             distinct_labels_per_batch=distinct_labels_per_batch,
             samples_per_label=samples_per_label,
         )
-        dl = DataLoader(ds, batch_sampler=sampler, collate_fn=collate)
     else:
-        dl = DataLoader(
-            ds, batch_size=config.batch_size, shuffle=True, collate_fn=collate
-        )
+        dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})
+    dl = DataLoader(dataset=ds.get_tokens_dataset(), **dl_kwargs)
     opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
     sched = StepLR(opt, step_size=config.lr_step, gamma=config.lr_factor)
+    # For automatic mixed precision
+    scaler = GradScaler("cuda", enabled=config.amp)
 
     # Loss functions
     recon_loss_fn = CrossEntropyLoss(ignore_index=0)
@@ -163,33 +175,39 @@ def run_training(
             tokens, labels = batch
             labels = labels.to(config.device)
             tokens = tokens.to(config.device)
+            opt.zero_grad()
 
             # Transformers almost always use teacher forcing
             # otherwise its hard to train them
             # LSTM / GRU may or may not use it
             model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
-            logits, latent = model(tokens)
-            opt.zero_grad()
+            with autocast("cuda", enabled=config.amp):
+                logits, latent = model(tokens)
 
-            # Reconstruction loss
-            recon_loss = torch.tensor(0.0, device=config.device)
-            if config.recon_kind is not None:
-                recon_loss = recon_loss_fn(logits.flatten(0, 1), target=tokens.view(-1))
+                # Reconstruction loss
+                recon_loss = torch.tensor(0.0, device=config.device)
+                if config.recon_kind is not None:
+                    recon_loss = recon_loss_fn(
+                        logits.flatten(0, 1), target=tokens.view(-1)
+                    )
 
-            # Contrast loss
-            contrast_loss = torch.tensor(0.0, device=config.device)
-            if config.contrast_kind is not None:
-                contrast_loss = contrast_loss_fn(latent, labels)
+                # Contrast loss
+                contrast_loss = torch.tensor(0.0, device=config.device)
+                if config.contrast_kind is not None:
+                    contrast_loss = contrast_loss_fn(latent, labels)
 
-            _lambda = config.get_lambda()
-            loss = _lambda * recon_loss + (1 - _lambda) * contrast_loss
-            loss.backward()
+                # Combine losses
+                _lambda = config.get_lambda()
+                loss = _lambda * recon_loss + (1 - _lambda) * contrast_loss
+
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
 
             _tot_loss = loss.item()
             _recon_loss = recon_loss.item()
             _contrast_loss = contrast_loss.item()
             losses.append(_tot_loss)
-            opt.step()
         sched.step()
     print("Done!")
     metrics = {"losses": losses}

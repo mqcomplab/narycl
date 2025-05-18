@@ -27,6 +27,7 @@ dependencies:
   - huggingface_hub  # Datasets
   - rdkit
   - pandas
+  - pyarrow  # For parquet support in pandas
   - numpy  # Multidimensional array support
   - pytorch::pytorch=2.5  # Deep learning and cuda accelerated matrix computation
   - pytorch-cuda=12.4  # Deep learning and cuda accelerated matrix computation

@@ -11,6 +11,8 @@ import pandas as pd
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
 import torch
+import pyarrow
+from pyarrow import parquet
 from torch import Tensor
 from tqdm import tqdm
 
@@ -58,7 +60,7 @@ class ProblemSmiles:
     invalid: tp.List[InvalidSmiles]
 
 
-# This batch sampler
+# This batch sampler *not* run over the entire dataset in one epoch
 class FixedSampleNumPerLabelBatchSampler:
     def __init__(
         self,
@@ -125,7 +127,41 @@ class FixedSampleNumPerLabelBatchSampler:
             yield idxs
 
 
-# TODO: Inefficient, saves everything in RAM, only proof of concept
+# TODO: Saves everything in RAM for now
+class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
+    def __init__(self, tokens: tp.List[Tensor], labels: Tensor) -> None:
+        self._tokens = tokens
+        self._labels = labels
+
+    @classmethod
+    def from_tokens_pq(cls, path: tp.Union[str, Path]) -> tpx.Self:
+        # TODO: Probably can be made more efficient with pyarrow's "take" to index
+        # this directly and get the batches that way? Maybe not worth it
+        table = parquet.read_table(path)
+        labels = table.columns("labels").to_numpy()
+        tokens = table.columns("tokens").to_numpy()
+        return cls(tokens, labels)
+
+    def __len__(self) -> int:
+        return len(self._tokens)
+
+    # Explicit implementation of __iter__ to avoid relying on python's legacy behavior
+    def __iter__(self) -> tp.Iterator[tp.Tuple[Tensor, Tensor]]:
+        j = 0
+        while True:
+            try:
+                yield self[j]
+                j += 1
+            except IndexError:
+                break
+
+    def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
+        # This is pretty much as fast as it gets, if things are kept in RAM
+        return self._tokens[idx], self._labels[idx]
+
+
+# TODO: Inefficient, saves everything in RAM and tokenizes on-the-fly. Only proof of
+# concept
 class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def __init__(
         self,
@@ -142,26 +178,6 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         if vocab is None:
             vocab = self.get_minimal_vocab()
         self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
-
-        # Save label idxs in cache if we want to force same labels
-        # TODO: This has to be done with a pytorch batch-sampler
-
-        # self._label_cache = {}
-        # self.force_same_label = 0
-
-    # @property
-    # def force_same_label(self) -> int:
-    # return self._force_same_label
-
-    # @force_same_label.setter
-    # def force_same_label(self, value: int) -> None:
-    # self._force_same_label = value
-    # if not self._label_cache and value > 0:
-    # unique, inverse, counts = np.unique(
-    # self._labels, return_inverse=True, return_counts=True
-    # )
-    # idxs = np.split(np.argsort(inverse), np.cumsum(counts)[:-1])
-    # self._label_cache = {u: idxs[j] for j, u in enumerate(unique)}
 
     @property
     def vocab_len(self) -> int:
@@ -185,6 +201,11 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         path: tp.Union[str, Path],
         vocab: tp.Optional[tp.List[str]] = None,
     ) -> tpx.Self:
+        # read from a smiles csv file
+        # format is:
+        # smiles,labels\n
+        # <smiles>,<label>\n
+        # <smiles>,<label>...
         return cls(*cls.read_smiles_csv(path), vocab=vocab)
 
     @classmethod
@@ -194,8 +215,29 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         vocab: tp.Optional[tp.List[str]] = None,
         sep: str = "\t",
     ) -> tpx.Self:
-        # read from an unlabeled chembl smi dataset
+        # read from an "unlabeled" chembl smi dataset, tab separated
+        # format is (no colnames):
+        # <smiles><tab><name>\n
+        # <smiles><tab><name>...
         return cls(smiles=cls.read_chembl_smi(path, sep), labels=None, vocab=vocab)
+
+    def get_tokens_dataset(self) -> TokensDataset:
+        tokens = [tkns for tkns, _ in self]  # TODO believe this performs dumb copies
+        labels = torch.tensor(self._labels)
+        return TokensDataset(tokens, labels)
+
+    def to_tokens_pq(self, path: tp.Union[str, Path]) -> tpx.Self:
+        path = Path(path)
+        assert self._labels is not None
+        tokens = [tkns.tolist() for tkns, _ in self]
+        table = pyarrow.Table.from_pydict(
+            {
+                "tokens": pyarrow.array(tokens, type=pyarrow.list_(pyarrow.int64())),
+                "labels": self._labels,
+            }
+        )
+        parquet.write_table(table, path)
+        return self
 
     def to_smiles_csv(
         self,
@@ -228,6 +270,16 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     def __len__(self) -> int:
         return len(self._smiles)
+
+    # Explicit implementation of __iter__ to avoid relying on python's legacy behavior
+    def __iter__(self) -> tp.Iterator[tp.Tuple[Tensor, Tensor]]:
+        j = 0
+        while True:
+            try:
+                yield self[j]
+                j += 1
+            except IndexError:
+                break
 
     def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
         # TODO: Tokenization of the full dataset should be cached
