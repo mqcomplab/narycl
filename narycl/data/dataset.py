@@ -1,7 +1,9 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
 
-from numpy.typing import NDArray
+import warnings
 import numpy as np
+import gc
+import tempfile
 from collections import Counter
 import dataclasses
 from pathlib import Path
@@ -166,15 +168,26 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self,
         smiles: tp.Sequence[str],
         labels: tp.Optional[tp.Sequence[int]] = None,
+        descriptors: tp.Optional[tp.Sequence[tp.Dict[str, float]]] = None,
         vocab: tp.Optional[tp.List[str]] = None,
     ) -> None:
-        self._smiles = list(smiles)
+        # Internals of this class is just a dataframe
+        df = pd.DataFrame()
+        df["smiles"] = list(smiles)
         # If the dataset is unlabeled then "labels" is None, and -1 is returned
         # for all labels
-        self._labels: tp.Optional[tp.List[int]] = (
-            list(labels) if labels is not None else None
-        )
+        if labels is not None:
+            df["labels"] = list(labels)
 
+        # Add all descriptors to the dataframe
+        if descriptors is not None:
+            for k in descriptors[0]:
+                df[k] = [d[k] for d in descriptors]
+            self._descriptors = list(descriptors[0].keys())
+        else:
+            self._descriptors = []
+
+        self._df = df
         if vocab is None:
             vocab = self.get_minimal_vocab()
         self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
@@ -189,11 +202,15 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     @property
     def smiles(self) -> tp.List[str]:
-        return self._smiles
+        return self._df["smiles"].tolist()
 
     @property
     def labels(self) -> tp.Optional[tp.List[int]]:
-        return self._labels
+        return self._df.get("labels", None)
+
+    @property
+    def has_labels(self) -> bool:
+        return "labels" in self._df.columns
 
     @classmethod
     def from_smiles_csv(
@@ -224,16 +241,15 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def get_tokens_dataset(self) -> TokensDataset:
         # NOTE: Maybe this performs dumb copies, but perf. is not critical here
         tokens = [tkns for tkns, _ in self]
-        labels = torch.tensor(self._labels)
+        labels = torch.tensor(self._df["labels"])
         return TokensDataset(tokens, labels)
 
     def to_tokens_pq(self, path: tp.Union[str, Path]) -> tpx.Self:
         path = Path(path)
-        assert self._labels is not None
         tokens = [tkns.tolist() for tkns, _ in self]
         pydict = {"tokens": pyarrow.array(tokens, type=pyarrow.list_(pyarrow.int64()))}
-        if self._labels is not None:
-            pydict["labels"] = self._labels
+        if "labels" in self._df.columns:
+            pydict["labels"] = self._df["labels"].tolist()
         table = pyarrow.Table.from_pydict(pydict)
         parquet.write_table(table, path)
         return self
@@ -242,10 +258,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self,
         path: tp.Union[str, Path],
     ) -> tpx.Self:
-        dict_: tp.Dict[str, tp.Any] = {"smiles": self._smiles}
-        if self._labels is not None:
-            dict_["labels"] = self._labels
-        pd.DataFrame(dict_).to_csv(path, index=False)
+        self._df.to_csv(path, index=False)
         return self
 
     @staticmethod
@@ -268,7 +281,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return smiles, labels
 
     def __len__(self) -> int:
-        return len(self._smiles)
+        return len(self._df)
 
     # Explicit implementation of __iter__ to avoid relying on python's legacy behavior
     def __iter__(self) -> tp.Iterator[tp.Tuple[Tensor, Tensor]]:
@@ -281,9 +294,9 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
                 break
 
     def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
-        tokens = self._tokenizer.tokenize_one(self._smiles[idx])
+        tokens = self._tokenizer.tokenize_one(self._df["smiles"][idx])
         return tokens, torch.tensor(
-            self._labels[idx] if self._labels is not None else -1
+            self._df["labels"][idx] if "labels" in self._df.columns else -1
         )
 
     # Cleanup routines
@@ -312,15 +325,15 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         idxs = torch.randperm(len(self))[: max(int(round(len(self) * frac)), 1)]
         smiles = []
         labels = []
-        for j, s in enumerate(self._smiles):
+        for j, s in enumerate(self._df["smiles"]):
             if j not in idxs:
                 continue
             smiles.append(s)
-            if self._labels is not None:
-                labels.append(self._labels[j])
+            if self.has_labels:
+                labels.append(self._df["labels"][j])
         return type(self)(
             smiles,
-            labels if self._labels is not None else None,
+            labels if self.has_labels else None,
         )
 
     def element_fractions(self) -> tp.Dict[str, float]:
@@ -330,14 +343,14 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     def element_counts(self) -> tp.Dict[str, int]:
         znums: tp.Counter[int] = Counter()
-        for smi in self._smiles:
+        for smi in self._df["smiles"]:
             molec = Chem.MolFromSmiles(smi)
             atoms = molec.GetAtoms()
             znums.update(a.GetAtomicNum() for a in atoms)
         return {SYMBOL[k]: v for k, v in znums.items()}
 
     def remove_labels(self) -> tpx.Self:
-        self._labels = None
+        self._df.drop(columns="labels", inplace=True)
         return self
 
     def discard_smiles_by_len(
@@ -346,10 +359,10 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         # Max and min are included
         if min >= max or min <= 0:
             raise ValueError("Must be 0 < min < max")
-        new_smiles = []
-        new_labels = []
+        new_smiles: tp.List[str] = []
+        new_labels: tp.List[int] = []
         discarded = 0
-        iterable: tp.Iterable[tp.Tuple[int, str]] = enumerate(self._smiles)
+        iterable: tp.Iterable[tp.Tuple[int, str]] = enumerate(self._df["smiles"])
         if verbose:
             iterable = tqdm(iterable, total=len(self))
         for j, smi in iterable:
@@ -358,31 +371,76 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
                 discarded += 1
                 continue
             new_smiles.append(smi)
-            if self._labels is not None:
-                new_labels.append(self._labels[j])
+            if self.has_labels:
+                new_labels.append(self._df["labels"][j])
         if verbose:
             print(f"Discarded {discarded} smiles")
-        self._smiles = new_smiles
-        self._labels = new_labels if new_labels else None
+        self._df["smiles"] = new_smiles
+
+        if new_labels:
+            self._df["labels"] = new_labels
+        else:
+            self._df.drop(columns="labels", inplace=True)
+        print("Done!")
         return self
 
-    def create_descriptor_vector(
+    def create_descriptors(
         self, descriptors: tp.Sequence[str] = RDKIT_DESCRIPTORS, verbose: bool = True
-    ) -> tp.List[NDArray[np.float32]]:
-        iterable: tp.Iterable[tp.Tuple[int, str]] = enumerate(self._smiles)
-        if verbose:
-            iterable = tqdm(iterable, total=len(self))
-        vectors = []
-        for j, smi in iterable:
+    ) -> tpx.Self:
+        self._descriptors = list(descriptors)
+        # Pre-allocate all columns with zeros for efficiency
+        self._df = pd.concat(
+            (
+                self._df,
+                pd.DataFrame(
+                    np.zeros((len(self._df), len(descriptors)), dtype=np.float32),
+                    columns=descriptors,
+                ),
+            ),
+            axis=1,
+        )
+        for j, smi in tqdm(
+            enumerate(self._df["smiles"]),
+            total=len(self),
+            disable=not verbose,
+            desc="Creating descriptors",
+        ):
             mol = Chem.MolFromSmiles(smi)
-            vector = [getattr(Descriptors, d)(mol) for d in descriptors]
-            vectors.append(np.array(vector, dtype=np.float32))
-        return vectors
+            for d in descriptors:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        "ignore", message=".*overflow encountered in cast.*"
+                    )
+                    self._df.loc[j, d] = np.float32(getattr(Descriptors, d)(mol))
+        return self
+
+    def calc_descriptors_covariance(self, chunksize: int = 8000) -> tpx.Self:
+        # Calculates in a chunked way to avoid overloading memory
+        # TODO: It is probably better to do this with Dask or other automated method
+        with tempfile.NamedTemporaryFile() as f:
+            path = Path(f.name)
+            self._df.to_parquet(path)
+            del self._df
+            gc.collect()
+
+            file = parquet.ParquetFile(path)
+            cov = np.zeros(
+                (len(self._descriptors), len(self._descriptors)), dtype=np.float32
+            )
+            total_num = 0
+            for chunk in file.iter_batches(chunksize, columns=self._descriptors):
+                data = chunk.to_pandas()
+                num = len(data)
+                total_num += num
+                cov += data.cov().values * (num - 1)
+            self._descriptors_cov = cov / (total_num - 1)
+            self._df = pd.read_parquet(path)
+        return self
 
     def create_1ged_smiles_and_label(
         self, num_1ged_variants: int = 10, verbose: bool = True
     ) -> tpx.Self:
-        if self._labels is not None:
+        if self.has_labels:
             raise ValueError(
                 "Can only create 1-GED smiles and labels"
                 " for unlabeled datasets with no descriptors"
@@ -390,18 +448,17 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
         labels = []
         new_smiles = []
-        iterable: tp.Iterable[tp.Tuple[int, str]] = enumerate(self._smiles)
-        if verbose:
-            iterable = tqdm(iterable, total=len(self))
-        for j, smi in iterable:
+        for j, smi in tqdm(
+            enumerate(self._df["smiles"]), total=len(self), disable=not verbose
+        ):
             edits = generate_edited_smiles(
                 smi, num_1ged_variants, check_canonical=False, check_input_frags=False
             )
             new_smiles.append(smi)
             new_smiles.extend(edits)
             labels.extend([j] * (len(edits) + 1))
-        self._labels = labels
-        self._smiles = new_smiles
+        self._df["labels"] = labels
+        self._df["smiles"] = new_smiles
         return self
 
     @classmethod
@@ -460,7 +517,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         self,
     ) -> tp.List[str]:
         tokens_set: tp.Set[str] = set()
-        for smi in self._smiles:
+        for smi in self._df["smiles"]:
             tokens_set.update(raw_tokenize_with_complete_regex(smi))
         tokens = sorted(tokens_set)
         tokens[:0] = ["[PAD]", "[BOS]", "[EOS]"]
@@ -477,12 +534,11 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         non_canon: tp.List[ReplacementSmiles] = []
         fragmented: tp.List[FragmentedSmiles] = []
         invalid: tp.List[InvalidSmiles] = []
-        iterable: tp.Iterable[tp.Tuple[int, str]] = enumerate(self._smiles)
         # Temproarily disable logging
         RDLogger.DisableLog("rdApp.*")  # type: ignore
-        if verbose:
-            iterable = tqdm(iterable, total=len(self))
-        for j, smi in iterable:
+        for j, smi in tqdm(
+            enumerate(self._df["smiles"]), total=len(self), disable=not verbose
+        ):
             # Only do conservative default sanitization
             molec = Chem.MolFromSmiles(smi, sanitize=True)
             if molec is None:
@@ -530,7 +586,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         if cleanup_in_place:
             print("Cleaning up dataset in place:")
             for repl_smi in problem_smiles.non_canon:
-                self._smiles[repl_smi.idx] = repl_smi.replacement
+                self._df["smiles"][repl_smi.idx] = repl_smi.replacement
 
             bad_idxs = {frag_smi.idx for frag_smi in problem_smiles.fragmented}
             bad_idxs = bad_idxs.union(inv_smi.idx for inv_smi in problem_smiles.invalid)
@@ -539,14 +595,17 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             print("...")
             new_smiles = []
             new_labels = []
-            for j, smi in enumerate(self._smiles):
+            for j, smi in enumerate(self._df["smiles"]):
                 if j in bad_idxs:
                     continue
                 new_smiles.append(smi)
-                if self._labels is not None:
-                    new_labels.append(self._labels[j])
-            self._smiles = new_smiles
-            self._labels = new_labels if new_labels else None
+                if self.has_labels:
+                    new_labels.append(self._df["labels"][j])
+            self._df["smiles"] = new_smiles
+            if new_labels:
+                self._df["labels"] = new_labels
+            else:
+                self._df.drop(columns="labels", inplace=True)
             print("Done!")
         # Re-enable logging
         RDLogger.EnableLog("rdApp.*")  # type: ignore
