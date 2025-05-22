@@ -1,11 +1,14 @@
 r"""Utilities to perform graph edits on smiles"""
 
+from numpy.typing import NDArray
+from copy import deepcopy
 import dataclasses
 import typing as tp
 from enum import Enum
 
 import numpy as np
 from rdkit import Chem
+from rdkit.Chem import Mol
 
 from narycl.constants import ATOMIC_NUMBER
 
@@ -22,66 +25,39 @@ class EditInternalError(AssertionError):
     pass
 
 
-class EditKind(Enum):
+# Specification to sample a given element
+@dataclasses.dataclass
+class SamplingSpec:
+    weight: float
+    max_valence: int
+
+
+# Different kinds of samples
+class Mut(Enum):
     ADD = "add"
     REPLACE = "replace"
-    REMOVE_LEAF = "remove_leaf"
+    REMOVE = "remove"
 
 
-def remove_leaf_atom(molec: Chem.RWMol, allow_no_edit: bool = False) -> Chem.RWMol:
-    # Only consider atoms that are attached to a single other atom for removal
-    leaf_idxs = []
-    for atom in molec.GetAtoms():
-        idx = atom.GetIdx()
-        degree = atom.GetDegree()
-        if degree == 1:
-            leaf_idxs.append(idx)
+# This was estimated from a random sample of ~175k
+DEFAULT_SAMPLING_SPECS = {
+    "C": SamplingSpec(0.735, 4),
+    "O": SamplingSpec(0.118, 2),
+    "N": SamplingSpec(0.111, 3),
+    "S": SamplingSpec(0.013, 2),
+    "F": SamplingSpec(0.012, 1),
+    "Cl": SamplingSpec(0.008, 1),
+    "Br": SamplingSpec(0.0019, 1),
+    "P": SamplingSpec(0.001, 3),
+    "I": SamplingSpec(0.0001, 1),
+    # Missing I
+}
 
-    if not leaf_idxs:
-        if not allow_no_edit:
-            raise EditError("No leaf idxs found to remove in molecule")
-        return molec
-
-    # Get one random leaf idx
-    leaf_idx = leaf_idxs[np.random.randint(0, len(leaf_idxs))]
-    molec.RemoveAtom(leaf_idx)
-    return molec
-
-
-def replace_atom(
-    molec: Chem.RWMol,
-    symbol_weights: tp.Dict[str, float],
-    allow_replacing_unk: bool = False,
-) -> Chem.RWMol:
-    atoms_num = molec.GetNumAtoms()
-    idx = np.random.randint(0, atoms_num)
-    # Copy is preferred since dict will be modified in place
-    znum_weights = {ATOMIC_NUMBER[k]: v for k, v in symbol_weights.items()}
-    picked_atomic_num = molec.GetAtomWithIdx(idx).GetAtomicNum()
-    if picked_atomic_num not in znum_weights and not allow_replacing_unk:
-        raise ValueError(f"Element {picked_atomic_num} must be one of the candidates")
-    znum_weights.pop(picked_atomic_num, None)
-
-    znums = np.array(list(znum_weights.keys()))
-    vals = np.array(list(znum_weights.values()))
-    znum = np.random.choice(znums, p=vals / sum(vals)).item()
-    molec.ReplaceAtom(idx, Chem.Atom(znum))
-    return molec
-
-
-def add_atom(
-    molec: Chem.RWMol,
-    symbol_weights: tp.Dict[str, float],
-) -> Chem.RWMol:
-    atoms_num = molec.GetNumAtoms()
-    idx = np.random.randint(0, atoms_num)
-    znum_weights = {ATOMIC_NUMBER[k]: v for k, v in symbol_weights.items()}
-    znums = np.array(list(znum_weights.keys()))
-    vals = np.array(list(znum_weights.values()))
-    znum = np.random.choice(znums, p=vals / sum(vals)).item()
-    new_idx = molec.AddAtom(Chem.Atom(znum))
-    molec.AddBond(idx, new_idx, Chem.rdchem.BondType.SINGLE)
-    return molec
+DEFAULT_MUT_WEIGHTS = {
+    Mut.REPLACE: 1.0,
+    Mut.ADD: 1.0,
+    Mut.REMOVE: 1.0,
+}
 
 
 @dataclasses.dataclass
@@ -91,102 +67,270 @@ class MutantSmiles:
     mut_num: int
 
 
-# NOTE Unclear how the SALSA people exaclty obtain 5 supermutants, do they keep the full
-# "supermutant history", or do they start with the anchor molecule from scratch each
-# time? probably not super relevant. It would be more efficient to keep the history, but
-# then the supermutants would be correlated.
-def generate_supermutants(
-    smi: str,
-    num: int = 1,
-    mut_num: int = 5,
-    symbol_weights: tp.Optional[tp.Dict[str, float]] = None,
-    edit_weights: tp.Optional[tp.Dict[EditKind, float]] = None,
-    check_canonical: bool = True,
-    check_input_frags: bool = True,
-) -> tp.List[MutantSmiles]:
-    mutants = []
-    for _ in range(num):
-        mut_smi = smi
-        for _ in range(mut_num):
-            mut_smi = generate_edited_smiles(
-                mut_smi,
-                1,
-                symbol_weights,
-                edit_weights,
-                check_canonical,
-                check_input_frags,
-            )[0]
-        mutants.append(MutantSmiles(smi, mut_smi, mut_num))
-    return mutants
+# Best way to do this: Create a class, this class has some weights in it, for each smile
+# Check which of the possibilities are available and when checking cache the resulting
+# lists of atoms and explicit valence, and then do the sample
+class SmilesMutator:
+    def __init__(
+        self,
+        sampling_specs: tp.Optional[tp.Dict[str, SamplingSpec]] = None,
+        mut_weights: tp.Optional[tp.Dict[Mut, float]] = None,
+        avoid_replacing_h_with_p: bool = True,
+    ) -> None:
+        if sampling_specs is None:
+            sampling_specs = DEFAULT_SAMPLING_SPECS
+        if mut_weights is None:
+            mut_weights = DEFAULT_MUT_WEIGHTS
 
+        self._sampling_specs = sampling_specs
+        self._mut_weights = mut_weights
 
-def generate_edited_smiles(
-    smi: str,
-    num: int,
-    symbol_weights: tp.Optional[tp.Dict[str, float]] = None,
-    edit_weights: tp.Optional[tp.Dict[EditKind, float]] = None,
-    check_canonical: bool = True,
-    check_input_frags: bool = True,
-) -> tp.List[str]:
-    if edit_weights is None:
-        edit_weights = {
-            EditKind.ADD: 1.0,
-            EditKind.REPLACE: 1.0,
-            EditKind.REMOVE_LEAF: 1.0,
-        }
-    if symbol_weights is None:
-        symbol_weights = ESTIMATED_CHEMBL_SYMBOL_WEIGHTS
+        # It is meaningless to do this with P, would give very atypical molecules
+        self._avoid_replacing_h_with_p = avoid_replacing_h_with_p
 
-    choice_keys = np.array(list(edit_weights.keys()))
-    choice_vals = np.array(list(edit_weights.values()))
-    molec = Chem.RWMol(Chem.MolFromSmiles(smi, sanitize=True))
-    if check_input_frags:
+    # NOTE Unclear how the SALSA people exaclty obtain 5 supermutants, do they keep the
+    # full "supermutant history", or do they start with the anchor molecule from scratch
+    # each time? probably not super relevant. It would be more efficient to keep the
+    # history, but then the supermutants would be correlated.
+    def generate_supermutant_smiles(
+        self,
+        smi_or_molec: tp.Union[str, Mol],
+        num: int = 1,
+        muts_num: int = 5,
+    ) -> tp.List[MutantSmiles]:
+        if not isinstance(smi_or_molec, str):
+            smi = Chem.MolToSmiles(smi_or_molec)
+        else:
+            smi = smi_or_molec
+        molecs = self.generate_supermutant_molecs(smi_or_molec, num, muts_num)
+        return [
+            MutantSmiles(smi, Chem.MolToSmiles(m, canonical=True), muts_num)
+            for m in molecs
+        ]
+
+    def generate_supermutant_molecs(
+        self,
+        smi_or_molec: tp.Union[str, Mol],
+        num: int = 1,
+        muts_num: int = 5,
+    ) -> tp.List[Mol]:
+        supermut_molecs = []
+        assert num >= 0
+        for _ in range(num):
+            for _ in range(muts_num):
+                smi_or_molec = self.generate_molecs(smi_or_molec, 1)[0]
+            assert not isinstance(smi_or_molec, str)  # mypy
+            supermut_molecs.append(deepcopy(smi_or_molec))
+        return supermut_molecs
+
+    def generate_smiles(
+        self,
+        smi_or_molec: tp.Union[str, Mol],
+        num: int = 1,
+    ) -> tp.List[str]:
+        molecs = self.generate_molecs(smi_or_molec, num)
+        return [Chem.MolToSmiles(m, canonical=True) for m in molecs]
+
+    def generate_molecs(
+        self,
+        smi_or_molec: tp.Union[str, Mol],
+        num: int = 1,
+    ) -> tp.List[Mol]:
+        # TODO A check should be performed if the input is a molecule
+        # Maybe call molec.SanitizeMol()?
+        if isinstance(smi_or_molec, str):
+            smi = smi_or_molec
+            _molec = Chem.MolFromSmiles(smi_or_molec)
+            if _molec is None:
+                raise ValueError(f"Invalid input smiles or molec {smi}")
+            molec = _molec
+        else:
+            smi = Chem.MolToSmiles(smi_or_molec)
+            molec = smi_or_molec
+
         num_frags = len(Chem.GetMolFrags(molec))
         if num_frags > 1:
             raise EditInputError(
-                f"Input smiles {smi} should have 1 fragment only, but found {num_frags}"
-            )
-    if check_canonical:
-        can_smi = Chem.MolToSmiles(molec, canonical=True)
-        if can_smi != smi:
-            raise EditInputError(
-                f"Input smiles {smi} should be canon. Canonical version is: {can_smi}"
+                f"Input smiles or molec {smi} must have 1 frag only. Found {num_frags}"
             )
 
-    choices = np.random.choice(
-        choice_keys, p=choice_vals / sum(choice_vals), size=num
-    ).tolist()
+        # NOTE: This is required to calculate expl and impl valences of all atoms
+        molec.UpdatePropertyCache()
 
-    # Less than edits_num may be performed
-    edits = []
-    for choice in choices:
-        new_molec: tp.Optional[Chem.RWMol] = None
-        if choice is EditKind.ADD:
-            new_molec = add_atom(molec, symbol_weights)
-        elif choice is EditKind.REPLACE:
-            new_molec = replace_atom(molec, symbol_weights, allow_replacing_unk=True)
-        elif choice is EditKind.REMOVE_LEAF:
-            try:
-                new_molec = remove_leaf_atom(molec)
-            except EditError:
-                pass
-        if new_molec is not None:
+        # Check which idxs ara available for each mutation
+        avail_idxs = self._check_avail_mut_idxs(molec)
+
+        # Discard all choices for which we have no idxs
+        avail_choices = self._mut_weights.copy()
+        for mut in Mut:
+            if not avail_idxs[mut]:
+                avail_choices.pop(mut, [])
+
+        # In principle all edits must succeed
+        edited_molecs = []
+        for j in range(num):
+            if not avail_choices:
+                raise EditError(f"No mutations are possible for {smi_or_molec}")
+
+            # NOTE It is unclear what rdkit's RWMol(mol, quickCopy=True) and
+            # Mol.GetMol() do, so to be safe I create a deepcopy
+            new_molec = Chem.RWMol(deepcopy(molec))
+
+            # Pick one mutation
+            _keys = np.array(list(avail_choices.keys()))
+            _vals = np.array(list(avail_choices.values()))
+            choice = np.random.choice(_keys, p=_vals / sum(_vals))
+            if choice is Mut.ADD:
+                chosen_idx = self._add(new_molec, avail_idxs[choice])
+            elif choice is Mut.REMOVE:
+                chosen_idx = self._remove(new_molec, avail_idxs[choice])
+            elif choice is Mut.REPLACE:
+                chosen_idx = self._replace(new_molec, avail_idxs[choice])
+            else:
+                raise EditInternalError("Unreachable branch")
+
+            # Potentially the same idx could be chosen again, but that is fine
+            # since there is a big chance instead of
+            if choice is Mut.REMOVE:
+                # Avoid picking the same idx again for removal
+                # For the other cases we can pick the same idx again, the
+                # chance of getting the same structure twice is not very high,
+                # we can live with it
+                avail_idxs[choice].remove(chosen_idx)
+
+            # If the idx was the only one remaining, disallow that mutation
+            if not avail_idxs[choice]:
+                avail_choices.pop(choice)
+
+            # All mutations are guaranteed to not break molecs into frags
             if len(Chem.GetMolFrags(new_molec)) > 1:
-                raise EditInternalError(
-                    "Internal error, an edit generated more than 1 fragment"
+                raise EditInternalError("Mutation generated more than 1 fragment")
+            edited_molecs.append(new_molec)
+        return edited_molecs
+
+    def _check_avail_mut_idxs(self, molec: Mol) -> tp.Dict[Mut, tp.List[int]]:
+        avail_idxs: tp.Dict[Mut, tp.List[int]] = {m: [] for m in Mut}
+        for atom in molec.GetAtoms():
+            idx = atom.GetIdx()
+            # Check if an atom can be attached to it, to do this, check if the
+            # the implicit valence (num H) is > 0
+            if atom.GetValence(Chem.ValenceType.IMPLICIT) > 0:
+                avail_idxs[Mut.ADD].append(idx)
+
+            # If the atom is aromatic, replacement or removal would change
+            # the structure too much
+            if atom.GetIsAromatic():
+                continue
+
+            # Only consider atoms that are attached to other atoms by single bonds
+            # ("single bond leaf atoms")
+            if atom.GetDegree() == 1:
+                bond_is_single = (
+                    atom.GetBonds()[0].GetBondType() == Chem.rdchem.BondType.SINGLE
                 )
-            edits.append(Chem.MolToSmiles(new_molec, canonical=True))
-    return edits
+                if bond_is_single:
+                    # If the neighbor is an aromatic nitrogen, removing the bond
+                    # requires an explicit [nH] in the smiles, otherwise the
+                    # aromaticity is broken. Don't handle this special case,
+                    # avoid removing the atom for simplicity
+                    neighbor = atom.GetNeighbors()[0]
+                    neighbor_is_aromatic_nitrogen = (
+                        neighbor.GetIsAromatic()
+                        and neighbor.GetAtomicNum() == ATOMIC_NUMBER["N"]
+                    )
+                    # If the formal charge of the neighbor is nonzero, breaking
+                    # the bond is not straightforward
+                    neighbor_is_charged = neighbor.GetFormalCharge() != 0
+                    if not (neighbor_is_aromatic_nitrogen or neighbor_is_charged):
+                        avail_idxs[Mut.REMOVE].append(idx)
 
+            # Check if the atom can be replaced with "some other atom", to do this
+            # check if there is at least one "max_valence" of the possible replacements
+            # that is greater or equal than the explicit valence
+            explicit_valence = atom.GetValence(Chem.ValenceType.EXPLICIT)
+            znum = atom.GetAtomicNum()
+            if (self._get_other_max_valences(znum) >= explicit_valence).any():
+                avail_idxs[Mut.REPLACE].append(idx)
+        return avail_idxs
 
-# This was estimated from a random sample of ~175k
-ESTIMATED_CHEMBL_SYMBOL_WEIGHTS = {
-    "C": 0.735,
-    "O": 0.118,
-    "N": 0.111,
-    "S": 0.013,
-    "F": 0.012,
-    "Cl": 0.008,
-    "Br": 0.002,
-    "P": 0.001,
-}
+    def _get_other_max_valences(self, znum: int) -> NDArray[np.int64]:
+        specs = self._sampling_specs.copy()
+        if self._avoid_replacing_h_with_p:
+            specs.pop("P", None)
+        other = [s.max_valence for k, s in specs.items() if ATOMIC_NUMBER[k] != znum]
+        return np.array(other, dtype=np.int64)
+
+    def _remove(self, molec: Chem.RWMol, avail_idxs: tp.List[int]) -> int:
+        orig = deepcopy(molec)
+        # Get one random leaf idx and remove it
+        idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
+        molec.RemoveAtom(idx)
+        self._validate_molec(orig, molec, "remove")
+        return idx
+
+    # This is (roughly) equivalent to SALSA's "replace"
+    def _replace(
+        self,
+        molec: Chem.RWMol,
+        avail_idxs: tp.List[int],
+    ) -> int:
+        orig = deepcopy(molec)
+        idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
+        selected_atom = molec.GetAtomWithIdx(idx)
+        explicit_valence = selected_atom.GetValence(Chem.ValenceType.EXPLICIT)
+        selected_znum = selected_atom.GetAtomicNum()
+
+        # Now restrict to selecting atoms with total valence greater or equal to the
+        # explicit valence, and avoid selecting the same element again
+        znum_weights = {}
+        for k, v in self._sampling_specs.items():
+            if ATOMIC_NUMBER[k] == selected_znum:
+                continue
+            if explicit_valence > v.max_valence:
+                continue
+            znum_weights[ATOMIC_NUMBER[k]] = v.weight
+
+        znums = np.array(list(znum_weights.keys()))
+        vals = np.array(list(znum_weights.values()))
+        znum = np.random.choice(znums, p=vals / sum(vals)).item()
+        molec.ReplaceAtom(idx, Chem.Atom(znum))
+        self._validate_molec(orig, molec, "replace")
+        return idx
+
+    # This is (roughly) equivalent to SALSA's "Add atom". The idea is that we restrict
+    # to adding new atoms with a single bond to atoms that have "implicit valence"
+    # (i.e. hydrogens attached). What this is actually doing is replacing an H
+    # atom with a "heavy" atom
+    def _add(self, molec: Chem.RWMol, avail_idxs: tp.List[int]) -> int:
+        orig = deepcopy(molec)
+        idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
+        znum_weights = {
+            ATOMIC_NUMBER[k]: v.weight for k, v in self._sampling_specs.items()
+        }
+
+        # It is meaningless to do this with P
+        if self._avoid_replacing_h_with_p:
+            znum_weights.pop(ATOMIC_NUMBER["P"], None)
+
+        if not znum_weights:
+            raise EditError("No atomic number possible for atom addition")
+
+        znums = np.array(list(znum_weights.keys()))
+        vals = np.array(list(znum_weights.values()))
+        znum = np.random.choice(znums, p=vals / sum(vals)).item()
+        new_idx = molec.AddAtom(Chem.Atom(znum))
+        molec.AddBond(idx, new_idx, Chem.rdchem.BondType.SINGLE)
+        self._validate_molec(orig, molec, "Add")
+        return idx
+
+    @staticmethod
+    def _validate_molec(orig: Mol, molec: Mol, msg: str) -> None:
+        # Validate the generated molecule, if it is invalid then raise
+        _molec = Chem.MolFromSmiles(Chem.MolToSmiles(molec))
+        if _molec is None:
+            msg = (
+                f"Mutation '{msg}' Failed\n"
+                f"Original smiles: {Chem.MolToSmiles(orig)}\n"
+                f"Mutated smiles: {Chem.MolToSmiles(molec)}"
+            )
+            raise EditInternalError(msg)

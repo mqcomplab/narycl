@@ -124,35 +124,47 @@ SYMBOL = {v: k for k, v in ATOMIC_NUMBER.items()}
 
 # Obtained from descList, hardcoded for reproducibility in case more are added
 RDKIT_DESCRIPTORS = [
-    "MaxAbsEStateIndex",
-    "MaxEStateIndex",
-    "MinAbsEStateIndex",
-    "MinEStateIndex",
+    # QED = "druglikeness" (quantitative estimation of druglikeness)
+    # Introduced in 2012, Bickerton et.al.
     "qed",
+    # SpacialScore (empirical scoring of spatial complexity)
+    # Introduced in Jmedchem (2023) https://doi.org/10.1021/acs.jmedchem.3c00689.
     "SPS",
+    # Molecular Weight descriptors
     "MolWt",
     "HeavyAtomMolWt",
     "ExactMolWt",
+    # Valence and partial charge
     "NumValenceElectrons",
     "NumRadicalElectrons",
     "MaxPartialCharge",
     "MinPartialCharge",
     "MaxAbsPartialCharge",
     "MinAbsPartialCharge",
+    # Figerprint density
     "FpDensityMorgan1",
     "FpDensityMorgan2",
     "FpDensityMorgan3",
-    "BCUT2D_MWHI",
-    "BCUT2D_MWLOW",
-    "BCUT2D_CHGHI",
-    "BCUT2D_CHGLO",
-    "BCUT2D_LOGPHI",
-    "BCUT2D_LOGPLOW",
-    "BCUT2D_MRHI",
-    "BCUT2D_MRLOW",
-    "AvgIpc",
+    # BCUT2D descriptors, from JCICS Vol. 39, No. 1, 1999
+    # Note that it is possible to get all of this as 1 vector directly
+    # using Chem.rdMolDescriptors.BCUT2D(mol) -> list[float]
+    "BCUT2D_MWHI",  # Mass eigenvalue high
+    "BCUT2D_MWLOW",  # Mass eigenvalue low
+    "BCUT2D_CHGHI",  # Gasteiger charge eigenvalue high
+    "BCUT2D_CHGLO",  # Gasteiger charge eigenvalue low
+    "BCUT2D_LOGPHI",  # Crippen SLogP eigenvalue high
+    "BCUT2D_LOGPLOW",  # Crippen SLogP eigenvalue low
+    "BCUT2D_MRHI",  # Crippen SMR eigenvalue high
+    "BCUT2D_MRLOW",  # Crippen SMR eigenvalue low
+    # GRAPH DESCRIPTORS (rdkit.Chem.GraphDescriptors)
+    # Balban J-index (Highly discriminating distance-based topological idx Chem Phys
+    # Letters 1982)
     "BalabanJ",
+    # Bertz CT, ,Classifies "complexity", from JACS vol 103, 3599-3601 (1981)
     "BertzCT",
+    # The Chi descriptors describe "branching"
+    # Chi0(n, v), Chi1 (n, v), Chi2(n, v) Chi3(n, v), Chi4(n, v)
+    # Rev. Comp. Chem. vol 2, 367-422, (1991)
     "Chi0",
     "Chi0n",
     "Chi0v",
@@ -166,17 +178,33 @@ RDKIT_DESCRIPTORS = [
     "Chi4n",
     "Chi4v",
     "HallKierAlpha",
-    "Ipc",
+    # The Kappa descriptors describe "shape"
     "Kappa1",
     "Kappa2",
     "Kappa3",
+    # The Kier Phi value (QSAR, 8, 221-224, 1989) is in the Lipinski module in rdkit
+    # "An Index of Molecular Flexibility from Kappa Shape Attributes"
+    "Phi",
+    # Ipc as implemented is very size-dependent and takes values that are
+    # too large. AvgIpc is better behaved
+    # This is the "information content of the coeffs of the characteristic polynomial of
+    # the adjacency matrix" (D Bonchev J Chem Phys vol 67, 4517-4533 (1977))
+    "Ipc",
+    "AvgIpc",
+    # Labute Approximate Surface Area (Journal of Molecular Graphics and Modelling 2000)
     "LabuteASA",
+    # TPSA = Topological Polar Surface Area
+    "TPSA",
+    # VSA = Van der Waals Surface Area
+    # The following are "binned" descriptors, by Paul Labute
+    # https://www.sciencedirect.com/science/article/pii/S1093326300000681
+    # "A widely applicable set of descriptors"
+    # PEOE = Partial Equalization of Orbital Electronegativity
+    # Partial charge method by Gasteiger (Tetrahedron, 36 (1980), p. 3219)
+    # Each descriptor is the "amount of surface area" in a given range for a property
+    # that has atomic contributions (PEOE_VSA1 is the bin [0, 1), PEOE_VSA2 is
+    # the bin [0, 2) etc.
     "PEOE_VSA1",
-    "PEOE_VSA10",
-    "PEOE_VSA11",
-    "PEOE_VSA12",
-    "PEOE_VSA13",
-    "PEOE_VSA14",
     "PEOE_VSA2",
     "PEOE_VSA3",
     "PEOE_VSA4",
@@ -185,8 +213,12 @@ RDKIT_DESCRIPTORS = [
     "PEOE_VSA7",
     "PEOE_VSA8",
     "PEOE_VSA9",
+    "PEOE_VSA10",
+    "PEOE_VSA11",
+    "PEOE_VSA12",
+    "PEOE_VSA13",
+    "PEOE_VSA14",
     "SMR_VSA1",
-    "SMR_VSA10",
     "SMR_VSA2",
     "SMR_VSA3",
     "SMR_VSA4",
@@ -195,10 +227,8 @@ RDKIT_DESCRIPTORS = [
     "SMR_VSA7",
     "SMR_VSA8",
     "SMR_VSA9",
+    "SMR_VSA10",
     "SlogP_VSA1",
-    "SlogP_VSA10",
-    "SlogP_VSA11",
-    "SlogP_VSA12",
     "SlogP_VSA2",
     "SlogP_VSA3",
     "SlogP_VSA4",
@@ -207,10 +237,18 @@ RDKIT_DESCRIPTORS = [
     "SlogP_VSA7",
     "SlogP_VSA8",
     "SlogP_VSA9",
-    "TPSA",
+    "SlogP_VSA10",
+    "SlogP_VSA11",
+    "SlogP_VSA12",
+    # EState descriptors Hall, Mohney and Kier. JCICS _31_ 76-81 (1991)
+    # Note that rdkit.Chem.EState.EState.EStateIndices actually
+    # returns a list of indices that are *not* in the Descriptors module
+    # only the binned and max/min are there
+    "MaxAbsEStateIndex",
+    "MaxEStateIndex",
+    "MinAbsEStateIndex",
+    "MinEStateIndex",
     "EState_VSA1",
-    "EState_VSA10",
-    "EState_VSA11",
     "EState_VSA2",
     "EState_VSA3",
     "EState_VSA4",
@@ -219,8 +257,10 @@ RDKIT_DESCRIPTORS = [
     "EState_VSA7",
     "EState_VSA8",
     "EState_VSA9",
+    "EState_VSA10",
+    "EState_VSA11",
+    # This is VSA *binned according to EState* (diffretn from the rest)
     "VSA_EState1",
-    "VSA_EState10",
     "VSA_EState2",
     "VSA_EState3",
     "VSA_EState4",
@@ -229,6 +269,8 @@ RDKIT_DESCRIPTORS = [
     "VSA_EState7",
     "VSA_EState8",
     "VSA_EState9",
+    "VSA_EState10",
+    # Fraction of carbons that are sp3 hybridized
     "FractionCSP3",
     "HeavyAtomCount",
     "NHOHCount",
@@ -240,7 +282,6 @@ RDKIT_DESCRIPTORS = [
     "NumAromaticCarbocycles",
     "NumAromaticHeterocycles",
     "NumAromaticRings",
-    "NumAtomStereoCenters",
     "NumBridgeheadAtoms",
     "NumHAcceptors",
     "NumHDonors",
@@ -251,11 +292,17 @@ RDKIT_DESCRIPTORS = [
     "NumSaturatedHeterocycles",
     "NumSaturatedRings",
     "NumSpiroAtoms",
-    "NumUnspecifiedAtomStereoCenters",
-    "Phi",
     "RingCount",
+    # TODO What is the difference between these two?
+    "NumAtomStereoCenters",
+    "NumUnspecifiedAtomStereoCenters",
+    # "Structural" or "Molecular" logP and Molar Refractivity
+    # Calc from atomic contributions, introduced in JCICS (1999) by Wildman & Crippen
+    # They can be accessed in rdkit.Chem.Crippen
+    # They are calculated additively based on SMARTS. MR >= 0 always, LogP can be < 0
     "MolLogP",
     "MolMR",
+    # The following are "fragment" descriptors
     "fr_Al_COO",
     "fr_Al_OH",
     "fr_Al_OH_noTert",

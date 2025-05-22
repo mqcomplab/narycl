@@ -62,3 +62,6 @@ nohup.out
 # pytorch
 *.pkl
 *.pt
+
+# parquet
+*.pq
