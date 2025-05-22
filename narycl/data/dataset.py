@@ -1,5 +1,6 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
 
+from collections import abc
 from numpy.typing import NDArray
 import warnings
 import numpy as np
@@ -40,13 +41,13 @@ def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor
     return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(labels)
 
 
-class ReplacementSmiles(tp.NamedTuple):
+class ReplSmiles(tp.NamedTuple):
     idx: int
     smiles: str
     replacement: str
 
 
-class FragmentedSmiles(tp.NamedTuple):
+class FragSmiles(tp.NamedTuple):
     idx: int
     smiles: str
     num_frags: int
@@ -56,13 +57,6 @@ class InvalidSmiles(tp.NamedTuple):
     idx: int
     smiles: str
     reason: str
-
-
-@dataclasses.dataclass
-class ProblemSmiles:
-    non_canon: tp.List[ReplacementSmiles]
-    fragmented: tp.List[FragmentedSmiles]
-    invalid: tp.List[InvalidSmiles]
 
 
 # This batch sampler *not* run over the entire dataset in one epoch
@@ -133,16 +127,52 @@ class FixedSampleNumPerLabelBatchSampler:
 
 # NOTE: Saves everything in RAM for now
 class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
-    def __init__(self, tokens: tp.List[Tensor], labels: Tensor) -> None:
+    def __init__(
+        self,
+        tokens: tp.List[Tensor],
+        labels: Tensor,
+        anchor_flags: tp.Optional[Tensor] = None,
+    ) -> None:
         self._tokens = tokens
         self._labels = labels
+        self._anchor_flags = anchor_flags
+
+    @property
+    def anchor_flags(self) -> tp.Optional[Tensor]:
+        return self._anchor_flags
+
+    def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
+        path = Path(path)
+        # TODO: Check if tolist is necessary here
+        pydict = {
+            "tokens": pyarrow.array(
+                [t.tolist() for t in self._tokens], type=pyarrow.list_(pyarrow.int64())
+            )
+        }
+        pydict["labels"] = pyarrow.array(self._labels.numpy(), type=pyarrow.int64)
+        if self._anchor_flags is not None:
+            pydict["anchor_flags"] = pyarrow.array(
+                self._anchor_flags.numpy(), type=pyarrow.int64
+            )
+        table = pyarrow.Table.from_pydict(pydict)
+        parquet.write_table(table, path)
+        return self
 
     @classmethod
-    def from_tokens_parquet(cls, path: tp.Union[str, Path]) -> tpx.Self:
+    def from_tokens_file(cls, path: tp.Union[str, Path]) -> tpx.Self:
         table = parquet.read_table(path)
-        labels = table.columns("labels").to_numpy()
-        tokens = table.columns("tokens").to_numpy()
-        return cls(tokens, labels)
+        labels = torch.tensor(table.columns("labels").to_numpy(), dtype=torch.long)
+        tokens = [
+            torch.tensor(tkns, dtype=torch.long)
+            for tkns in table.columns("tokens").to_numpy()
+        ]
+        if "anchor_flags" in table.column_names:
+            anchor_flags = torch.tensor(
+                table.columns("anchor_flags").to_numpy(), dtype=torch.bool
+            )
+        else:
+            anchor_flags = None
+        return cls(tokens, labels, anchor_flags)
 
     def __len__(self) -> int:
         return len(self._tokens)
@@ -186,9 +216,7 @@ class MahalanobisFilter:
 _SPECIAL_KEYS = ("labels", "smiles", "anchor_flags")
 
 
-# NOTE: Inefficient, iteration tokenizes OTF
-class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
-
+class SmilesDataset(abc.Sized):
     def __init__(
         self,
         smiles: tp.Sequence[str] = (),
@@ -229,6 +257,75 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             vocab = self.get_minimal_vocab()
         self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
 
+    @classmethod
+    def from_smiles_file(
+        cls,
+        path: tp.Union[str, Path],
+        vocab: tp.Sequence[str] = (),
+    ) -> tpx.Self:
+        # Read from a smiles csv or parquet file
+        # format is:
+        # smiles,labels\n
+        # <smiles>,<label>\n
+        # <smiles>,<label>...
+        try:
+            df = pd.read_parquet(path)
+        except Exception:
+            df = pd.read_csv(path)
+        return cls(dataframe=df, vocab=vocab)
+
+    @classmethod
+    def from_chembl_file(
+        cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = (), sep: str = "\t"
+    ) -> tpx.Self:
+        # Read from an "unlabeled" chembl smi dataset, tab separated
+        # format is (no colnames):
+        # <smiles><tab><name>\n
+        # <smiles><tab><name>...
+        return cls(smiles=read_chembl_file(path, sep), vocab=vocab)
+
+    @classmethod
+    def from_hf(
+        cls,
+        ds_id: str = "chembl-mini",
+        subset: str = "10pcent",
+        labels: str = "bitbirch",
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
+    ) -> tpx.Self:
+        # Get a huggingface dataset directly
+        # TODO: Simplify this logic
+        if ds_id == "chembl-mini":
+            if subset != "10pcent":
+                raise ValueError("No subsets supported for chembl-mini")
+            label_dict = {
+                "bitbirch": "chembl-bitbirch.csv",
+                "unlabeled": "chembl-bitbirch-unlabeled.csv",
+                "1gedx3": "chembl-bitbirch-1gedx3.csv",
+            }
+        else:
+            subsets = {"10pcent", "full", "less110"}
+            if subset not in subsets:
+                raise ValueError(f"Subset should be one of {subsets}")
+            if labels == "1gedx4" and subset != "10pcent":
+                raise ValueError("Subset must be 10pcent for 1gedx4")
+            if labels == "1gedx10" and subset not in ["full", "less110"]:
+                raise ValueError("Subset must be full|less110 for 1gedx10")
+            label_dict = {
+                "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
+                "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
+                "1gedx10": f"chembl-salsa-{subset}-1gedx10.csv",
+            }
+        if labels not in label_dict:
+            raise ValueError(f"Labels should be one of {list(label_dict.keys())}")
+        path = fetch_file(label_dict[labels], DatasetKind(ds_id), token=hf_token)
+        return cls(dataframe=pd.read_csv(path), vocab=vocab)
+
+    @property
+    def dataframe(self) -> pd.DataFrame:
+        # Access to the underlying dataframe
+        return self._df
+
     @property
     def vocab_len(self) -> int:
         return self._tokenizer.vocab_len
@@ -238,16 +335,16 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return self._tokenizer.vocab
 
     @property
-    def smiles(self) -> tp.List[str]:
-        return self._df["smiles"].tolist()
+    def smiles(self) -> pd.Series[str]:
+        return self._df["smiles"]
 
     @property
-    def labels(self) -> tp.List[int]:
-        return self._df.get("labels", []).tolist()
+    def labels(self) -> pd.Series[int]:
+        return self._df.get("labels", pd.Series())
 
     @property
-    def anchor_flags(self) -> tp.List[bool]:
-        return self._df.get("anchor_flags", []).tolist()
+    def anchor_flags(self) -> pd.Series[bool]:
+        return self._df.get("anchor_flags", pd.Series)
 
     @property
     def has_labels(self) -> bool:
@@ -261,127 +358,32 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def has_descriptors(self) -> bool:
         return bool(self._descriptors)
 
-    # TODO: Inefficient and useless copies in these two functions
-    @classmethod
-    def from_smiles_csv(
-        cls,
-        path: tp.Union[str, Path],
-        vocab: tp.Sequence[str] = (),
-    ) -> tpx.Self:
-        # read from a smiles csv file
-        # format is:
-        # smiles,labels\n
-        # <smiles>,<label>\n
-        # <smiles>,<label>...
-        return cls(dataframe=pd.read_csv(path), vocab=vocab)
+    def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
+        self.get_tokens_dataset().to_tokens_file(path)
+        return self
 
-    @classmethod
-    def from_smiles_parquet(
-        cls,
+    def to_smiles_file(
+        self,
         path: tp.Union[str, Path],
-        vocab: tp.Sequence[str] = (),
+        csv: bool = False,
     ) -> tpx.Self:
-        return cls(dataframe=pd.read_parquet(path), vocab=vocab)
-
-    @classmethod
-    def from_chembl_smi(
-        cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = (), sep: str = "\t"
-    ) -> tpx.Self:
-        # read from an "unlabeled" chembl smi dataset, tab separated
-        # format is (no colnames):
-        # <smiles><tab><name>\n
-        # <smiles><tab><name>...
-        return cls(smiles=cls.read_chembl_smi(path, sep), vocab=vocab)
+        if csv:
+            self._df.to_csv(path, index=False)
+        else:
+            self._df.to_parquet(path, index=False)
+        return self
 
     def get_tokens_dataset(self) -> TokensDataset:
-        # NOTE: Maybe this performs dumb copies, but perf. is not critical here
-        tokens = [tkns for tkns, _ in self]
+        tokens = [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
         labels = torch.from_numpy(self._df["labels"].values)
-        return TokensDataset(tokens, labels)
-
-    def to_tokens_parquet(self, path: tp.Union[str, Path]) -> tpx.Self:
-        path = Path(path)
-        # Tokens parquet only has "tokens", "labels" and "anchor_flags"
-        tokens = [tkns.tolist() for tkns, _ in self]
-        pydict = {"tokens": pyarrow.array(tokens, type=pyarrow.list_(pyarrow.int64()))}
-        if self.has_labels:
-            pydict["labels"] = pyarrow.array(
-                self._df["labels"].values, type=pyarrow.int64
-            )
         if self.has_anchor_flags:
-            pydict["anchor_flags"] = pyarrow.array(
-                self._df["anchor_flags"], type=pyarrow.int64
-            )
-        table = pyarrow.Table.from_pydict(pydict)
-        parquet.write_table(table, path)
-        return self
-
-    def to_smiles_csv(
-        self,
-        path: tp.Union[str, Path],
-    ) -> tpx.Self:
-        self._df.to_csv(path, index=False)
-        return self
-
-    def to_smiles_parquet(
-        self,
-        path: tp.Union[str, Path],
-    ) -> tpx.Self:
-        self._df.to_parquet(path, index=False)
-        return self
-
-    @staticmethod
-    def read_chembl_smi(path: tp.Union[Path, str], sep: str = "\t") -> tp.List[str]:
-        # These files only have smiles
-        # Chembl smi files are tab separated
-        df = pd.read_csv(path, sep=sep, names=["smiles", "group"])
-        return df["smiles"].tolist()
+            anchor_flags = torch.from_numpy(self._df["anchor_flags"].values)
+        else:
+            anchor_flags = None
+        return TokensDataset(tokens, labels, anchor_flags)
 
     def __len__(self) -> int:
         return len(self._df)
-
-    # Explicit implementation of __iter__ to avoid relying on python's legacy behavior
-    def __iter__(self) -> tp.Iterator[tp.Tuple[Tensor, Tensor]]:
-        j = 0
-        while True:
-            try:
-                yield self[j]
-                j += 1
-            except (IndexError, KeyError):
-                break
-
-    def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
-        tokens = self._tokenizer.tokenize_one(self._df.loc[idx, "smiles"])
-        return tokens, torch.tensor(
-            self._df.loc[idx, "labels"] if self.has_labels else -1
-        )
-
-    # Cleanup routines
-    def check(
-        self,
-        verbose: bool = True,
-        canon: bool = True,
-        frags: bool = True,
-        print_all_changes: bool = False,
-    ) -> tpx.Self:
-        return self._check_and_cleanup(False, canon, frags, verbose, print_all_changes)
-
-    # TODO: rdkits canonicalization doesn't seem to work perfectly, in particular,
-    # it doesn't round-trip in a very very small percent. of cases
-    def cleanup(
-        self,
-        verbose: bool = True,
-        canon: bool = True,
-        frags: bool = True,
-        print_all_changes: bool = False,
-    ) -> tpx.Self:
-        return self._check_and_cleanup(True, canon, frags, verbose, print_all_changes)
-
-    # Return a randomly sampled subset of the dataset
-    def sample(self, frac: float = 0.1) -> tpx.Self:
-        idxs = torch.randperm(len(self))[: max(int(round(len(self) * frac)), 1)]
-        df = self._df.iloc[idxs.tolist(), :].reset_index()
-        return type(self)(dataframe=df, vocab=self.vocab)
 
     def element_fractions(self) -> tp.Dict[str, float]:
         counts = self.element_counts()
@@ -390,13 +392,23 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     def element_counts(self) -> tp.Dict[str, int]:
         znums: tp.Counter[int] = Counter()
-        for smi in self._df["smiles"]:
+        for smi in self.smiles:
             molec = Chem.MolFromSmiles(smi)
             znums.update(a.GetAtomicNum() for a in molec.GetAtoms())
         return {SYMBOL[k]: v for k, v in znums.items()}
 
+    # Return a randomly sampled subset of the dataset
+    def sample(self, frac: float = 0.1) -> tpx.Self:
+        idxs = torch.randperm(len(self))[: max(int(round(len(self) * frac)), 1)]
+        df = self._df.iloc[idxs.tolist(), :].reset_index()
+        return type(self)(dataframe=df, vocab=self.vocab)
+
     def drop_labels(self) -> tpx.Self:
         self._df.drop(columns="labels", inplace=True)
+        return self
+
+    def drop_anchor_flags(self) -> tpx.Self:
+        self._df.drop(columns="anchor_flags", inplace=True)
         return self
 
     def filter_smiles_by_len(
@@ -408,7 +420,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         bad_idxs = []
         # TODO: Filter using pandas is probably more efficient
         for j, smi in tqdm(
-            enumerate(self._df["smiles"]), total=len(self), disable=not verbose
+            enumerate(self.smiles), total=len(self), disable=not verbose
         ):
             _len = len(smi)
             if _len < min_val or _len > max_val:
@@ -507,7 +519,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             axis=1,
         )
         for j, smi in tqdm(
-            enumerate(self._df["smiles"]),
+            enumerate(self.smiles),
             total=len(self),
             disable=not verbose,
             desc="Creating descriptors",
@@ -561,7 +573,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         generated_num = 0
         mutator = SmilesMutator()
         for i, anchor_smi in tqdm(
-            enumerate(self._df["smiles"]),
+            enumerate(self.smiles),
             total=len(self),
             disable=not verbose,
             desc="Creating mutant smiles",
@@ -649,69 +661,20 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
                 vec[j] = float(getattr(Descriptors, d)(mol))
         return vec
 
-    @classmethod
-    def chembl_mini(
-        cls,
-        labels: str = "bitbirch",
-        vocab: tp.Sequence[str] = (),
-        hf_token: tp.Optional[str] = None,
-    ) -> tpx.Self:
-        label_dict = {
-            "bitbirch": "chembl-bitbirch.csv",
-            "unlabeled": "chembl-bitbirch-unlabeled.csv",
-            "1gedx3": "chembl-bitbirch-1gedx3.csv",
-        }
-        if labels not in label_dict:
-            raise ValueError(f"Labels should be one of {list(label_dict.keys())}")
-        path = fetch_file(
-            label_dict[labels],
-            DatasetKind.CHEMBL_BITBIRCH_SMALL_SAMPLE,
-            token=hf_token,
-        )
-        return cls(dataframe=pd.read_csv(path), vocab=vocab)
-
-    @classmethod
-    def chembl_salsa(
-        cls,
-        subset: str = "10pcent",
-        labels: str = "1gedx4",
-        vocab: tp.Sequence[str] = (),
-        hf_token: tp.Optional[str] = None,
-    ) -> tpx.Self:
-        # NOTE: that 10pcent is 10pcent of the full set
-        # TODO: Add Bitbirch labels of these samples
-        subsets = {"10pcent", "full", "less110"}
-        if subset not in subsets:
-            raise ValueError(f"Subset should be one of {subsets}")
-        if labels == "1gedx4" and subset != "10pcent":
-            raise ValueError("Subset must be 10pcent for 1gedx4")
-        if labels == "1gedx10" and subset not in ["full", "less110"]:
-            raise ValueError("Subset must be full|less110 for 1gedx10")
-        label_dict = {
-            "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
-            "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
-            "1gedx10": f"chembl-salsa-{subset}-1gedx10.csv",
-        }
-        if labels not in label_dict:
-            raise ValueError(f"Labels should be one of {list(label_dict.keys())}")
-        path = fetch_file(
-            label_dict[labels],
-            DatasetKind.CHEMBL_SALSA,
-            token=hf_token,
-        )
-        return cls(dataframe=pd.read_csv(path), vocab=vocab)
-
     def get_minimal_vocab(
         self,
     ) -> tp.List[str]:
         tokens_set: tp.Set[str] = set()
-        for smi in self._df["smiles"]:
+        for smi in self.smiles:
             tokens_set.update(raw_tokenize_with_complete_regex(smi))
         tokens = sorted(tokens_set)
         tokens[:0] = ["[PAD]", "[BOS]", "[EOS]"]
         return tokens
 
-    def _check_and_cleanup(
+    # Cleanup routines
+    # TODO: rdkits canonicalization doesn't seem to work perfectly, in particular,
+    # it doesn't round-trip in a very very small percent. of cases
+    def validate(
         self,
         cleanup_in_place: bool = True,
         canon: bool = True,
@@ -719,74 +682,67 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         print_all_changes: bool = False,
         verbose: bool = True,
     ) -> tpx.Self:
-        non_canon: tp.List[ReplacementSmiles] = []
-        fragmented: tp.List[FragmentedSmiles] = []
+        non_canon: tp.List[ReplSmiles] = []
+        frag: tp.List[FragSmiles] = []
         invalid: tp.List[InvalidSmiles] = []
         # Temproarily disable logging
         RDLogger.DisableLog("rdApp.*")  # type: ignore
         for j, smi in tqdm(
-            enumerate(self._df["smiles"]), total=len(self), disable=not verbose
+            enumerate(self.smiles), total=len(self), disable=not verbose
         ):
-            # Only do conservative default sanitization
-            molec = Chem.MolFromSmiles(smi, sanitize=True)
+            molec = Chem.MolFromSmiles(smi, sanitize=True)  # Conservative dflt sanit.
             if molec is None:
-                invalid.append(
-                    InvalidSmiles(idx=j, smiles=smi, reason="Failed sanitization")
-                )
+                invalid.append(InvalidSmiles(idx=j, smiles=smi, reason="Failed sanit."))
                 continue
-
             if canon:
                 can_smi = Chem.MolToSmiles(molec, canonical=True)
                 if smi != can_smi:
-                    non_canon.append(
-                        ReplacementSmiles(idx=j, smiles=smi, replacement=can_smi)
-                    )
+                    non_canon.append(ReplSmiles(idx=j, smiles=smi, replacement=can_smi))
             if frags:
                 num_frags = len(Chem.GetMolFrags(molec))
                 if num_frags > 1:
-                    fragmented.append(
-                        FragmentedSmiles(idx=j, smiles=smi, num_frags=num_frags)
-                    )
-
+                    frag.append(FragSmiles(idx=j, smiles=smi, num_frags=num_frags))
         if verbose:
-            print(f"{len(non_canon)} smiles are non canonical:")
-            if non_canon:
-                print("idx, smiles, replacement")
+            print(f"- {len(non_canon)} smiles are non canonical")
+            print(f"- {len(frag)} smiles have more than 1 frag")
+            print(f"- {len(invalid)} smiles failed sanitization")
             if print_all_changes:
-                for repl_smi in non_canon:
-                    print(f"{repl_smi.idx}, {repl_smi.smiles}, {repl_smi.replacement}")
-            print()
-            print(f"{len(fragmented)} smiles have more than 1 frag:")
-            if fragmented:
-                print("idx, smiles, num_frags")
-            if print_all_changes:
-                for frag_smi in fragmented:
-                    print(f"{frag_smi.idx}, {frag_smi.smiles} ({frag_smi.num_frags})")
-            print()
-            print(f"{len(invalid)} smiles failed sanitization")
-            if invalid:
+                print("Invalid:")
                 print("idx, smiles")
-            if print_all_changes:
                 for inv_smi in invalid:
                     print(f"{inv_smi.idx}, {inv_smi.smiles}")
+                print("Fragmented:")
+                print("idx, smiles, num_frags")
+                for frag_smi in frag:
+                    print(f"{frag_smi.idx}, {frag_smi.smiles} ({frag_smi.num_frags})")
+                print("Non canonical:")
+                print("idx, smiles, replacement")
+                for repl_smi in non_canon:
+                    print(f"{repl_smi.idx}, {repl_smi.smiles}, {repl_smi.replacement}")
 
-        problem_smiles = ProblemSmiles(non_canon, fragmented, invalid)
         if cleanup_in_place:
-            print("Cleaning up dataset in place:")
-            for repl_smi in problem_smiles.non_canon:
+            for repl_smi in non_canon:
                 self._df.loc[repl_smi.idx, "smiles"] = repl_smi.replacement
-
-            bad_idxs = {frag_smi.idx for frag_smi in problem_smiles.fragmented}
-            bad_idxs = bad_idxs.union(inv_smi.idx for inv_smi in problem_smiles.invalid)
-            print(f"-   Removing {len(bad_idxs)} invalid or fragmented smiles")
-            print(f"-   Replacing {len(non_canon)} non-canonical smiles")
-            print("...")
+            bad_idxs = {frag_smi.idx for frag_smi in frag}
+            bad_idxs = bad_idxs.union(inv_smi.idx for inv_smi in invalid)
+            if verbose:
+                print("Cleaning up dataset in place:")
+                print(f"- Removing {len(bad_idxs)} invalid or fragmented smiles")
+                print(f"- Replacing {len(non_canon)} non-canonical smiles")
             # Drop bad idxs
             self._df.drop(labels=bad_idxs, axis=0, inplace=True)
-            print("Done!")
+            if verbose:
+                print("Done!")
         # Re-enable logging
         RDLogger.EnableLog("rdApp.*")  # type: ignore
         return self
+
+
+def read_chembl_file(path: tp.Union[Path, str], sep: str = "\t") -> tp.List[str]:
+    # These files only have smiles
+    # Chembl smi files are tab separated
+    df = pd.read_csv(path, sep=sep, names=["smiles", "group"])
+    return df["smiles"].tolist()
 
 
 def read_smiles_file(
@@ -800,9 +756,9 @@ def read_smiles_file(
     # Convenience function to read a smiles file directly
     # Smiles file in parquet or csv format are accepted
     try:
-        df = pd.read_csv(path)
-    except Exception:
         df = pd.read_parquet(path)
+    except Exception:
+        df = pd.read_csv(path)
     smiles = df["smiles"].tolist()
     labels = df["labels"].tolist() if "labels" in df.columns else []
     anchor_flags = df["anchor_flags"].tolist() if "anchor_flags" in df.columns else []

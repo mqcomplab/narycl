@@ -70,17 +70,11 @@ def run_training(
     config: TrainConfig,
 ) -> tp.Tuple[torch.nn.Module, tp.Dict[str, tp.List[float]], TrainConfig]:
     # If the vocab is None, it is inferred from the dataset
-    vocab = config.ds_vocab if config.ds_vocab else None
-    ds_id = config.ds_id
+    vocab = config.ds_vocab if config.ds_vocab else []
     if config.ds_path:
-        ds = SmilesDataset.from_smiles_csv(config.ds_path, vocab=vocab)
-    elif ds_id:
-        if ds_id == "chembl-salsa":
-            ds = SmilesDataset.chembl_salsa(vocab=vocab)
-        elif ds_id == "chembl-mini":
-            ds = SmilesDataset.chembl_mini(vocab=vocab)
-        else:
-            raise ValueError(f"Unsupported ds_id {ds_id}")
+        ds = SmilesDataset.from_smiles_file(config.ds_path, vocab=vocab)
+    elif config.ds_id:
+        ds = SmilesDataset.from_hf(ds_id=config.ds_id, vocab=vocab)
     else:
         raise ValueError("Either ds_path or ds_id have to be specified")
     # Overwrite the configuration after vocab has been inferred
