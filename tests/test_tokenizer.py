@@ -12,7 +12,7 @@ def test_tokenize_smiles() -> None:
         "chembl-33-smiles.csv",
     )
     t = RegexTokenizer()
-    smiles, _ = SmilesDataset.read_smiles_csv(smiles_file)
+    smiles, _, _, _ = SmilesDataset.read_smiles_csv(smiles_file)
     out = t.tokenize(smiles)
     assert len(out) == 8216
     torch.testing.assert_close(

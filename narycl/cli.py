@@ -24,7 +24,10 @@ def mut(
         int,
         Option("-m", "--muts-num"),
     ] = 1,
-    kind: tpx.Annotated[tp.Optional[Mut], Option("-k", "--kind"),] = None,
+    kind: tpx.Annotated[
+        tp.Optional[Mut],
+        Option("-k", "--kind"),
+    ] = None,
 ) -> None:
     if smiles is None:
         # Default smiles

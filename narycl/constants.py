@@ -148,7 +148,7 @@ RDKIT_DESCRIPTORS = [
     # BCUT2D descriptors, from JCICS Vol. 39, No. 1, 1999
     # Note that it is possible to get all of this as 1 vector directly
     # using Chem.rdMolDescriptors.BCUT2D(mol) -> list[float]
-    "BCUT2D_MWHI",   # Mass eigenvalue high
+    "BCUT2D_MWHI",  # Mass eigenvalue high
     "BCUT2D_MWLOW",  # Mass eigenvalue low
     "BCUT2D_CHGHI",  # Gasteiger charge eigenvalue high
     "BCUT2D_CHGLO",  # Gasteiger charge eigenvalue low
