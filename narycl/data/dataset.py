@@ -105,7 +105,7 @@ class FixedSampleNumPerLabelBatchSampler:
             )
         self._labels_per_batch = distinct_labels_per_batch
         self._samples_per_label = samples_per_label
-        # TODO: This probably needs care if in multiprocessing / distributed ctx
+        # NOTE: This probably needs care if in multiprocessing / distributed ctx
         rng = torch.Generator()
         self._rng = rng if seed is None else rng.manual_seed(seed)
 
@@ -183,35 +183,49 @@ class MahalanobisFilter:
         return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
 
 
+_SPECIAL_KEYS = ("labels", "smiles", "anchor_flags")
+
+
 # NOTE: Inefficient, iteration tokenizes OTF
 class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
+
     def __init__(
         self,
-        smiles: tp.Sequence[str],
-        labels: tp.Optional[tp.Sequence[int]] = None,
-        anchor_flags: tp.Optional[tp.Sequence[bool]] = None,
+        smiles: tp.Sequence[str] = (),
+        labels: tp.Sequence[int] = (),
+        anchor_flags: tp.Sequence[bool] = (),
         descriptors: tp.Optional[tp.Dict[str, NDArray[np.float32]]] = None,
-        vocab: tp.Optional[tp.List[str]] = None,
+        dataframe: tp.Optional[pd.DataFrame] = None,
+        vocab: tp.Sequence[str] = (),
     ) -> None:
-        # Internals of this class is just a dataframe
-        df_parts: tp.Dict[str, tp.Any] = dict()
-        df_parts["smiles"] = list(smiles)
-        # If the dataset is unlabeled then "labels" is None, and -1 is returned
-        # for all labels
-        if labels is not None:
-            df_parts["labels"] = list(labels)
+        if dataframe:
+            if "smiles" not in dataframe.columns:
+                raise ValueError("Input dataframe must contain smiles")
+            if smiles or labels or anchor_flags or descriptors:
+                raise ValueError(
+                    "smiles, labels, anchor_flags and descriptors disallowed"
+                    " when initializing from a DataFrame"
+                )
+            self._df = dataframe
+            self._descriptors = [k for k in dataframe.columns if k not in _SPECIAL_KEYS]
+        else:
+            # Internals of this class is just a dataframe
+            df_parts: tp.Dict[str, tp.Any] = dict()
+            df_parts["smiles"] = list(smiles)
+            # If the dataset is unlabeled then "labels" is None, and -1 is returned
+            # for all labels
+            if labels:
+                df_parts["labels"] = list(labels)
+            if anchor_flags:
+                df_parts["anchor_flags"] = anchor_flags
+            # Add all descriptors to the dataframe
+            self._descriptors = []
+            if descriptors is not None:
+                df_parts.update(descriptors)
+                self._descriptors = list(descriptors)
+            self._df = pd.DataFrame(df_parts)
 
-        if anchor_flags is not None:
-            df_parts["anchor_flags"] = anchor_flags
-
-        # Add all descriptors to the dataframe
-        self._descriptors = []
-        if descriptors is not None:
-            df_parts.update(descriptors)
-            self._descriptors = list(descriptors)
-
-        self._df = pd.DataFrame(df_parts)
-        if vocab is None:
+        if not vocab:
             vocab = self.get_minimal_vocab()
         self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
 
@@ -228,12 +242,12 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return self._df["smiles"].tolist()
 
     @property
-    def labels(self) -> tp.Optional[tp.List[int]]:
-        return self._df.get("labels", None).tolist()
+    def labels(self) -> tp.List[int]:
+        return self._df.get("labels", []).tolist()
 
     @property
-    def anchor_flags(self) -> tp.Optional[tp.List[bool]]:
-        return self._df.get("anchor_flags", None).tolist()
+    def anchor_flags(self) -> tp.List[bool]:
+        return self._df.get("anchor_flags", []).tolist()
 
     @property
     def has_labels(self) -> bool:
@@ -252,34 +266,26 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def from_smiles_csv(
         cls,
         path: tp.Union[str, Path],
-        vocab: tp.Optional[tp.List[str]] = None,
+        vocab: tp.Sequence[str] = (),
     ) -> tpx.Self:
         # read from a smiles csv file
         # format is:
         # smiles,labels\n
         # <smiles>,<label>\n
         # <smiles>,<label>...
-        return cls(*cls.read_smiles_csv(path), vocab=vocab)
+        return cls(dataframe=pd.read_csv(path), vocab=vocab)
 
     @classmethod
     def from_smiles_parquet(
         cls,
         path: tp.Union[str, Path],
-        vocab: tp.Optional[tp.List[str]] = None,
+        vocab: tp.Sequence[str] = (),
     ) -> tpx.Self:
-        # read from a smiles csv file
-        # format is:
-        # smiles,labels\n
-        # <smiles>,<label>\n
-        # <smiles>,<label>...
-        return cls(*cls.read_smiles_parquet(path), vocab=vocab)
+        return cls(dataframe=pd.read_parquet(path), vocab=vocab)
 
     @classmethod
     def from_chembl_smi(
-        cls,
-        path: tp.Union[str, Path],
-        vocab: tp.Optional[tp.List[str]] = None,
-        sep: str = "\t",
+        cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = (), sep: str = "\t"
     ) -> tpx.Self:
         # read from an "unlabeled" chembl smi dataset, tab separated
         # format is (no colnames):
@@ -295,12 +301,17 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     def to_tokens_parquet(self, path: tp.Union[str, Path]) -> tpx.Self:
         path = Path(path)
-        # Tokens parquet only has "tokens" and "labels"
-        # TODO: Probably good to add anchor flags to keep track of anchors
+        # Tokens parquet only has "tokens", "labels" and "anchor_flags"
         tokens = [tkns.tolist() for tkns, _ in self]
         pydict = {"tokens": pyarrow.array(tokens, type=pyarrow.list_(pyarrow.int64()))}
         if self.has_labels:
-            pydict["labels"] = self._df["labels"].tolist()
+            pydict["labels"] = pyarrow.array(
+                self._df["labels"].values, type=pyarrow.int64
+            )
+        if self.has_anchor_flags:
+            pydict["anchor_flags"] = pyarrow.array(
+                self._df["anchor_flags"], type=pyarrow.int64
+            )
         table = pyarrow.Table.from_pydict(pydict)
         parquet.write_table(table, path)
         return self
@@ -325,55 +336,6 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         # Chembl smi files are tab separated
         df = pd.read_csv(path, sep=sep, names=["smiles", "group"])
         return df["smiles"].tolist()
-
-    @staticmethod
-    def read_smiles_csv(
-        path: tp.Union[Path, str],
-    ) -> tp.Tuple[
-        tp.List[str],
-        tp.Optional[tp.List[int]],
-        tp.Optional[tp.List[bool]],
-        tp.Optional[tp.Dict[str, NDArray[np.float32]]],
-    ]:
-        # Smiles file in parquet or csv format are accepted
-        df = pd.read_csv(path)
-        smiles = df["smiles"].tolist()
-        labels = df["labels"].tolist() if "labels" in df.columns else None
-        anchor_flags = (
-            df["anchor_flags"].tolist() if "anchor_flags" in df.columns else None
-        )
-        other_cols = [c for c in df.columns if c not in ("labels", "smiles")]
-        other: tp.Optional[tp.Dict[str, NDArray[np.float32]]]
-        if other_cols:
-            other = {k: df[k].values for k in other_cols if k != "index"}
-        else:
-            other = None
-        return smiles, labels, anchor_flags, other
-
-    # TODO: Remove code duplication here
-    @staticmethod
-    def read_smiles_parquet(
-        path: tp.Union[Path, str],
-    ) -> tp.Tuple[
-        tp.List[str],
-        tp.Optional[tp.List[int]],
-        tp.Optional[tp.List[bool]],
-        tp.Optional[tp.Dict[str, NDArray[np.float32]]],
-    ]:
-        df = pd.read_parquet(path)
-        smiles = df["smiles"].tolist()
-        labels = df["labels"].tolist() if "labels" in df.columns else None
-        anchor_flags = (
-            df["anchor_flags"].tolist() if "anchor_flags" in df.columns else None
-        )
-
-        other_cols = [c for c in df.columns if c not in ("labels", "smiles")]
-        other: tp.Optional[tp.Dict[str, NDArray[np.float32]]]
-        if other_cols:
-            other = {k: df[k].values for k in other_cols if k != "index"}
-        else:
-            other = None
-        return smiles, labels, anchor_flags, other
 
     def __len__(self) -> int:
         return len(self._df)
@@ -419,11 +381,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def sample(self, frac: float = 0.1) -> tpx.Self:
         idxs = torch.randperm(len(self))[: max(int(round(len(self) * frac)), 1)]
         df = self._df.iloc[idxs.tolist(), :].reset_index()
-        new_ds = type(self)(smiles=["a"])
-        new_ds._df = df
-        new_ds._descriptors = self._descriptors
-        new_ds._tokenizer = self._tokenizer
-        return new_ds
+        return type(self)(dataframe=df, vocab=self.vocab)
 
     def element_fractions(self) -> tp.Dict[str, float]:
         counts = self.element_counts()
@@ -434,8 +392,7 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         znums: tp.Counter[int] = Counter()
         for smi in self._df["smiles"]:
             molec = Chem.MolFromSmiles(smi)
-            atoms = molec.GetAtoms()
-            znums.update(a.GetAtomicNum() for a in atoms)
+            znums.update(a.GetAtomicNum() for a in molec.GetAtoms())
         return {SYMBOL[k]: v for k, v in znums.items()}
 
     def drop_labels(self) -> tpx.Self:
@@ -696,8 +653,8 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def chembl_mini(
         cls,
         labels: str = "bitbirch",
-        vocab: tp.Optional[tp.List[str]] = None,
-        token: tp.Optional[str] = None,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         label_dict = {
             "bitbirch": "chembl-bitbirch.csv",
@@ -709,17 +666,17 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         path = fetch_file(
             label_dict[labels],
             DatasetKind.CHEMBL_BITBIRCH_SMALL_SAMPLE,
-            token=token,
+            token=hf_token,
         )
-        return cls(*cls.read_smiles_csv(path), vocab=vocab)
+        return cls(dataframe=pd.read_csv(path), vocab=vocab)
 
     @classmethod
     def chembl_salsa(
         cls,
         subset: str = "10pcent",
         labels: str = "1gedx4",
-        vocab: tp.Optional[tp.List[str]] = None,
-        token: tp.Optional[str] = None,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         # NOTE: that 10pcent is 10pcent of the full set
         # TODO: Add Bitbirch labels of these samples
@@ -740,9 +697,9 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         path = fetch_file(
             label_dict[labels],
             DatasetKind.CHEMBL_SALSA,
-            token=token,
+            token=hf_token,
         )
-        return cls(*cls.read_smiles_csv(path), vocab=vocab)
+        return cls(dataframe=pd.read_csv(path), vocab=vocab)
 
     def get_minimal_vocab(
         self,
@@ -830,3 +787,25 @@ class SmilesDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         # Re-enable logging
         RDLogger.EnableLog("rdApp.*")  # type: ignore
         return self
+
+
+def read_smiles_file(
+    path: tp.Union[Path, str],
+) -> tp.Tuple[
+    tp.List[str],
+    tp.List[int],
+    tp.List[bool],
+    tp.Optional[tp.Dict[str, NDArray[np.float32]]],
+]:
+    # Convenience function to read a smiles file directly
+    # Smiles file in parquet or csv format are accepted
+    try:
+        df = pd.read_csv(path)
+    except Exception:
+        df = pd.read_parquet(path)
+    smiles = df["smiles"].tolist()
+    labels = df["labels"].tolist() if "labels" in df.columns else []
+    anchor_flags = df["anchor_flags"].tolist() if "anchor_flags" in df.columns else []
+    other_cols = [c for c in df.columns if c not in _SPECIAL_KEYS]
+    descriptors = {k: df[k].values for k in other_cols} if other_cols else None
+    return smiles, labels, anchor_flags, descriptors

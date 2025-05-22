@@ -101,7 +101,7 @@ class Tokenizer(ABC):
         smi: str,
         raise_if_ends_in_eos: bool = True,
     ) -> Tensor:
-        # Input token must not end with '[EOS]'. It is automatically added
+        # Input token must not end with '[EOS]'. 'EOS' is automatically added
         str_tokens = self.raw_tokenize_one(smi)
         tokens = [self.inv_vocab[s] for s in str_tokens]
         if raise_if_ends_in_eos and tokens[-1] == "[EOS]":
@@ -126,10 +126,10 @@ class Tokenizer(ABC):
 class RegexTokenizer(Tokenizer):
     def __init__(
         self,
-        vocab: tp.Optional[tp.List[str]] = None,
+        vocab: tp.Sequence[str] = (),
         regex: str = "",
     ) -> None:
-        self._vocab = CHEMBL_MINI_VOCAB if vocab is None else vocab
+        self._vocab = list(vocab if vocab else CHEMBL_MINI_VOCAB)
         self._inv_vocab = {k: v for v, k in enumerate(self._vocab)}
         self._regex = re.compile(regex) if regex else _PATTERN
 

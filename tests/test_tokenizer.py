@@ -1,7 +1,7 @@
 import torch
 from pathlib import Path
 
-from narycl.data import SmilesDataset, RegexTokenizer
+from narycl.data import RegexTokenizer, read_smiles_file
 
 
 def test_tokenize_smiles() -> None:
@@ -12,7 +12,7 @@ def test_tokenize_smiles() -> None:
         "chembl-33-smiles.csv",
     )
     t = RegexTokenizer()
-    smiles, _, _, _ = SmilesDataset.read_smiles_csv(smiles_file)
+    smiles, _, _, _ = read_smiles_file(smiles_file)
     out = t.tokenize(smiles)
     assert len(out) == 8216
     torch.testing.assert_close(

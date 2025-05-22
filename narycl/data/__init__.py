@@ -2,6 +2,7 @@ r"""Dataset manipulation and parsing for smiles data"""
 
 from narycl.data.dataset import (
     SmilesDataset,
+    read_smiles_file,
     collate,
     FixedSampleNumPerLabelBatchSampler,
 )
