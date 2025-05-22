@@ -8,7 +8,7 @@ from typer import Typer, Option, Abort
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 from narycl.utils import Ecfp4TanimotoCalculator
-from narycl.data.smiles_edits import generate_supermutants
+from narycl.data.smiles_edits import SmilesMutator, Mut
 
 
 app = Typer()
@@ -20,16 +20,24 @@ def mut(
         tp.Optional[tp.List[str]],
         Option("-s", "--smiles", show_default=False),
     ] = None,
-    mut_num: tpx.Annotated[
+    muts_num: tpx.Annotated[
         int,
-        Option("-m", "--mut-num"),
+        Option("-m", "--muts-num"),
     ] = 1,
+    kind: tpx.Annotated[tp.Optional[Mut], Option("-k", "--kind"),] = None,
 ) -> None:
     if smiles is None:
         # Default smiles
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
+
+    if kind is None:
+        # Randomly perform mutations
+        mutator = SmilesMutator()
+    else:
+        # Only choose a specific kind
+        mutator = SmilesMutator(mut_weights={kind: 1.0})
     for smi in smiles:
-        mutated = generate_supermutants(smi, mut_num)[0]
+        mutated = mutator.generate_supermutant_smiles(smi, muts_num=muts_num)[0]
         print(mutated.smi, mutated.mut_smi)
 
 
