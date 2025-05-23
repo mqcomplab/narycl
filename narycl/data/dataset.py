@@ -28,7 +28,7 @@ from narycl.data.tokenizer import (
     raw_tokenize_with_complete_regex,
 )
 from narycl.constants import SYMBOL, RDKIT_DESCRIPTORS
-from narycl.data.smiles_edits import SmilesMutator
+from narycl.data.mutations import SmilesMutator
 from narycl.data.hfhub import fetch_file, DatasetKind
 
 

@@ -8,7 +8,7 @@ from typer import Typer, Option, Abort
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 from narycl.utils import Ecfp4TanimotoCalculator
-from narycl.data.smiles_edits import SmilesMutator, Mut
+from narycl.data.mutations import SmilesMutator, Mut
 
 
 app = Typer()
