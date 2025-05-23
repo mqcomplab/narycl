@@ -562,7 +562,7 @@ class SmilesDataset(abc.Sized):
             # NOTE: LedoitWolf can't handle NaN values, so filter those
             # If more than 1% of the data is discarded, print a warning
             is_nan = np.isnan(arr).any(axis=1)
-            frac_discarded = arr.shape[0] / np.count_nonzero(is_nan)
+            frac_discarded = arr.shape[0] / max(np.count_nonzero(is_nan), 1)
             if frac_discarded > 0.01:
                 warnings.warn(f"Discarded more than 1%: {frac_discarded * 100:.3f}%")
             lw.fit(arr[~is_nan])
