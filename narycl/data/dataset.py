@@ -582,9 +582,9 @@ class SmilesDataset(abc.Sized):
             disable=not verbose,
             desc="Creating mutant smiles",
         ):
-            edited_molecs = mutator.generate_molecs(anchor_smi, num_1ged_muts)
-            generated_num += len(edited_molecs)
-            filtered_edited_molecs: tp.List[Chem.Mol] = []
+            mut_smiles = mutator.generate_smiles(anchor_smi, num_1ged_muts)
+            generated_num += len(mut_smiles)
+            filtered_mut_smiles: tp.List[str] = []
             if filter_spec is not None:
                 if self.has_descriptors:
                     # TODO: This is ugly
@@ -599,14 +599,11 @@ class SmilesDataset(abc.Sized):
                     anchor_vec = self._make_descriptors_vec(
                         anchor_smi, filter_spec.descriptors
                     )
-                for ed_molec in edited_molecs:
-                    # TODO: Not super sure why this magic is needed here
-                    ed_molec = ed_molec.GetMol()
-                    ed_molec.UpdatePropertyCache()
-                    Chem.SanitizeMol(ed_molec)
-                    # End of magic
+                for mut_smi in mut_smiles:
+                    mut_molec = Chem.MolFromSmiles(mut_smi)
+                    mut_molec.UpdatePropertyCache()
 
-                    vec = self._make_descriptors_vec(ed_molec, filter_spec.descriptors)
+                    vec = self._make_descriptors_vec(mut_molec, filter_spec.descriptors)
                     # Remove vector entries that are NaN, +inf, -inf
                     diff_vec = vec - anchor_vec
                     valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
@@ -627,16 +624,16 @@ class SmilesDataset(abc.Sized):
                     maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
                     # Only add the edits that are below the threshold
                     if maha <= filter_spec.max_distance:
-                        filtered_edited_molecs.append(ed_molec)
+                        filtered_mut_smiles.append(mut_smi)
                     else:
                         removed_num += 1
             else:
-                filtered_edited_molecs = edited_molecs
+                filtered_mut_smiles = mut_smiles
             new_smiles.append(anchor_smi)
-            new_smiles.extend(Chem.MolToSmiles(m) for m in filtered_edited_molecs)
+            new_smiles.extend(filtered_mut_smiles)
             anchor_flags.append(1)  # Only the first smile is an anchor
-            anchor_flags.extend([0] * len(filtered_edited_molecs))
-            labels.extend([i] * (len(filtered_edited_molecs) + 1))
+            anchor_flags.extend([0] * len(filtered_mut_smiles))
+            labels.extend([i] * (len(filtered_mut_smiles) + 1))
         if verbose:
             print(f"Generated a total of {generated_num} smiles")
             if filter_spec is not None:

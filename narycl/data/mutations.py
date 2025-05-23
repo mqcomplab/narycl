@@ -1,4 +1,4 @@
-r"""Utilities to perform graph edits on smiles"""
+r"""Utilities to perform graph edits (mutations) on smiles"""
 
 from numpy.typing import NDArray
 from copy import deepcopy
@@ -50,7 +50,6 @@ DEFAULT_SAMPLING_SPECS = {
     "Br": SamplingSpec(0.0019, 1),
     "P": SamplingSpec(0.001, 3),
     "I": SamplingSpec(0.0001, 1),
-    # Missing I
 }
 
 DEFAULT_MUT_WEIGHTS = {
@@ -67,14 +66,12 @@ class MutantSmiles:
     mut_num: int
 
 
-# Best way to do this: Create a class, this class has some weights in it, for each smile
-# Check which of the possibilities are available and when checking cache the resulting
-# lists of atoms and explicit valence, and then do the sample
 class SmilesMutator:
     def __init__(
         self,
         sampling_specs: tp.Optional[tp.Dict[str, SamplingSpec]] = None,
         mut_weights: tp.Optional[tp.Dict[Mut, float]] = None,
+        max_retries: int = 100,
         avoid_replacing_h_with_p: bool = True,
     ) -> None:
         if sampling_specs is None:
@@ -84,6 +81,7 @@ class SmilesMutator:
 
         self._sampling_specs = sampling_specs
         self._mut_weights = mut_weights
+        self._max_retries = max_retries
 
         # It is meaningless to do this with P, would give very atypical molecules
         self._avoid_replacing_h_with_p = avoid_replacing_h_with_p
@@ -97,45 +95,27 @@ class SmilesMutator:
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
         muts_num: int = 5,
-    ) -> tp.List[MutantSmiles]:
-        if not isinstance(smi_or_molec, str):
-            smi = Chem.MolToSmiles(smi_or_molec)
-        else:
-            smi = smi_or_molec
-        molecs = self.generate_supermutant_molecs(smi_or_molec, num, muts_num)
-        return [
-            MutantSmiles(smi, Chem.MolToSmiles(m, canonical=True), muts_num)
-            for m in molecs
-        ]
-
-    def generate_supermutant_molecs(
-        self,
-        smi_or_molec: tp.Union[str, Mol],
-        num: int = 1,
-        muts_num: int = 5,
-    ) -> tp.List[Mol]:
-        supermut_molecs = []
+    ) -> tp.List[str]:
         assert num >= 0
-        for _ in range(num):
+        supermuts: tp.List[str] = []
+        retry = 0
+        while len(supermuts) < num:
+            if retry > self._max_retries:
+                raise EditError("Maximum number of retries reached")
             for _ in range(muts_num):
-                smi_or_molec = self.generate_molecs(smi_or_molec, 1)[0]
-            assert not isinstance(smi_or_molec, str)  # mypy
-            supermut_molecs.append(deepcopy(smi_or_molec))
-        return supermut_molecs
+                smi_or_molec = self.generate_smiles(smi_or_molec, 1)[0]
+            assert isinstance(smi_or_molec, str)  # mypy
+            if smi_or_molec in supermuts:
+                retry += 1
+                continue
+            supermuts.append(smi_or_molec)
+        return sorted(supermuts)
 
     def generate_smiles(
         self,
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
     ) -> tp.List[str]:
-        molecs = self.generate_molecs(smi_or_molec, num)
-        return [Chem.MolToSmiles(m, canonical=True) for m in molecs]
-
-    def generate_molecs(
-        self,
-        smi_or_molec: tp.Union[str, Mol],
-        num: int = 1,
-    ) -> tp.List[Mol]:
         # TODO A check should be performed if the input is a molecule
         # Maybe call molec.SanitizeMol()?
         if isinstance(smi_or_molec, str):
@@ -150,33 +130,32 @@ class SmilesMutator:
 
         num_frags = len(Chem.GetMolFrags(molec))
         if num_frags > 1:
-            raise EditInputError(
-                f"Input smiles or molec {smi} must have 1 frag only. Found {num_frags}"
-            )
+            raise EditInputError(f"Input {smi} must be 1 frag only. Found {num_frags}")
 
         # NOTE: This is required to calculate expl and impl valences of all atoms
         molec.UpdatePropertyCache()
-
         # Check which idxs ara available for each mutation
         avail_idxs = self._check_avail_mut_idxs(molec)
-
         # Discard all choices for which we have no idxs
         avail_choices = self._mut_weights.copy()
         for mut in Mut:
             if not avail_idxs[mut]:
                 avail_choices.pop(mut, [])
 
-        # In principle all edits must succeed
-        edited_molecs = []
-        for j in range(num):
+        # In principle all edits must succeed, but sometimes two different edits may
+        # create the same molecule, in that case retry up to max_retries
+        ed_smiles: tp.List[str] = []
+        retry = 0
+        while len(ed_smiles) < num:
+            if retry > self._max_retries:
+                raise EditError("Maximum number of retries reached")
             if not avail_choices:
                 raise EditError(f"No mutations are possible for {smi_or_molec}")
-
             # NOTE It is unclear what rdkit's RWMol(mol, quickCopy=True) and
-            # Mol.GetMol() do, so to be safe I create a deepcopy
+            # Mol.GetMol() do. To be safe create a deepcopy
             new_molec = Chem.RWMol(deepcopy(molec))
 
-            # Pick one mutation
+            # Pick one kind of mutation to perform
             _keys = np.array(list(avail_choices.keys()))
             _vals = np.array(list(avail_choices.values()))
             choice = np.random.choice(_keys, p=_vals / sum(_vals))
@@ -189,24 +168,24 @@ class SmilesMutator:
             else:
                 raise EditInternalError("Unreachable branch")
 
-            # Potentially the same idx could be chosen again, but that is fine
-            # since there is a big chance instead of
             if choice is Mut.REMOVE:
                 # Avoid picking the same idx again for removal
-                # For the other cases we can pick the same idx again, the
-                # chance of getting the same structure twice is not very high,
-                # we can live with it
+                # For other cases we can pick the same idx again. Chance of
+                # getting the same structure is low, and if that happens a retry is
+                # triggered
                 avail_idxs[choice].remove(chosen_idx)
-
             # If the idx was the only one remaining, disallow that mutation
             if not avail_idxs[choice]:
                 avail_choices.pop(choice)
-
             # All mutations are guaranteed to not break molecs into frags
             if len(Chem.GetMolFrags(new_molec)) > 1:
                 raise EditInternalError("Mutation generated more than 1 fragment")
-            edited_molecs.append(new_molec)
-        return edited_molecs
+            new_smi = Chem.MolToSmiles(new_molec, canonical=True)
+            if new_smi in ed_smiles:
+                retry += 1
+                continue
+            ed_smiles.append(new_smi)
+        return sorted(ed_smiles)
 
     def _check_avail_mut_idxs(self, molec: Mol) -> tp.Dict[Mut, tp.List[int]]:
         avail_idxs: tp.Dict[Mut, tp.List[int]] = {m: [] for m in Mut}
