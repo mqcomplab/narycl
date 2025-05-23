@@ -287,7 +287,7 @@ class SmilesDataset(abc.Sized):
     def from_hf(
         cls,
         ds_id: str = "chembl-mini",
-        subset: str = "10pcent",
+        subset: str = "less110",
         labels: str = "bitbirch",
         vocab: tp.Sequence[str] = (),
         hf_token: tp.Optional[str] = None,
@@ -295,7 +295,7 @@ class SmilesDataset(abc.Sized):
         # Get a huggingface dataset directly
         # TODO: Simplify this logic
         if ds_id == "chembl-mini":
-            if subset != "10pcent":
+            if subset != "less110":
                 raise ValueError("No subsets supported for chembl-mini")
             label_dict = {
                 "bitbirch": "chembl-bitbirch.csv",
