@@ -21,6 +21,7 @@ from pyarrow import parquet
 from torch import Tensor
 from tqdm import tqdm
 from scipy import spatial
+from sklearn.covariance import LedoitWolf
 
 from narycl.data.tokenizer import (
     RegexTokenizer,
@@ -203,9 +204,8 @@ class MahalanobisFilter:
         cls, path: tp.Union[str, Path], max_distance: float = 10.0
     ) -> tpx.Self:
         df = pd.read_parquet(path)
-        # TODO: The covariance matrix for these datasets is ill-conditioned, using
-        # shrunk covariance should be done to improve numerical stability
-        # of inversion
+        # NOTE: Covariance matrix for these datasets is ill-conditioned, using shrunk
+        # covariance improves numerical stability of inversion
         return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
 
 
@@ -401,6 +401,7 @@ class SmilesDataset(abc.Sized):
     def sample(self, frac: float = 0.1) -> tpx.Self:
         idxs = torch.randperm(len(self))[: max(int(round(len(self) * frac)), 1)]
         df = self._df.iloc[idxs.tolist(), :].reset_index()
+        df.drop(columns="index", inplace=True)
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:
@@ -441,6 +442,7 @@ class SmilesDataset(abc.Sized):
         float32_df = self._df.select_dtypes(include="float32")  # Only descriptors
         to_drop = float32_df.columns[float32_df.std() < threshold]
         self._df.drop(columns=to_drop, inplace=True)
+        self._descriptors = [d for d in self._descriptors if d not in to_drop]
         if verbose:
             print(f"Discarded descriptors {to_drop}")
         return self
@@ -460,6 +462,7 @@ class SmilesDataset(abc.Sized):
             self._df.drop(columns=col, inplace=True)
             pairs = [(r, c) for r, c in pairs if col not in (r, c)]
             discarded.append(col)
+        self._descriptors = [d for d in self._descriptors if d not in discarded]
         if verbose:
             print(f"Discarded descriptors {discarded}")
         return self
@@ -473,6 +476,8 @@ class SmilesDataset(abc.Sized):
         apply_filters: bool = True,
         verbose: bool = True,
     ) -> tpx.Self:
+        # TODO: Find a better way to decide which descriptors to include and discard
+        # and check that the filters make sense
         if self.has_descriptors:
             raise ValueError("Can't generate descriptors if they are already present")
 
@@ -481,18 +486,18 @@ class SmilesDataset(abc.Sized):
             _descriptors = {k for k in _descriptors if not k.startswith("fr_")}
         if not include_chi_descriptors:
             # NOTE: The Chi descriptors (particularly low order) are not very useful,
-            # and are very correlated w/ heavy atoms count (they count branching) They
-            # are included for now but I suspect their usefulness is low Kappa
-            # descriptors (Kappa 1, 2, 3) also have high correlation
+            # and are very correlated w/ heavy atoms count (they count branching). They
+            # are included for now but I suspect their usefulness is low. Kappa
+            # descriptors (Kappa 1, 2, 3) have a similar issue.
             _descriptors = {k for k in _descriptors if not k.startswith("Chi")}
         if not include_uninformative_descriptors:
             # The following descriptors are mostly redundant
             # Esentially 0
             _descriptors.discard("NumRadicalElectrons")
-            # Redundant with Max|Min EStateIndex
+            # Mostly redundant with Max|Min EStateIndex
             _descriptors.discard("MaxAbsEStateIndex")
             _descriptors.discard("MinAbsEStateIndex")
-            # Redundant with Max|Min Partial Charge
+            # Mostly redundant with Max|Min Partial Charge
             _descriptors.discard("MaxAbsPartialCharge")
             _descriptors.discard("MinAbsPartialCharge")
             # Corr w/ NumAtomStereoCenters
@@ -543,12 +548,30 @@ class SmilesDataset(abc.Sized):
             self.filter_high_corr_descriptors(verbose=verbose)
         return self
 
-    def save_descriptors_cov(self, path: tp.Union[str, Path]) -> tpx.Self:
+    def save_descriptors_cov(
+        self, path: tp.Union[str, Path], shrink: bool = True
+    ) -> tpx.Self:
         # Calculates covariance matrix of descriptors and saves it to disk
-        # Covariance calculation in pandas automatically disregards NaN values
         if not self.has_descriptors:
             raise RuntimeError("Descriptors are required to calculate the cov matrix")
-        self._df[self._descriptors].cov().to_parquet(path, index=False)
+        if shrink:
+            arr = self._df[self._descriptors].values
+            # An array with ~200 * 1.2M descriptors is ~2GB mem
+            # LedoitWolf uses around x2 (4GB mem)
+            lw = LedoitWolf()
+            # NOTE: LedoitWolf can't handle NaN values, so filter those
+            # If more than 1% of the data is discarded, print a warning
+            is_nan = np.isnan(arr).any(axis=1)
+            frac_discarded = arr.shape[0] / np.count_nonzero(is_nan)
+            if frac_discarded > 0.01:
+                warnings.warn(f"Discarded more than 1%: {frac_discarded * 100:.3f}%")
+            lw.fit(arr[~is_nan])
+            _cov = lw.covariance_
+            cov = pd.DataFrame(_cov, index=self._descriptors, columns=self._descriptors)
+        else:
+            # Covariance calculation in pandas automatically disregards NaN values
+            cov = self._df[self._descriptors].cov()
+        cov.to_parquet(path, index=False)
         return self
 
     def create_1ged_smiles_and_label(
@@ -563,6 +586,9 @@ class SmilesDataset(abc.Sized):
         # For 1.2 M molecules this may take up to 10 GB space, so since we don't
         # really need the descriptors for the 1-GED modifications, it is better to just
         # drop them for now. If they are really needed we can re-run this procedure
+        #
+        # A rough estimate is that calculating descriptors for full 1.2M smiles would
+        # take around ~ 33 h (however it can be trivially parallelized)
         if filter_spec is not None:
             if self.has_descriptors and (filter_spec.descriptors != self._descriptors):
                 raise ValueError(
@@ -618,16 +644,10 @@ class SmilesDataset(abc.Sized):
                     # NOTE If the cov array is ill-conditioned (which is the case in
                     # since descriptors are highly correlated) there is a small chance
                     # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
-                    # and the value is removed
-                    #
-                    # TODO probably the best strategy is to use shrunk variance
-                    # with OAS or LedoitWolf (however sklearn impl may not supports
-                    # nans, so getting rid of nan samples may be necessary)
-                    # I estimate calculating descriptors for the full dataset
-                    # would take around ~ 33 h in this manner
-                    # (however it can be trivially parallelized)
+                    # and the value is removed. Probably the best strategy is to use
+                    # shrunk variance with OAS or LedoitWolf
                     maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
-                    # Only add the edits that are below the threshold
+                    # Only add the mutations that are below the threshold
                     if maha <= filter_spec.max_distance:
                         filtered_mut_smiles.append(mut_smi)
                     else:
