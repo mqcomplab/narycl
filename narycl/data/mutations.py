@@ -236,7 +236,13 @@ class SmilesMutator:
             explicit_valence = atom.GetValence(Chem.ValenceType.EXPLICIT)
             znum = atom.GetAtomicNum()
             if (self._get_other_max_valences(znum) >= explicit_valence).any():
-                avail_idxs[Mut.REPLACE].append(idx)
+                # Only allow mutations for all single bonds (less disruptive)
+                all_single_bonds = all(
+                    bond.GetBondType() == Chem.rdchem.BondType.SINGLE
+                    for bond in atom.GetBonds()
+                )
+                if all_single_bonds:
+                    avail_idxs[Mut.REPLACE].append(idx)
         return avail_idxs
 
     def _get_other_max_valences(self, znum: int) -> NDArray[np.int64]:
