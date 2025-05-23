@@ -209,7 +209,7 @@ class MahalanobisFilter:
         return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
 
 
-_SPECIAL_KEYS = ("labels", "smiles", "anchor_flags")
+_SPECIAL_KEYS = ("labels", "smiles", "anchor_flags", "maha_distances")
 
 
 class SmilesDataset(abc.Sized):
@@ -218,6 +218,7 @@ class SmilesDataset(abc.Sized):
         smiles: tp.Sequence[str] = (),
         labels: tp.Sequence[int] = (),
         anchor_flags: tp.Sequence[bool] = (),
+        maha_distances: tp.Sequence[float] = (),
         descriptors: tp.Optional[tp.Dict[str, NDArray[np.float32]]] = None,
         dataframe: tp.Optional[pd.DataFrame] = None,
         vocab: tp.Sequence[str] = (),
@@ -225,7 +226,7 @@ class SmilesDataset(abc.Sized):
         if dataframe is not None:
             if "smiles" not in dataframe.columns:
                 raise ValueError("Input dataframe must contain smiles")
-            if smiles or labels or anchor_flags or descriptors:
+            if smiles or labels or anchor_flags or descriptors or maha_distances:
                 raise ValueError(
                     "smiles, labels, anchor_flags and descriptors disallowed"
                     " when initializing from a DataFrame"
@@ -242,6 +243,8 @@ class SmilesDataset(abc.Sized):
                 df_parts["labels"] = list(labels)
             if anchor_flags:
                 df_parts["anchor_flags"] = anchor_flags
+            if maha_distances:
+                df_parts["maha_distances"] = maha_distances
             # Add all descriptors to the dataframe
             self._descriptors = []
             if descriptors is not None:
@@ -347,12 +350,20 @@ class SmilesDataset(abc.Sized):
         return self._df.get("anchor_flags", pd.Series()).values.astype(np.bool_)
 
     @property
+    def maha_distances(self) -> NDArray[np.float32]:
+        return self._df.get("maha_distances", pd.Series()).values.astype(np.float32)
+
+    @property
     def has_labels(self) -> bool:
         return "labels" in self._df.columns
 
     @property
     def has_anchor_flags(self) -> bool:
         return "anchor_flags" in self._df.columns
+
+    @property
+    def has_maha_distances(self) -> bool:
+        return "maha_distances" in self._df.columns
 
     @property
     def has_descriptors(self) -> bool:
@@ -414,6 +425,12 @@ class SmilesDataset(abc.Sized):
         if not self.has_anchor_flags:
             return self
         self._df.drop(columns="anchor_flags", inplace=True)
+        return self
+
+    def drop_maha_distances(self) -> tpx.Self:
+        if not self.has_maha_distances:
+            return self
+        self._df.drop(columns="maha_distances", inplace=True)
         return self
 
     def filter_smiles_by_len(
@@ -562,7 +579,7 @@ class SmilesDataset(abc.Sized):
             # NOTE: LedoitWolf can't handle NaN values, so filter those
             # If more than 1% of the data is discarded, print a warning
             is_nan = np.isnan(arr).any(axis=1)
-            frac_discarded = arr.shape[0] / max(np.count_nonzero(is_nan), 1)
+            frac_discarded = np.count_nonzero(is_nan) / arr.shape[0]
             if frac_discarded > 0.01:
                 warnings.warn(f"Discarded more than 1%: {frac_discarded * 100:.3f}%")
             lw.fit(arr[~is_nan])
@@ -577,7 +594,7 @@ class SmilesDataset(abc.Sized):
     def create_1ged_smiles_and_label(
         self,
         num_1ged_muts: int = 10,
-        filter_spec: tp.Optional[MahalanobisFilter] = None,
+        maha_filter: tp.Optional[MahalanobisFilter] = None,
         allow_bailout: bool = True,
         verbose: bool = True,
     ) -> tpx.Self:
@@ -589,10 +606,10 @@ class SmilesDataset(abc.Sized):
         #
         # A rough estimate is that calculating descriptors for full 1.2M smiles would
         # take around ~ 33 h (however it can be trivially parallelized)
-        if filter_spec is not None:
-            if self.has_descriptors and (filter_spec.descriptors != self._descriptors):
+        if maha_filter is not None:
+            if self.has_descriptors and (maha_filter.descriptors != self._descriptors):
                 raise ValueError(
-                    f"If present, descriptors in filter_spec, {filter_spec.descriptors}"
+                    f"If present, descriptors in maha_filter, {maha_filter.descriptors}"
                     f" must match descriptors in dataset, {self._descriptors}"
                 )
         if self.has_labels:
@@ -602,6 +619,7 @@ class SmilesDataset(abc.Sized):
         labels = []
         new_smiles = []
         anchor_flags = []
+        maha_distances = []
         removed_num = 0
         generated_num = 0
         mutator = SmilesMutator()
@@ -616,7 +634,7 @@ class SmilesDataset(abc.Sized):
             )
             generated_num += len(mut_smiles)
             filtered_mut_smiles: tp.List[str] = []
-            if filter_spec is not None:
+            if maha_filter is not None:
                 if self.has_descriptors:
                     # TODO: This is ugly
                     anchor_vec = np.array(
@@ -628,19 +646,19 @@ class SmilesDataset(abc.Sized):
                     )
                 else:
                     anchor_vec = self._make_descriptors_vec(
-                        anchor_smi, filter_spec.descriptors
+                        anchor_smi, maha_filter.descriptors
                     )
+                mut_maha_distances = []
                 for mut_smi in mut_smiles:
                     mut_molec = Chem.MolFromSmiles(mut_smi)
                     mut_molec.UpdatePropertyCache()
-
-                    vec = self._make_descriptors_vec(mut_molec, filter_spec.descriptors)
+                    vec = self._make_descriptors_vec(mut_molec, maha_filter.descriptors)
                     # Remove vector entries that are NaN, +inf, -inf
                     diff_vec = vec - anchor_vec
                     valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
                     vec = vec[valid]
                     _anchor_vec = anchor_vec[valid]
-                    inv_cov = filter_spec.inv_cov[valid, :][:, valid]
+                    inv_cov = maha_filter.inv_cov[valid, :][:, valid]
                     # NOTE If the cov array is ill-conditioned (which is the case in
                     # since descriptors are highly correlated) there is a small chance
                     # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
@@ -648,12 +666,15 @@ class SmilesDataset(abc.Sized):
                     # shrunk variance with OAS or LedoitWolf
                     maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
                     # Only add the mutations that are below the threshold
-                    if maha <= filter_spec.max_distance:
+                    if maha <= maha_filter.max_distance:
+                        mut_maha_distances.append(maha.item())
                         filtered_mut_smiles.append(mut_smi)
                     else:
                         removed_num += 1
             else:
                 filtered_mut_smiles = mut_smiles
+            maha_distances.append(0.0)  # Anchor
+            maha_distances.extend(mut_maha_distances)  # Anchor
             new_smiles.append(anchor_smi)
             new_smiles.extend(filtered_mut_smiles)
             anchor_flags.append(1)  # Only the first smile is an anchor
@@ -661,14 +682,19 @@ class SmilesDataset(abc.Sized):
             labels.extend([i] * (len(filtered_mut_smiles) + 1))
         if verbose:
             print(f"Generated a total of {generated_num} smiles")
-            if filter_spec is not None:
+            if maha_filter is not None:
                 print(
                     f"Excluded from these a total of {removed_num}"
                     " using the Mahalanobis distance filter"
                 )
         # Re-build the dataframe from scratch, add anchor flags
         self._df = pd.DataFrame(
-            {"labels": labels, "smiles": new_smiles, "anchor_flags": anchor_flags}
+            {
+                "labels": labels,
+                "smiles": new_smiles,
+                "anchor_flags": anchor_flags,
+                "maha_distances": maha_distances,
+            }
         )
         return self
 
@@ -769,25 +795,3 @@ def read_chembl_file(path: tp.Union[Path, str], sep: str = "\t") -> tp.List[str]
     # Chembl smi files are tab separated
     df = pd.read_csv(path, sep=sep, names=["smiles", "group"])
     return df["smiles"].tolist()
-
-
-def read_smiles_file(
-    path: tp.Union[Path, str],
-) -> tp.Tuple[
-    tp.List[str],
-    tp.List[int],
-    tp.List[bool],
-    tp.Optional[tp.Dict[str, NDArray[np.float32]]],
-]:
-    # Convenience function to read a smiles file directly
-    # Smiles file in parquet or csv format are accepted
-    try:
-        df = pd.read_parquet(path)
-    except Exception:
-        df = pd.read_csv(path)
-    smiles = df["smiles"].tolist()
-    labels = df["labels"].tolist() if "labels" in df.columns else []
-    anchor_flags = df["anchor_flags"].tolist() if "anchor_flags" in df.columns else []
-    other_cols = [c for c in df.columns if c not in _SPECIAL_KEYS]
-    descriptors = {k: df[k].values for k in other_cols} if other_cols else None
-    return smiles, labels, anchor_flags, descriptors
