@@ -635,6 +635,7 @@ class SmilesDataset(abc.Sized):
             generated_num += len(mut_smiles)
             filtered_mut_smiles: tp.List[str] = []
             if maha_filter is not None:
+                mut_maha_distances = []
                 if self.has_descriptors:
                     # TODO: This is ugly
                     anchor_vec = np.array(
@@ -648,7 +649,6 @@ class SmilesDataset(abc.Sized):
                     anchor_vec = self._make_descriptors_vec(
                         anchor_smi, maha_filter.descriptors
                     )
-                mut_maha_distances = []
                 for mut_smi in mut_smiles:
                     mut_molec = Chem.MolFromSmiles(mut_smi)
                     mut_molec.UpdatePropertyCache()
@@ -673,8 +673,9 @@ class SmilesDataset(abc.Sized):
                         removed_num += 1
             else:
                 filtered_mut_smiles = mut_smiles
-            maha_distances.append(0.0)  # Anchor
-            maha_distances.extend(mut_maha_distances)  # Anchor
+            if maha_filter is not None:
+                maha_distances.append(0.0)  # Anchor
+                maha_distances.extend(mut_maha_distances)  # Anchor
             new_smiles.append(anchor_smi)
             new_smiles.extend(filtered_mut_smiles)
             anchor_flags.append(1)  # Only the first smile is an anchor
@@ -688,14 +689,14 @@ class SmilesDataset(abc.Sized):
                     " using the Mahalanobis distance filter"
                 )
         # Re-build the dataframe from scratch, add anchor flags
-        self._df = pd.DataFrame(
-            {
-                "labels": labels,
-                "smiles": new_smiles,
-                "anchor_flags": anchor_flags,
-                "maha_distances": maha_distances,
-            }
-        )
+        kwargs = {
+            "labels": labels,
+            "smiles": new_smiles,
+            "anchor_flags": anchor_flags,
+        }
+        if maha_filter is not None:
+            kwargs["maha_distances"] = maha_distances
+        self._df = pd.DataFrame(kwargs)
         return self
 
     @staticmethod
