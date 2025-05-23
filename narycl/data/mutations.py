@@ -157,6 +157,8 @@ class SmilesMutator:
                     break
                 raise EditError("Maximum number of retries reached")
             if not avail_choices:
+                if allow_bailout:
+                    break
                 raise EditError(f"No mutations are possible for {smi_or_molec}")
             # NOTE It is unclear what rdkit's RWMol(mol, quickCopy=True) and
             # Mol.GetMol() do. To be safe create a deepcopy
