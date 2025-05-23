@@ -8,7 +8,12 @@ from typer import Typer, Option, Abort
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 from narycl.utils import Ecfp4TanimotoCalculator
-from narycl.data.mutations import SmilesMutator, Mut
+from narycl.data.mutations import (
+    SmilesMutator,
+    Mut,
+    DEFAULT_SAMPLING_SPECS,
+    SamplingSpec,
+)
 
 
 app = Typer()
@@ -24,24 +29,39 @@ def mut(
         int,
         Option("-m", "--muts-num"),
     ] = 1,
+    elements: tpx.Annotated[
+        tp.Optional[tp.List[str]],
+        Option("-e", "--elements"),
+    ] = None,
     kind: tpx.Annotated[
         tp.Optional[Mut],
         Option("-k", "--kind"),
     ] = None,
+    equal_probs: tpx.Annotated[
+        bool,
+        Option("--equal-probs/--no-equal-probs"),
+    ] = False,
 ) -> None:
+    if elements is not None:
+        specs = {k: v for k, v in DEFAULT_SAMPLING_SPECS.items() if k in elements}
+    else:
+        specs = DEFAULT_SAMPLING_SPECS
+
+    if equal_probs:
+        specs = {k: SamplingSpec(1.0, s.max_valence) for k, s in specs.items()}
+
     if smiles is None:
-        # Default smiles
-        smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
+        smiles = ["CC", "c1ccccc1", "CCO", "CN(C)C", "C(=O)C"]
 
     if kind is None:
         # Randomly perform mutations
-        mutator = SmilesMutator()
+        mutator = SmilesMutator(sampling_specs=specs)
     else:
         # Only choose a specific kind
-        mutator = SmilesMutator(mut_weights={kind: 1.0})
+        mutator = SmilesMutator(sampling_specs=specs, mut_weights={kind: 1.0})
     for smi in smiles:
-        mutated = mutator.generate_supermutant_smiles(smi, muts_num=muts_num)[0]
-        print(mutated.smi, mutated.mut_smi)
+        mut_smi = mutator.generate_supermutant_smiles(smi, muts_num=muts_num)[0]
+        print(smi, mut_smi)
 
 
 @app.command()
@@ -63,7 +83,6 @@ def autoenc(
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     if smiles is None:
-        # Default smiles
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
 
     model = torch.load(model_file, map_location=device, weights_only=False)
