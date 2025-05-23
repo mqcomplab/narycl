@@ -15,4 +15,6 @@ __all__ = [
     "RegexTokenizer",
     "Tokenizer",
     "collate",
+    "read_smiles_file",
+    "read_chembl_file",
 ]
