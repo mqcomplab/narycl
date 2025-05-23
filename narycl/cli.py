@@ -1,9 +1,15 @@
 r"""Command line interface entrypoints"""
 
+import itertools
+import numpy as np
+import matplotlib.pyplot as plt
 import typing_extensions as tpx
 from pathlib import Path
 import typing as tp
+
 from typer import Typer, Option, Abort
+from rdkit import Chem
+from rdkit.Chem import Draw
 
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
@@ -45,6 +51,10 @@ def mut(
         bool,
         Option("--equal-probs/--no-equal-probs"),
     ] = False,
+    visualize: tpx.Annotated[
+        bool,
+        Option("--vis/--no-vis"),
+    ] = False,
 ) -> None:
     if elements is not None:
         specs = {k: v for k, v in DEFAULT_SAMPLING_SPECS.items() if k in elements}
@@ -55,7 +65,11 @@ def mut(
         specs = {k: SamplingSpec(1.0, s.max_valence) for k, s in specs.items()}
 
     if smiles is None:
-        smiles = ["CC", "c1ccccc1", "CCO", "CN(C)C", "C(=O)C"]
+        smiles = [
+            "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+            "NC(=O)CN1CCCC1=O",
+            "CC(NC(C)(C)C)C(=O)c1cccc(Cl)c1",
+        ]
 
     if kind is None:
         # Randomly perform mutations
@@ -70,6 +84,20 @@ def mut(
         print(f"{smi}:")
         for m in mut_smis:
             print(f"    {m}")
+        if visualize:
+            fig, _axs = plt.subplots(1, (samples + 1))
+            axs = np.atleast_1d(_axs)
+            img = Draw.MolToImage(Chem.MolFromSmiles(smi))
+            for i, s in enumerate(itertools.chain((smi,), mut_smis)):
+                img = Draw.MolToImage(Chem.MolFromSmiles(s))
+                axs[i].set_title(s, fontsize=6)
+                axs[i].imshow(img)
+                axs[i].set_xticks([])
+                axs[i].set_yticks([])
+            for spine in axs[0].spines.values():
+                spine.set_edgecolor("lightseagreen")
+                spine.set_linewidth(2)
+            plt.show()
 
 
 @app.command()
