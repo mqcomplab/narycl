@@ -97,7 +97,7 @@ def mut(
             for spine in axs[0].spines.values():
                 spine.set_edgecolor("lightseagreen")
                 spine.set_linewidth(2)
-            plt.show()
+            plt.show(block=(smi == smiles[-1]))
 
 
 @app.command()
