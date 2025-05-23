@@ -63,7 +63,7 @@ class InvalidSmiles(tp.NamedTuple):
 class FixedSampleNumPerLabelBatchSampler:
     def __init__(
         self,
-        labels: tp.Sequence[int],
+        labels: tp.Union[tp.Sequence[int], NDArray[np.int64]],
         distinct_labels_per_batch: int = 2,
         samples_per_label: int = 3,
         always_include_anchor: bool = False,
