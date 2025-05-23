@@ -95,26 +95,31 @@ class SmilesMutator:
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
         muts_num: int = 5,
+        allow_bailout: bool = False,
     ) -> tp.List[str]:
         assert num >= 0
         supermuts: tp.List[str] = []
         retry = 0
         while len(supermuts) < num:
+            supermut = smi_or_molec
             if retry > self._max_retries:
+                if allow_bailout:
+                    break
                 raise EditError("Maximum number of retries reached")
             for _ in range(muts_num):
-                smi_or_molec = self.generate_smiles(smi_or_molec, 1)[0]
-            assert isinstance(smi_or_molec, str)  # mypy
-            if smi_or_molec in supermuts:
+                supermut = self.generate_smiles(supermut, 1)[0]
+            assert isinstance(supermut, str)  # mypy
+            if supermut in supermuts:
                 retry += 1
                 continue
-            supermuts.append(smi_or_molec)
+            supermuts.append(supermut)
         return sorted(supermuts)
 
     def generate_smiles(
         self,
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
+        allow_bailout: bool = False,
     ) -> tp.List[str]:
         # TODO A check should be performed if the input is a molecule
         # Maybe call molec.SanitizeMol()?
@@ -148,6 +153,8 @@ class SmilesMutator:
         retry = 0
         while len(ed_smiles) < num:
             if retry > self._max_retries:
+                if allow_bailout:
+                    break
                 raise EditError("Maximum number of retries reached")
             if not avail_choices:
                 raise EditError(f"No mutations are possible for {smi_or_molec}")
