@@ -2,6 +2,7 @@ r"""Dataset manipulation and parsing for smiles data"""
 
 from narycl.data.dataset import (
     SmilesDataset,
+    read_smiles_file,
     collate,
     FixedSampleNumPerLabelBatchSampler,
 )
@@ -14,4 +15,6 @@ __all__ = [
     "RegexTokenizer",
     "Tokenizer",
     "collate",
+    "read_smiles_file",
+    "read_chembl_file",
 ]
