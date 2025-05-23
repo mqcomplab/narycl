@@ -140,10 +140,9 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
         path = Path(path)
-        # TODO: Check if tolist is necessary here
         pydict = {
             "tokens": pyarrow.array(
-                [t.tolist() for t in self.tokens], type=pyarrow.list_(pyarrow.int64())
+                [t.numpy() for t in self.tokens], type=pyarrow.list_(pyarrow.int64())
             )
         }
         pydict["labels"] = pyarrow.array(self.labels.numpy(), type=pyarrow.int64)
@@ -434,22 +433,17 @@ class SmilesDataset(abc.Sized):
         return self
 
     def filter_smiles_by_len(
-        self, /, min_val: int = 1, max_val: int = 110, verbose: bool = True
+        self, /, min_val: int = 1, max_val: int = 111, verbose: bool = True
     ) -> tpx.Self:
-        # Max and min are included
+        # Min included, max excluded
         if min_val >= max_val or min_val <= 0:
             raise ValueError("Must be 0 < min < max")
-        bad_idxs = []
-        # TODO: Filter using pandas is probably more efficient
-        for j, smi in tqdm(
-            enumerate(self.smiles), total=len(self), disable=not verbose
-        ):
-            _len = len(smi)
-            if _len < min_val or _len > max_val:
-                bad_idxs.append(j)
-        self._df.drop(labels=bad_idxs, axis=0, inplace=True)
+        initial_len = len(self)
+        len_ = self._df["smiles"].str.len()
+        to_keep = (min_val <= len_) & (len_ < max_val)
+        self._df = self._df[to_keep]
         if verbose:
-            print(f"Discarded {len(bad_idxs)} smiles")
+            print(f"Discarded {initial_len - len(self)} smiles")
         return self
 
     def filter_low_std_descriptors(
