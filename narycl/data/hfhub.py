@@ -21,7 +21,7 @@ except Exception:
 
 class DatasetKind(Enum):
     CHEMBL_SALSA = "chembl-salsa"
-    CHEMBL_BITBIRCH_SMALL_SAMPLE = "chembl-bitbirch-small-sample"
+    CHEMBL_MINI = "chembl-mini"
 
 
 def upload_file(

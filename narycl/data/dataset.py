@@ -133,26 +133,22 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         labels: Tensor,
         anchor_flags: tp.Optional[Tensor] = None,
     ) -> None:
-        self._tokens = tokens
-        self._labels = labels
-        self._anchor_flags = anchor_flags
-
-    @property
-    def anchor_flags(self) -> tp.Optional[Tensor]:
-        return self._anchor_flags
+        self.tokens = tokens
+        self.labels = labels
+        self.anchor_flags = anchor_flags
 
     def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
         path = Path(path)
         # TODO: Check if tolist is necessary here
         pydict = {
             "tokens": pyarrow.array(
-                [t.tolist() for t in self._tokens], type=pyarrow.list_(pyarrow.int64())
+                [t.tolist() for t in self.tokens], type=pyarrow.list_(pyarrow.int64())
             )
         }
-        pydict["labels"] = pyarrow.array(self._labels.numpy(), type=pyarrow.int64)
-        if self._anchor_flags is not None:
+        pydict["labels"] = pyarrow.array(self.labels.numpy(), type=pyarrow.int64)
+        if self.anchor_flags is not None:
             pydict["anchor_flags"] = pyarrow.array(
-                self._anchor_flags.numpy(), type=pyarrow.int64
+                self.anchor_flags.numpy(), type=pyarrow.int64
             )
         table = pyarrow.Table.from_pydict(pydict)
         parquet.write_table(table, path)
@@ -175,7 +171,7 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return cls(tokens, labels, anchor_flags)
 
     def __len__(self) -> int:
-        return len(self._tokens)
+        return len(self.tokens)
 
     # Explicit implementation of __iter__ to avoid relying on python's legacy behavior
     def __iter__(self) -> tp.Iterator[tp.Tuple[Tensor, Tensor]]:
@@ -189,7 +185,7 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
 
     def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
         # This is pretty much as fast as it gets, if things are kept in RAM
-        return self._tokens[idx], self._labels[idx]
+        return self.tokens[idx], self.labels[idx]
 
 
 @dataclasses.dataclass
@@ -226,7 +222,7 @@ class SmilesDataset(abc.Sized):
         dataframe: tp.Optional[pd.DataFrame] = None,
         vocab: tp.Sequence[str] = (),
     ) -> None:
-        if dataframe:
+        if dataframe is not None:
             if "smiles" not in dataframe.columns:
                 raise ValueError("Input dataframe must contain smiles")
             if smiles or labels or anchor_flags or descriptors:
@@ -335,16 +331,20 @@ class SmilesDataset(abc.Sized):
         return self._tokenizer.vocab
 
     @property
-    def smiles(self) -> pd.Series[str]:
-        return self._df["smiles"]
+    def smiles(self) -> NDArray[np.object_]:
+        return self._df["smiles"].values
 
     @property
-    def labels(self) -> pd.Series[int]:
-        return self._df.get("labels", pd.Series())
+    def tokens(self) -> tp.List[Tensor]:
+        return [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
 
     @property
-    def anchor_flags(self) -> pd.Series[bool]:
-        return self._df.get("anchor_flags", pd.Series)
+    def labels(self) -> NDArray[np.int64]:
+        return self._df.get("labels", pd.Series()).values.astype(np.int64)
+
+    @property
+    def anchor_flags(self) -> NDArray[np.bool_]:
+        return self._df.get("anchor_flags", pd.Series()).values.astype(np.bool_)
 
     @property
     def has_labels(self) -> bool:
@@ -374,13 +374,13 @@ class SmilesDataset(abc.Sized):
         return self
 
     def get_tokens_dataset(self) -> TokensDataset:
-        tokens = [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
-        labels = torch.from_numpy(self._df["labels"].values)
+        if not self.has_labels:
+            raise ValueError("Labels are required to convert to a TokensDataset")
         if self.has_anchor_flags:
-            anchor_flags = torch.from_numpy(self._df["anchor_flags"].values)
+            anchor_flags = torch.from_numpy(self.anchor_flags)
         else:
             anchor_flags = None
-        return TokensDataset(tokens, labels, anchor_flags)
+        return TokensDataset(self.tokens, torch.from_numpy(self.labels), anchor_flags)
 
     def __len__(self) -> int:
         return len(self._df)
@@ -404,10 +404,14 @@ class SmilesDataset(abc.Sized):
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:
+        if not self.has_labels:
+            return self
         self._df.drop(columns="labels", inplace=True)
         return self
 
     def drop_anchor_flags(self) -> tpx.Self:
+        if not self.has_anchor_flags:
+            return self
         self._df.drop(columns="anchor_flags", inplace=True)
         return self
 
