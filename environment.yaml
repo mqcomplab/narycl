@@ -25,11 +25,12 @@ dependencies:
   - rich  # Colorful styles and terminal outputs
   # ML / cheminfo
   - huggingface_hub  # Datasets
-  - rdkit
-  - pandas
+  - rdkit  # Cheminformatics
+  - sklearn  # For estimation of covariance shrinkage (LedoitWolf)
+  - pandas  # Tabular datasets
   - pyarrow  # For parquet support in pandas
   - numpy  # Multidimensional array support
   - pytorch::pytorch=2.5  # Deep learning and cuda accelerated matrix computation
   - pytorch-cuda=12.4  # Deep learning and cuda accelerated matrix computation
   - lightning  # Pytorch wrapper framework
-  - matplotlib
+  - matplotlib  # Plotting utilities
