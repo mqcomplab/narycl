@@ -32,3 +32,4 @@ dependencies:
   - pytorch::pytorch=2.5  # Deep learning and cuda accelerated matrix computation
   - pytorch-cuda=12.4  # Deep learning and cuda accelerated matrix computation
   - lightning  # Pytorch wrapper framework
+  - matplotlib
