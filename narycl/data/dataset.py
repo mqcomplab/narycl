@@ -555,8 +555,11 @@ class SmilesDataset(abc.Sized):
         self,
         num_1ged_muts: int = 10,
         filter_spec: tp.Optional[MahalanobisFilter] = None,
+        allow_bailout: bool = True,
         verbose: bool = True,
     ) -> tpx.Self:
+        # If allow_bailout is True, less than num_1ged_muts can be generated
+        #
         # For 1.2 M molecules this may take up to 10 GB space, so since we don't
         # really need the descriptors for the 1-GED modifications, it is better to just
         # drop them for now. If they are really needed we can re-run this procedure
@@ -582,7 +585,9 @@ class SmilesDataset(abc.Sized):
             disable=not verbose,
             desc="Creating mutant smiles",
         ):
-            mut_smiles = mutator.generate_smiles(anchor_smi, num_1ged_muts)
+            mut_smiles = mutator.generate_smiles(
+                anchor_smi, num_1ged_muts, allow_bailout=allow_bailout
+            )
             generated_num += len(mut_smiles)
             filtered_mut_smiles: tp.List[str] = []
             if filter_spec is not None:

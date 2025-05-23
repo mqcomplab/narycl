@@ -25,6 +25,10 @@ def mut(
         tp.Optional[tp.List[str]],
         Option("-s", "--smiles", show_default=False),
     ] = None,
+    samples: tpx.Annotated[
+        int,
+        Option("--samples"),
+    ] = 1,
     muts_num: tpx.Annotated[
         int,
         Option("-m", "--muts-num"),
@@ -60,8 +64,12 @@ def mut(
         # Only choose a specific kind
         mutator = SmilesMutator(sampling_specs=specs, mut_weights={kind: 1.0})
     for smi in smiles:
-        mut_smi = mutator.generate_supermutant_smiles(smi, muts_num=muts_num)[0]
-        print(smi, mut_smi)
+        mut_smis = mutator.generate_supermutant_smiles(
+            smi, num=samples, muts_num=muts_num
+        )
+        print(f"{smi}:")
+        for m in mut_smis:
+            print(f"    {m}")
 
 
 @app.command()
