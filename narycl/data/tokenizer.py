@@ -1,5 +1,7 @@
 r"""Basic tokenization of smiles"""
 
+from numpy.typing import NDArray
+import numpy as np
 from abc import abstractmethod, ABC
 import typing as tp
 import re
@@ -89,7 +91,7 @@ class Tokenizer(ABC):
 
     def tokenize(
         self,
-        smiles: tp.Sequence[str],
+        smiles: tp.Union[tp.Sequence[str], NDArray[np.object_]],
     ) -> tp.List[Tensor]:
         return [self.tokenize_one(s) for s in smiles]
 

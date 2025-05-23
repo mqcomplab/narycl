@@ -795,28 +795,3 @@ def read_chembl_file(path: tp.Union[Path, str], sep: str = "\t") -> tp.List[str]
     # Chembl smi files are tab separated
     df = pd.read_csv(path, sep=sep, names=["smiles", "group"])
     return df["smiles"].tolist()
-
-
-def read_smiles_file(
-    path: tp.Union[Path, str],
-) -> tp.Tuple[
-    tp.List[str],
-    tp.List[int],
-    tp.List[bool],
-    tp.Optional[tp.Dict[str, NDArray[np.float32]]],
-]:
-    # Convenience function to read a smiles file directly
-    # Smiles file in parquet or csv format are accepted
-    try:
-        df = pd.read_parquet(path)
-    except Exception:
-        df = pd.read_csv(path)
-    smiles = df["smiles"].tolist()
-    labels = df["labels"].tolist() if "labels" in df.columns else []
-    anchor_flags = df["anchor_flags"].tolist() if "anchor_flags" in df.columns else []
-    maha_distances = (
-        df["maha_distances"].tolist() if "maha_distances" in df.columns else []
-    )
-    other_cols = [c for c in df.columns if c not in _SPECIAL_KEYS]
-    descriptors = {k: df[k].values for k in other_cols} if other_cols else None
-    return smiles, labels, anchor_flags, maha_distances, descriptors
