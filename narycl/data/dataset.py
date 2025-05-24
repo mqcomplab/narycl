@@ -409,7 +409,7 @@ class SmilesDataset(abc.Sized):
 
     # Return a randomly sampled subset of the dataset
     def sample(self, frac: float = 0.1) -> tpx.Self:
-        df = self.dataframe.sample(frac=frac)
+        df = self.dataframe.sample(frac=frac).reset_index(drop=True)
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:
