@@ -71,7 +71,7 @@ class SmilesMutator:
         self,
         sampling_specs: tp.Optional[tp.Dict[str, SamplingSpec]] = None,
         mut_weights: tp.Optional[tp.Dict[Mut, float]] = None,
-        max_retries: int = 100,
+        max_retries: int = 10,
         avoid_replacing_h_with_p: bool = True,
     ) -> None:
         if sampling_specs is None:
