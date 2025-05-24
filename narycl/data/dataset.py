@@ -47,7 +47,6 @@ def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor
 def _create_descriptors(smi: str, names: tp.Iterable[str]) -> NDArray[np.float32]:
     descr = []
     mol = Chem.MolFromSmiles(smi)
-    print(smi)
     for d in names:
         with warnings.catch_warnings():
             warnings.filterwarnings(
@@ -424,7 +423,7 @@ class SmilesDataset(abc.Sized):
 
     # Return a randomly sampled subset of the dataset
     def sample(self, frac: float = 0.1) -> tpx.Self:
-        df = self.dataframe.sample(frac=frac)
+        df = self.dataframe.sample(frac=frac).reset_index(drop=True)
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:
@@ -550,12 +549,10 @@ class SmilesDataset(abc.Sized):
                     columns=descriptors,
                 ),
             ),
-            axis=0,
+            axis=1,
         )
-
         if num_workers > 0:
             with ProcessPoolExecutor(max_workers=num_workers) as ex:
-                breakpoint()
                 descr_arr = np.concat(
                     [
                         arr.reshape(1, -1)
