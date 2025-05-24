@@ -10,7 +10,7 @@ import dataclasses
 from pathlib import Path
 import typing as tp
 import typing_extensions as tpx
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from rdkit import Chem, RDLogger
 from rdkit.Chem import Descriptors
@@ -44,16 +44,75 @@ def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor
     return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(labels)
 
 
+@dataclasses.dataclass
+class MahalanobisFilter:
+    inv_cov: NDArray[np.float32]
+    descriptors: tp.List[str]
+    max_distance: float = 10.0
+
+    def __post_init__(self) -> None:
+        if not len(self.inv_cov) == len(self.descriptors):
+            raise ValueError("Descriptors must have the same length as inv_cov")
+
+    @classmethod
+    def from_parquet(
+        cls, path: tp.Union[str, Path], max_distance: float = 10.0
+    ) -> tpx.Self:
+        df = pd.read_parquet(path)
+        # NOTE: Covariance matrix for these datasets is ill-conditioned, using shrunk
+        # covariance improves numerical stability of inversion
+        return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
+
+
 def _create_descriptors(smi: str, names: tp.Iterable[str]) -> NDArray[np.float32]:
-    descr = []
-    mol = Chem.MolFromSmiles(smi)
-    for d in names:
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore", message=".*overflow encountered in cast.*"
-            )
-            descr.append(float(getattr(Descriptors, d)(mol)))
-    return np.array(descr, dtype=np.float32)
+    _molec = Chem.MolFromSmiles(smi)
+    fns = [getattr(Descriptors, d) for d in names]
+    return np.array([f(_molec) for f in fns], dtype=np.float32)
+
+
+def _create_mutants(
+    anchor_and_vec: tp.Tuple[str, tp.Optional[NDArray[np.float32]]],
+    num_1ged_muts: int,
+    maha_filter: tp.Optional[MahalanobisFilter],
+    allow_bailout: bool,
+    mutator: SmilesMutator,
+) -> tp.Tuple[str, tp.List[str], int, int, tp.List[float]]:
+    anchor, anchor_vec = anchor_and_vec
+    mut_smiles = mutator.generate_smiles(
+        anchor, num_1ged_muts, allow_bailout=allow_bailout
+    )
+    gen_num = len(mut_smiles)
+    if maha_filter is None:
+        # mutant_smiles, removed, maha_distances
+        return anchor, mut_smiles, 0, gen_num, []
+
+    mut_filtered: tp.List[str] = []
+    mut_maha_dists: tp.List[float] = []
+    fns = [getattr(Descriptors, d) for d in maha_filter.descriptors]
+    if anchor_vec is None:
+        _molec = Chem.MolFromSmiles(anchor)
+        anchor_vec = np.array([f(_molec) for f in fns], dtype=np.float32)
+    for mut_smi in mut_smiles:
+        mut_molec = Chem.MolFromSmiles(mut_smi)
+        mut_molec.UpdatePropertyCache()
+        vec = np.array([f(_molec) for f in fns], dtype=np.float32)
+        # Remove vector entries that are NaN, +inf, -inf
+        diff_vec = vec - anchor_vec
+        valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
+        vec = vec[valid]
+        _anchor_vec = anchor_vec[valid]
+        inv_cov = maha_filter.inv_cov[valid, :][:, valid]
+        # NOTE If the cov array is ill-conditioned (which is the case in
+        # since descriptors are highly correlated) there is a small chance
+        # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
+        # and the value is removed. Probably the best strategy is to use
+        # shrunk variance with OAS or LedoitWolf
+        maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
+        # Only add the mutations that are below the threshold
+        if maha <= maha_filter.max_distance:
+            mut_maha_dists.append(maha.item())
+            mut_filtered.append(mut_smi)
+    return anchor, mut_filtered, gen_num - len(mut_filtered), gen_num, mut_maha_dists
 
 
 class ReplSmiles(tp.NamedTuple):
@@ -200,26 +259,6 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
     def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
         # This is pretty much as fast as it gets, if things are kept in RAM
         return self.tokens[idx], self.labels[idx]
-
-
-@dataclasses.dataclass
-class MahalanobisFilter:
-    inv_cov: NDArray[np.float32]
-    descriptors: tp.List[str]
-    max_distance: float = 10.0
-
-    def __post_init__(self) -> None:
-        if not len(self.inv_cov) == len(self.descriptors):
-            raise ValueError("Descriptors must have the same length as inv_cov")
-
-    @classmethod
-    def from_parquet(
-        cls, path: tp.Union[str, Path], max_distance: float = 10.0
-    ) -> tpx.Self:
-        df = pd.read_parquet(path)
-        # NOTE: Covariance matrix for these datasets is ill-conditioned, using shrunk
-        # covariance improves numerical stability of inversion
-        return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
 
 
 _SPECIAL_KEYS = ("labels", "smiles", "anchor_flags", "maha_distances")
@@ -493,7 +532,7 @@ class SmilesDataset(abc.Sized):
     def create_descriptors(
         self,
         rdkit_descriptors: tp.Sequence[str] = RDKIT_DESCRIPTORS,
-        num_workers: int = 0,
+        num_workers: tp.Optional[int] = 2,
         include_frag_descriptors: bool = False,
         include_uninformative_descriptors: bool = False,
         include_chi_descriptors: bool = True,
@@ -545,39 +584,23 @@ class SmilesDataset(abc.Sized):
             (
                 self._df,
                 pd.DataFrame(
-                    np.zeros((len(self._df), len(descriptors)), dtype=np.float32),
-                    columns=descriptors,
+                    np.float32(0.0), columns=descriptors, index=range(len(self._df))
                 ),
             ),
             axis=1,
         )
-        if num_workers > 0:
-            with ProcessPoolExecutor(max_workers=num_workers) as ex:
-                descr_arr = np.concat(
-                    [
-                        arr.reshape(1, -1)
-                        for arr in ex.map(
-                            functools.partial(_create_descriptors, names=descriptors),
-                            self.smiles,
-                        )
-                    ]
-                )
-            for i, d in enumerate(descriptors):
-                self._df[d] = descr_arr[i]
-        else:
-            for j, smi in tqdm(
-                enumerate(self.smiles),
-                total=len(self),
-                disable=not verbose,
-                desc="Creating descriptors",
+        with ProcessPoolExecutor(max_workers=num_workers) as ex:
+            fn = functools.partial(_create_descriptors, names=descriptors)
+            futures = [ex.submit(fn, s) for s in self.smiles]
+            arrays = []
+            for fut in tqdm(
+                as_completed(futures), total=len(futures), desc="Creating descriptors"
             ):
-                mol = Chem.MolFromSmiles(smi)
-                for d in descriptors:
-                    with warnings.catch_warnings():
-                        warnings.filterwarnings(
-                            "ignore", message=".*overflow encountered in cast.*"
-                        )
-                        self._df.loc[j, d] = float(getattr(Descriptors, d)(mol))
+                arrays.append(fut.result().reshape(-1, 1))
+            descr_arr = np.concat(arrays, axis=1)
+
+        for i, d in enumerate(descriptors):
+            self._df[d] = descr_arr[i, :]
         # Disallow plus and minus infty
         self._df.replace([np.inf, -np.inf], np.nan, inplace=True)
         self._descriptors = descriptors
@@ -617,6 +640,7 @@ class SmilesDataset(abc.Sized):
         num_1ged_muts: int = 10,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         allow_bailout: bool = True,
+        num_workers: tp.Optional[int] = 2,
         verbose: bool = True,
     ) -> tpx.Self:
         # If allow_bailout is True, less than num_1ged_muts can be generated
@@ -634,9 +658,7 @@ class SmilesDataset(abc.Sized):
                     f" must match descriptors in dataset, {self._descriptors}"
                 )
         if self.has_labels:
-            raise ValueError(
-                "Can only create 1-GED smiles and labels for unlabeled datasets"
-            )
+            raise ValueError("Can only create 1-GED for unlabeled datasets")
         labels = []
         new_smiles = []
         anchor_flags = []
@@ -644,21 +666,17 @@ class SmilesDataset(abc.Sized):
         removed_num = 0
         generated_num = 0
         mutator = SmilesMutator()
-        for i, anchor_smi in tqdm(
-            enumerate(self.smiles),
-            total=len(self),
-            disable=not verbose,
-            desc="Creating mutant smiles",
-        ):
-            mut_smiles = mutator.generate_smiles(
-                anchor_smi, num_1ged_muts, allow_bailout=allow_bailout
+        with ProcessPoolExecutor(max_workers=num_workers) as ex:
+            fn = functools.partial(
+                _create_mutants,
+                num_1ged_muts=num_1ged_muts,
+                maha_filter=maha_filter,
+                allow_bailout=allow_bailout,
+                mutator=mutator,
             )
-            generated_num += len(mut_smiles)
-            filtered_mut_smiles: tp.List[str] = []
-            if maha_filter is not None:
-                mut_maha_distances = []
+            futures = []
+            for i, s in enumerate(self.smiles):
                 if self.has_descriptors:
-                    # TODO: This is ugly
                     anchor_vec = np.array(
                         [
                             val.item()
@@ -667,41 +685,23 @@ class SmilesDataset(abc.Sized):
                         dtype=np.float32,
                     )
                 else:
-                    anchor_vec = self._make_descriptors_vec(
-                        anchor_smi, maha_filter.descriptors
-                    )
-                for mut_smi in mut_smiles:
-                    mut_molec = Chem.MolFromSmiles(mut_smi)
-                    mut_molec.UpdatePropertyCache()
-                    vec = self._make_descriptors_vec(mut_molec, maha_filter.descriptors)
-                    # Remove vector entries that are NaN, +inf, -inf
-                    diff_vec = vec - anchor_vec
-                    valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
-                    vec = vec[valid]
-                    _anchor_vec = anchor_vec[valid]
-                    inv_cov = maha_filter.inv_cov[valid, :][:, valid]
-                    # NOTE If the cov array is ill-conditioned (which is the case in
-                    # since descriptors are highly correlated) there is a small chance
-                    # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
-                    # and the value is removed. Probably the best strategy is to use
-                    # shrunk variance with OAS or LedoitWolf
-                    maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
-                    # Only add the mutations that are below the threshold
-                    if maha <= maha_filter.max_distance:
-                        mut_maha_distances.append(maha.item())
-                        filtered_mut_smiles.append(mut_smi)
-                    else:
-                        removed_num += 1
-            else:
-                filtered_mut_smiles = mut_smiles
-            if maha_filter is not None:
-                maha_distances.append(0.0)  # Anchor
-                maha_distances.extend(mut_maha_distances)  # Anchor
-            new_smiles.append(anchor_smi)
-            new_smiles.extend(filtered_mut_smiles)
-            anchor_flags.append(1)  # Only the first smile is an anchor
-            anchor_flags.extend([0] * len(filtered_mut_smiles))
-            labels.extend([i] * (len(filtered_mut_smiles) + 1))
+                    anchor_vec = None
+                futures.append(ex.submit(fn, (s, anchor_vec)))
+
+            for fut in tqdm(
+                as_completed(futures), total=len(futures), desc="Creating mutants"
+            ):
+                anchor, mutants, rm_num, gen_num, maha_dists = fut.result()
+                removed_num += rm_num
+                generated_num += gen_num
+                if maha_filter is not None:
+                    maha_distances.append(0.0)  # Anchor
+                    maha_distances.extend(maha_dists)  # Mutants
+                new_smiles.append(anchor)
+                new_smiles.extend(mutants)
+                anchor_flags.append(1)  # Only the first smile is an anchor
+                anchor_flags.extend([0] * len(mutants))
+                labels.extend([i] * (len(mutants) + 1))
         if verbose:
             print(f"Generated a total of {generated_num} smiles")
             if maha_filter is not None:
@@ -719,21 +719,6 @@ class SmilesDataset(abc.Sized):
             kwargs["maha_distances"] = maha_distances
         self._df = pd.DataFrame(kwargs)
         return self
-
-    @staticmethod
-    def _make_descriptors_vec(
-        mol: tp.Union[str, Chem.Mol], descriptors: tp.Sequence[str]
-    ) -> NDArray[np.float32]:
-        if isinstance(mol, str):
-            mol = Chem.MolFromSmiles(mol)
-        vec = np.zeros(len(descriptors), dtype=np.float32)
-        for j, d in enumerate(descriptors):
-            with warnings.catch_warnings():
-                warnings.filterwarnings(
-                    "ignore", message=".*overflow encountered in cast.*"
-                )
-                vec[j] = float(getattr(Descriptors, d)(mol))
-        return vec
 
     def get_minimal_vocab(
         self,
