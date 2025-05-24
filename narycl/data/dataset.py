@@ -1,5 +1,6 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
 
+import functools
 from collections import abc
 from numpy.typing import NDArray
 import warnings
@@ -9,6 +10,7 @@ import dataclasses
 from pathlib import Path
 import typing as tp
 import typing_extensions as tpx
+from concurrent.futures import ProcessPoolExecutor
 
 from rdkit import Chem, RDLogger
 from rdkit.Chem import Descriptors
@@ -40,6 +42,19 @@ def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor
         tokens.append(tup[0])
         labels.append(tup[1])
     return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(labels)
+
+
+def _create_descriptors(smi: str, names: tp.Iterable[str]) -> NDArray[np.float32]:
+    descr = []
+    mol = Chem.MolFromSmiles(smi)
+    print(smi)
+    for d in names:
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", message=".*overflow encountered in cast.*"
+            )
+            descr.append(float(getattr(Descriptors, d)(mol)))
+    return np.array(descr, dtype=np.float32)
 
 
 class ReplSmiles(tp.NamedTuple):
@@ -409,9 +424,7 @@ class SmilesDataset(abc.Sized):
 
     # Return a randomly sampled subset of the dataset
     def sample(self, frac: float = 0.1) -> tpx.Self:
-        idxs = torch.randperm(len(self))[: max(int(round(len(self) * frac)), 1)]
-        df = self._df.iloc[idxs.tolist(), :].reset_index()
-        df.drop(columns="index", inplace=True)
+        df = self.dataframe.sample(frac=frac)
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:
@@ -481,6 +494,7 @@ class SmilesDataset(abc.Sized):
     def create_descriptors(
         self,
         rdkit_descriptors: tp.Sequence[str] = RDKIT_DESCRIPTORS,
+        num_workers: int = 0,
         include_frag_descriptors: bool = False,
         include_uninformative_descriptors: bool = False,
         include_chi_descriptors: bool = True,
@@ -536,21 +550,37 @@ class SmilesDataset(abc.Sized):
                     columns=descriptors,
                 ),
             ),
-            axis=1,
+            axis=0,
         )
-        for j, smi in tqdm(
-            enumerate(self.smiles),
-            total=len(self),
-            disable=not verbose,
-            desc="Creating descriptors",
-        ):
-            mol = Chem.MolFromSmiles(smi)
-            for d in descriptors:
-                with warnings.catch_warnings():
-                    warnings.filterwarnings(
-                        "ignore", message=".*overflow encountered in cast.*"
-                    )
-                    self._df.loc[j, d] = float(getattr(Descriptors, d)(mol))
+
+        if num_workers > 0:
+            with ProcessPoolExecutor(max_workers=num_workers) as ex:
+                breakpoint()
+                descr_arr = np.concat(
+                    [
+                        arr.reshape(1, -1)
+                        for arr in ex.map(
+                            functools.partial(_create_descriptors, names=descriptors),
+                            self.smiles,
+                        )
+                    ]
+                )
+            for i, d in enumerate(descriptors):
+                self._df[d] = descr_arr[i]
+        else:
+            for j, smi in tqdm(
+                enumerate(self.smiles),
+                total=len(self),
+                disable=not verbose,
+                desc="Creating descriptors",
+            ):
+                mol = Chem.MolFromSmiles(smi)
+                for d in descriptors:
+                    with warnings.catch_warnings():
+                        warnings.filterwarnings(
+                            "ignore", message=".*overflow encountered in cast.*"
+                        )
+                        self._df.loc[j, d] = float(getattr(Descriptors, d)(mol))
         # Disallow plus and minus infty
         self._df.replace([np.inf, -np.inf], np.nan, inplace=True)
         self._descriptors = descriptors
