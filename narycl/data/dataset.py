@@ -501,8 +501,8 @@ class SmilesDataset(abc.Sized):
         self, threshold: float = 1e-3, verbose: bool = True
     ) -> tpx.Self:
         # As a side effect this filters all const descriptors
-        float32_df = self._df.select_dtypes(include="float32")  # Only descriptors
-        to_drop = float32_df.columns[float32_df.std() < threshold]
+        desc_df = self._df[self._descriptors]  # Only descriptors
+        to_drop = desc_df.columns[desc_df.std() < threshold]
         self._df.drop(columns=to_drop, inplace=True)
         self._descriptors = [d for d in self._descriptors if d not in to_drop]
         if verbose:
@@ -512,7 +512,7 @@ class SmilesDataset(abc.Sized):
     def filter_high_corr_descriptors(
         self, threshold: float = 0.99, verbose: bool = True
     ) -> tpx.Self:
-        corr = self._df.select_dtypes(include="float32").corr().abs()
+        corr = self._df[self._descriptors].corr().abs()
         mask = np.triu(np.ones(corr.shape), k=1).astype(bool)
         # Masked select of only the upper triangle (lower triangle will be NaN)
         rows, cols = np.where(corr.where(mask) > threshold)
@@ -677,12 +677,8 @@ class SmilesDataset(abc.Sized):
             futures = []
             for i, s in enumerate(self.smiles):
                 if self.has_descriptors:
-                    anchor_vec = np.array(
-                        [
-                            val.item()
-                            for val in self._df.loc[i, self._descriptors].values
-                        ],
-                        dtype=np.float32,
+                    anchor_vec = self._df.loc[i, self._descriptors].values.astype(
+                        np.float32
                     )
                 else:
                     anchor_vec = None
