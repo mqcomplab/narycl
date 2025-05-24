@@ -409,9 +409,7 @@ class SmilesDataset(abc.Sized):
 
     # Return a randomly sampled subset of the dataset
     def sample(self, frac: float = 0.1) -> tpx.Self:
-        idxs = torch.randperm(len(self))[: max(int(round(len(self) * frac)), 1)]
-        df = self._df.iloc[idxs.tolist(), :].reset_index()
-        df.drop(columns="index", inplace=True)
+        df = self.dataframe.sample(frac=frac)
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:
