@@ -30,6 +30,8 @@ def send_to_scheduler(cluster: str, gpu: str, name: str, unique_id: str) -> None
     arg_list = sys.argv[1:]
     for j, arg in enumerate(deepcopy(arg_list)):
         # TODO: re-introduce quotes in strings
+        if arg == "--hpg":
+            arg_list[j] = ""
         if arg == "--gpu":
             arg_list[j] = ""
             arg_list[j + 1] = ""
