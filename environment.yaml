@@ -27,7 +27,7 @@ dependencies:
   # ML / cheminfo
   - huggingface_hub  # Datasets
   - rdkit  # Cheminformatics
-  - sklearn  # For estimation of covariance shrinkage (LedoitWolf)
+  - scikit-learn  # For estimation of covariance shrinkage (LedoitWolf)
   - pandas  # Tabular datasets
   - pyarrow  # For parquet support in pandas
   - numpy  # Multidimensional array support
