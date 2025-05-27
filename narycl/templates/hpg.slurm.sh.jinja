@@ -1,0 +1,13 @@
+#!/bin/bash
+#SBATCH --job-name={{ name }}
+#SBATCH --output={{ name }}.out
+#SBATCH --qos=rmirandaquintana
+#SBATCH --account=rmirandaquintana
+#SBATCH --time=200:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=2
+
+module purge
+conda run -n narycl {{ args }} --unique-id {{ unique_id }}
