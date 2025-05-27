@@ -7,7 +7,10 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=2
+#SBATCH --cpus-per-task=1
 
 module purge
-conda run -n narycl narycl {{ args }} --unique-id {{ unique_id }}
+source /home/ipickering/Conda/etc/profile.d/conda.sh
+source /home/ipickering/Conda/etc/profile.d/mamba.sh
+mamba activate narycl
+narycl {{ args }} --unique-id {{ unique_id }}
