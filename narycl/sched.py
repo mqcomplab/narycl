@@ -12,9 +12,7 @@ console = Console()
 
 
 # For now only supports slurm scheduler
-def send_to_scheduler(
-    cluster: str, gpu: str, name: str, unique_id: str
-) -> None:
+def send_to_scheduler(cluster: str, gpu: str, name: str, unique_id: str) -> None:
     if cluster == "hpg":
         assert gpu in ["a100", "2080ti", ""]
     else:
