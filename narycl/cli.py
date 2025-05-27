@@ -1,16 +1,19 @@
 r"""Command line interface entrypoints"""
 
+import sys
 import itertools
 import numpy as np
 import matplotlib.pyplot as plt
 import typing_extensions as tpx
 from pathlib import Path
 import typing as tp
+from uuid import uuid4
 
 from typer import Typer, Option, Abort
 from rdkit import Chem
 from rdkit.Chem import Draw
 
+from narycl.sched import send_to_scheduler
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 from narycl.utils import Ecfp4TanimotoCalculator
@@ -170,10 +173,22 @@ def train(
         str,
         Option("-n", "--name"),
     ] = "",
+    unique_id: tp.Annotated[
+        str,
+        Option(help="Don't use this option"),
+    ] = "",
     workers: tpx.Annotated[
         tp.Optional[int],
         Option("-w", "--workers"),
     ] = None,
+    hpg: tpx.Annotated[
+        bool,
+        Option("--hpg/--no-hpg"),
+    ] = False,
+    gpu: tpx.Annotated[
+        str,
+        Option("--gpu"),
+    ] = "",
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -263,6 +278,13 @@ def train(
         ),
     ] = None,
 ) -> None:
+    # TODO: Remove duplicated code,
+    if not unique_id:
+        unique_id = str(uuid4()).split("-")[-1]
+    if hpg:
+        send_to_scheduler("hpg", gpu, name, unique_id)
+        sys.exit(0)
+
     if not name:
         name = model_kind
     if device is None:
@@ -272,7 +294,9 @@ def train(
 
     model_kind = model_kind.lower()
     if out_path is None:
-        out_path = Path.cwd()
+        out_root = Path(Path.home(), ".local", "share", "narycl", "train-outputs")
+        out_root.mkdir(exist_ok=True, parents=True)
+        out_path = out_root / unique_id
 
     recon_kind = ReconKind.CROSS_ENTROPY if xent else None
 

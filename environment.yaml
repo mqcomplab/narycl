@@ -23,6 +23,7 @@ dependencies:
   # CLI
   - typer  # Handy cli library with support for type checking
   - rich  # Colorful styles and terminal outputs
+  - jinja2
   # ML / cheminfo
   - huggingface_hub  # Datasets
   - rdkit  # Cheminformatics
