@@ -10,4 +10,4 @@
 #SBATCH --cpus-per-task=2
 
 module purge
-conda run -n narycl {{ args }} --unique-id {{ unique_id }}
+conda run -n narycl narycl {{ args }} --unique-id {{ unique_id }}
