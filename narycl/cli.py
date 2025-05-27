@@ -199,7 +199,7 @@ def train(
         Option("-a/-A", "--amp/--no-amp", help="Train with automatic mixed precision"),
     ] = False,
     max_epochs: tp.Annotated[
-        int, Option("-e", help="Maximum number of training epochs")
+        int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
     ] = 400,
     samples_per_label: tpx.Annotated[
         tp.Optional[int],
@@ -278,6 +278,8 @@ def train(
         ),
     ] = None,
 ) -> None:
+    if not name:
+        name = model_kind
     # TODO: Remove duplicated code,
     if not unique_id:
         unique_id = str(uuid4()).split("-")[-1]
@@ -285,8 +287,6 @@ def train(
         send_to_scheduler("hpg", gpu, name, unique_id)
         sys.exit(0)
 
-    if not name:
-        name = model_kind
     if device is None:
         import torch
 
