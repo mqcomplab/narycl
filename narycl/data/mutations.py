@@ -13,15 +13,15 @@ from rdkit.Chem import Mol
 from narycl.constants import ATOMIC_NUMBER
 
 
-class EditError(Exception):
+class MutError(Exception):
     pass
 
 
-class EditInputError(ValueError):
+class MutInputError(ValueError):
     pass
 
 
-class EditInternalError(AssertionError):
+class MutInternalError(AssertionError):
     pass
 
 
@@ -105,7 +105,7 @@ class SmilesMutator:
             if retry > self._max_retries:
                 if allow_bailout:
                     break
-                raise EditError("Maximum number of retries reached")
+                raise MutError("Maximum number of retries reached")
             for _ in range(muts_num):
                 supermut = self.generate_smiles(supermut, 1)[0]
             assert isinstance(supermut, str)  # mypy
@@ -135,7 +135,7 @@ class SmilesMutator:
 
         num_frags = len(Chem.GetMolFrags(molec))
         if num_frags > 1:
-            raise EditInputError(f"Input {smi} must be 1 frag only. Found {num_frags}")
+            raise MutInputError(f"Input {smi} must be 1 frag only. Found {num_frags}")
 
         # NOTE: This is required to calculate expl and impl valences of all atoms
         molec.UpdatePropertyCache()
@@ -155,11 +155,11 @@ class SmilesMutator:
             if retry > self._max_retries:
                 if allow_bailout:
                     break
-                raise EditError("Maximum number of retries reached")
+                raise MutError("Maximum number of retries reached")
             if not avail_choices:
                 if allow_bailout:
                     break
-                raise EditError(f"No mutations are possible for {smi_or_molec}")
+                raise MutError(f"No mutations are possible for {smi_or_molec}")
             # NOTE It is unclear what rdkit's RWMol(mol, quickCopy=True) and
             # Mol.GetMol() do. To be safe create a deepcopy
             new_molec = Chem.RWMol(deepcopy(molec))
@@ -175,7 +175,7 @@ class SmilesMutator:
             elif choice is Mut.REPLACE:
                 chosen_idx = self._replace(new_molec, avail_idxs[choice])
             else:
-                raise EditInternalError("Unreachable branch")
+                raise MutInternalError("Unreachable branch")
 
             if choice is Mut.REMOVE:
                 # Avoid picking the same idx again for removal
@@ -188,7 +188,7 @@ class SmilesMutator:
                 avail_choices.pop(choice)
             # All mutations are guaranteed to not break molecs into frags
             if len(Chem.GetMolFrags(new_molec)) > 1:
-                raise EditInternalError("Mutation generated more than 1 fragment")
+                raise MutInternalError("Mutation generated more than 1 fragment")
             new_smi = Chem.MolToSmiles(new_molec, canonical=True)
             if new_smi in ed_smiles:
                 retry += 1
@@ -307,7 +307,7 @@ class SmilesMutator:
             znum_weights.pop(ATOMIC_NUMBER["P"], None)
 
         if not znum_weights:
-            raise EditError("No atomic number possible for atom addition")
+            raise MutError("No atomic number possible for atom addition")
 
         znums = np.array(list(znum_weights.keys()))
         vals = np.array(list(znum_weights.values()))
@@ -327,4 +327,4 @@ class SmilesMutator:
                 f"Original smiles: {Chem.MolToSmiles(orig)}\n"
                 f"Mutated smiles: {Chem.MolToSmiles(molec)}"
             )
-            raise EditInternalError(msg)
+            raise MutInternalError(msg)
