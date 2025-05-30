@@ -252,6 +252,20 @@ def train(
     _lambda: tp.Annotated[
         tp.Optional[float], Option("--lambda", help="Lambda for loss balancing")
     ] = None,
+    recon_factor: tp.Annotated[
+        tp.Optional[float],
+        Option(
+            "--recon-factor",
+            help="Reconstruction loss factor, mutually exclusive with --lambda",
+        ),
+    ] = None,
+    contrast_factor: tp.Annotated[
+        tp.Optional[float],
+        Option(
+            "--contrast-factor",
+            help="Contrast loss factor, mutually exclusive with --lambda",
+        ),
+    ] = None,
     forcing_percent: tp.Annotated[
         tp.Optional[float], Option("-f", help="Probability of applying teacher forcing")
     ] = None,
@@ -278,7 +292,10 @@ def train(
             help="Path to vocabulary file (text file of tokens separated by newlines)",
         ),
     ] = None,
-    use_lightning: tpx.Annotated[bool, Option("--lightning/--no-lightning"),] = True,
+    use_lightning: tpx.Annotated[
+        bool,
+        Option("--lightning/--no-lightning"),
+    ] = True,
 ) -> None:
     if not name:
         name = model_kind
@@ -340,6 +357,8 @@ def train(
         nary_contrast_strategy=nary_contrast_strategy,
         recon_kind=recon_kind,
         lambda_factor=_lambda,
+        recon_factor=recon_factor,
+        contrast_factor=contrast_factor,
         forcing_percent=forcing_percent,
     )
     if use_lightning:

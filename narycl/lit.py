@@ -256,14 +256,14 @@ def run_lit_training(
         recon_loss: tp.Optional[torch.nn.Module] = CrossEntropyLoss(ignore_index=0)
     else:
         recon_loss = None
-
+    recon_factor, contrast_factor = config.get_recon_and_contrast_factors()
     lit_model = LitAutoenc(
         model=model,
         lrsched_opts={"step_size": config.lr_step, "gamma": config.lr_factor},
         optim_opts={"lr": config.lr},
         forcing_percent=config.forcing_percent,
-        recon_factor=config.get_lambda(),
-        contrast_factor=(1 - config.get_lambda()),
+        recon_factor=recon_factor,
+        contrast_factor=contrast_factor,
         contrast_loss=contrast_loss,
         recon_loss=recon_loss,
     )
