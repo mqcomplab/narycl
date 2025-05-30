@@ -1,5 +1,6 @@
 r"""Basic training loop"""
-
+import typing_extensions as tpx
+import json
 import typing as tp
 import dataclasses
 import math
@@ -53,6 +54,25 @@ class TrainConfig:
     lambda_factor: tp.Optional[float] = None
     # Probability of applying teacher forcing (only for autoreg autoencoders)
     forcing_percent: float = 1.0
+
+    def to_json_file(self, path: Path) -> None:
+        dict_ = dataclasses.asdict(self)
+        if self.contrast_kind is not None:
+            dict_["contrast_kind"] = self.contrast_kind.value
+        if self.recon_kind is not None:
+            dict_["recon_kind"] = self.recon_kind.value
+        with open(path, mode="wt", encoding="utf-8") as f:
+            json.dump(dict_, f, indent=4)
+
+    @classmethod
+    def from_json_file(cls, path: Path) -> tpx.Self:
+        with open(path, mode="rt", encoding="utf-8") as f:
+            dict_ = json.load(f)
+            if dict_.get("contrast_kind", None) is not None:
+                dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
+            if dict_.get("recon_kind", None) is not None:
+                dict_["recon_kind"] = ReconKind(dict_["recon_kind"])
+        return cls(**dict_)
 
     def get_lambda(self) -> float:
         if self.recon_kind is None or self.contrast_kind is None:

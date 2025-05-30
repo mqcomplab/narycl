@@ -1,0 +1,315 @@
+r"""Functions and adaptors to train with the lightning library"""
+
+import warnings
+import json
+import typing as tp
+from pathlib import Path
+
+import torch
+from torch import Tensor
+from torch.nn import CrossEntropyLoss
+from torch.utils.data import DataLoader
+from lightning.pytorch.utilities.types import OptimizerLRScheduler
+from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger
+from lightning.pytorch.callbacks import Callback, ModelCheckpoint
+from lightning import Trainer, LightningModule
+
+from narycl.autoenc import Autoenc
+from narycl.rnn_autoenc import RnnAutoenc
+from narycl.transformer_autoenc import TransformerAutoenc
+from narycl.train import TrainConfig
+from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
+from narycl.loss import (
+    SupConLoss,
+    NaryMsdLoss,
+    NaryMsdNormLoss,
+    ContrastKind,
+    ReconKind,
+)
+
+
+class SaveConfig(Callback):
+    r"""
+    Save the configuration of a training run at the start of the run
+    """
+
+    def __init__(self, config: TrainConfig) -> None:
+        super().__init__()
+        self._config = config
+
+    def on_train_start(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        path = Path(trainer.default_root_dir, "config.json").resolve()
+        self._config.to_json_file(path)
+
+
+class ModelCheckpointWithMetrics(ModelCheckpoint):
+    r"""
+    Checkpoint a model and also save the callback metrics from the trainer
+    """
+
+    def check_monitor_top_k(
+        self, trainer: Trainer, current: tp.Optional[Tensor] = None
+    ) -> bool:
+        should_update_and_save = super().check_monitor_top_k(trainer, current)
+        if should_update_and_save:
+            self._dump_metrics(trainer)
+        return should_update_and_save
+
+    def _save_topk_checkpoint(
+        self, trainer: Trainer, monitor_candidates: tp.Dict[str, Tensor]
+    ) -> None:
+        super()._save_topk_checkpoint(trainer, monitor_candidates)
+        # In this case check_monitor_top_k is not called, and the
+        # metrics should be dump every step
+        if self.monitor is not None:
+            return
+        self._dump_metrics(trainer)
+
+    def _dump_metrics(self, trainer: Trainer) -> None:
+        if self.dirpath is not None:
+            dirpath = Path(self.dirpath).resolve()
+        else:
+            dirpath = Path(trainer.default_root_dir).resolve()
+        dirpath.mkdir(exist_ok=True)
+        metrics: tp.Dict[str, tp.Union[int, float]] = {"epoch": trainer.current_epoch}
+        metrics.update({k: v.item() for k, v in trainer.callback_metrics.items()})
+        with open(dirpath / "metrics.json", mode="wt", encoding="utf-8") as ft:
+            json.dump(metrics, ft, indent=4)
+
+
+class LitAutoenc(LightningModule):
+    r"""LightningModule that wraps an autoencoder"""
+
+    def __init__(
+        self,
+        model: Autoenc,
+        optim_opts: tp.Dict[str, tp.Any],
+        lrsched_opts: tp.Optional[tp.Dict[str, tp.Any]] = None,
+        optim_cls: str = "AdamW",
+        lrsched_cls: str = "StepLR",
+        forcing_percent: float = 1.0,
+        recon_factor: float = 1.0,
+        contrast_factor: float = 1.0,
+        recon_loss: tp.Optional[torch.nn.Module] = None,
+        contrast_loss: tp.Optional[torch.nn.Module] = None,
+    ) -> None:
+        super().__init__()
+        if lrsched_opts is None:
+            if lrsched_cls == "StepLR":
+                lrsched_opts = dict(step_size=100, gamma=0.5)
+            else:
+                lrsched_opts = dict()
+        if optim_opts is None:
+            optim_opts = dict()
+
+        self.optim_opts = optim_opts
+        self.lrsched_opts = lrsched_opts
+        self.optim_cls = optim_cls
+        self.lrsched_cls = lrsched_cls
+        self.model = model
+        self.save_hyperparameters(ignore=["model", "recon_loss", "contrast_loss"])
+        self._forcing_percent: float = forcing_percent
+        self.recon_loss = recon_loss
+        self.contrast_loss = contrast_loss
+        self.recon_factor = recon_factor
+        self.contrast_factor = contrast_factor
+
+    def training_step(
+        self,
+        batch: tp.Tuple[Tensor, Tensor],
+        batch_idx: int,
+    ) -> Tensor:
+        logits, latent = self.eval_on_batch(batch)
+        loss = self.loss(logits, latent, batch)
+        self.log_dict(loss)
+        return loss["total_loss"]
+
+    def validation_step(
+        self,
+        batch: tp.Dict[str, Tensor],
+        batch_idx: int,
+    ) -> None:
+        # No validation for Autoencoder model for now
+        pass
+
+    def eval_on_batch(
+        self, batch: tp.Tuple[Tensor, Tensor]
+    ) -> tp.Tuple[Tensor, Tensor]:
+        tokens, labels = batch
+        forcing_percent = torch.tensor(self._forcing_percent)
+        self.model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
+        logits, latent = self.model(tokens)
+        return logits, latent
+
+    def loss(
+        self, logits: Tensor, latent: Tensor, batch: tp.Tuple[Tensor, Tensor]
+    ) -> tp.Dict[str, Tensor]:
+        # Tensors are auto-created on the correct device by lightning
+        # using torch's context managers
+        tokens, labels = batch
+        recon = torch.tensor(0.0)
+        if self.recon_loss is not None:
+            recon = self.recon_loss(logits.flatten(0, 1), target=tokens.view(-1))
+        contrast = torch.tensor(0.0)
+        if self.contrast_loss is not None:
+            contrast = self.contrast_loss(latent, labels)
+        total = recon * self.recon_factor + contrast * self.contrast_factor
+        return dict(total_loss=total, recon_loss=recon, contrast_loss=contrast)
+
+    def configure_optimizers(self) -> OptimizerLRScheduler:
+        # Optimizer setup
+        optim = getattr(torch.optim, self.optim_cls)(
+            filter(lambda p: p.requires_grad, self.model.parameters()),
+            **self.optim_opts
+        )
+        # Scheduler setup
+        lrsched = getattr(torch.optim.lr_scheduler, self.lrsched_cls)(
+            optimizer=optim, **self.lrsched_opts
+        )
+        lrsched_config = dict(
+            scheduler=lrsched,
+            interval="epoch",
+            strict=True,
+            monitor="total_loss",
+        )
+        return tp.cast(
+            OptimizerLRScheduler, {"optimizer": optim, "lr_scheduler": lrsched_config}
+        )
+
+
+# TODO: Eliminate code duplication between lit-train and train
+# Probably a good idea to keep both files and move common functions to a central file,
+# since it is useful to have a "vanilla" training to try out if lightning breaks
+# (lightning can be opaque and has strange design decisions)
+def run_lit_training(
+    config: TrainConfig,
+    log_tb: bool = True,
+    log_csv: bool = True,
+    ckpt_path: tp.Optional[Path] = None,
+) -> None:
+    # Data
+    vocab = config.ds_vocab if config.ds_vocab else []
+    if config.ds_path:
+        ds = SmilesDataset.from_smiles_file(config.ds_path, vocab=vocab)
+    elif config.ds_id:
+        ds = SmilesDataset.from_hf(ds_id=config.ds_id, vocab=vocab)
+    else:
+        raise ValueError("Either ds_path or ds_id have to be specified")
+    # Overwrite the configuration after vocab has been inferred
+    config.ds_vocab = ds.vocab
+    samples_per_label = config.samples_per_label
+    # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
+    cpus = 0 if config.workers is None else config.workers
+    # kwargs for the dataloader
+    dl_kwargs: tp.Dict[str, tp.Any] = dict(collate_fn=collate, num_workers=cpus)
+    if samples_per_label is not None:
+        if not (config.batch_size % samples_per_label == 0):
+            raise ValueError(
+                "If training with a fixed sample num per label,"
+                " then batch_size must be divisible by samples_per_label"
+            )
+        distinct_labels_per_batch = config.batch_size // samples_per_label
+        _labels = ds.labels
+        assert _labels is not None
+        dl_kwargs["batch_sampler"] = FixedSampleNumPerLabelBatchSampler(
+            labels=_labels,
+            distinct_labels_per_batch=distinct_labels_per_batch,
+            samples_per_label=samples_per_label,
+        )
+    else:
+        dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})
+    dl = DataLoader(dataset=ds.get_tokens_dataset(), **dl_kwargs)
+
+    # Model
+    model_kind = config.model_kind
+    model: Autoenc
+    if model_kind in ["gru", "lstm"]:
+        model = RnnAutoenc(
+            vocab=ds.vocab,
+            layer_num=config.layer_num,
+            embed_dim=config.model_dim,
+            hidden_dim=config.model_dim,
+            kind=model_kind,
+        ).to(config.device)
+    elif model_kind == "transformer":
+        model = TransformerAutoenc(
+            vocab=ds.vocab,
+            layer_num=config.layer_num,
+            model_dim=config.model_dim,
+            upsample_dim=config.upsample_dim,
+            head_num=config.head_num,
+            dropout=config.dropout,
+        ).to(config.device)
+    else:
+        raise ValueError("Unknown model kind")
+
+    # Loss functions
+    if config.contrast_kind is ContrastKind.SUPCON:
+        contrast_loss: tp.Optional[torch.nn.Module] = SupConLoss()
+    elif config.contrast_kind is ContrastKind.NARYMSD:
+        contrast_loss = NaryMsdLoss(strat=config.nary_contrast_strategy)
+    elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
+        contrast_loss = NaryMsdNormLoss()
+    else:
+        contrast_loss = None
+    if config.recon_kind is ReconKind.CROSS_ENTROPY:
+        recon_loss: tp.Optional[torch.nn.Module] = CrossEntropyLoss(ignore_index=0)
+    else:
+        recon_loss = None
+
+    lit_model = LitAutoenc(
+        model=model,
+        lrsched_opts={"step_size": config.lr_step, "gamma": config.lr_factor},
+        optim_opts={"lr": config.lr},
+        forcing_percent=config.forcing_percent,
+        recon_factor=config.get_lambda(),
+        contrast_factor=(1 - config.get_lambda()),
+        contrast_loss=contrast_loss,
+        recon_loss=recon_loss,
+    )
+    loggers: tp.Any = []  # TODO This should be smth like lightning.loggers.Logger
+    if log_tb:
+        Path(config.out_path, "tb-logs").mkdir(exist_ok=True, parents=True)
+        tb_logger = TensorBoardLogger(
+            save_dir=config.out_path, name="tb-logs", default_hp_metric=True
+        )
+        loggers.append(tb_logger)
+    if log_csv:
+        Path(config.out_path, "csv-logs").mkdir(exist_ok=True, parents=True)
+        csv_logger = CSVLogger(save_dir=config.out_path, name="csv-logs")
+        loggers.append(csv_logger)
+
+    best_model_ckpt = ModelCheckpointWithMetrics(
+        dirpath=Path(config.out_path) / "best-model",
+        filename="best",
+        save_top_k=1,
+        enable_version_counter=False,
+        # Specific configuration for saving the best model
+        monitor="total_loss",
+        mode="min",
+        save_weights_only=True,
+    )
+    latest_model_ckpt = ModelCheckpointWithMetrics(
+        dirpath=Path(config.out_path) / "latest-model",
+        filename="latest",
+        save_top_k=1,
+        enable_version_counter=False,
+    )
+    save_config = SaveConfig(config)
+    callbacks: tp.List[Callback] = [best_model_ckpt, latest_model_ckpt, save_config]
+    trainer = Trainer(
+        default_root_dir=config.out_path,
+        devices=1,
+        accelerator=config.device.replace("cuda", "gpu"),
+        max_epochs=config.max_epochs,
+        logger=loggers,
+        callbacks=callbacks,
+        log_every_n_steps=1,  # TODO: Does this do something?
+        check_val_every_n_epoch=1,  # Assumed by TorchANI for logging
+    )
+    print(lit_model.model)
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            action="ignore", message="Checkpoint directory.*", category=UserWarning
+        )
+        trainer.fit(lit_model, train_dataloaders=dl, ckpt_path=ckpt_path)

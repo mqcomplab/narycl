@@ -16,6 +16,7 @@ from rdkit.Chem import Draw
 from narycl.sched import send_to_scheduler
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
+from narycl.lit import run_lit_training
 from narycl.utils import Ecfp4TanimotoCalculator
 from narycl.data.mutations import (
     SmilesMutator,
@@ -277,6 +278,7 @@ def train(
             help="Path to vocabulary file (text file of tokens separated by newlines)",
         ),
     ] = None,
+    use_lightning: tpx.Annotated[bool, Option("--lightning/--no-lightning"),] = True,
 ) -> None:
     if not name:
         name = model_kind
@@ -340,13 +342,16 @@ def train(
         lambda_factor=_lambda,
         forcing_percent=forcing_percent,
     )
-    try:
-        result = run_training(config)
-    except KeyboardInterrupt as e:
-        print("Training interrupted, saving model and exiting")
-        # NOTE: This is an ugly hack for rapid iteration for now, must improve
-        # later with lightning integration
-        # Get previous frame
-        _vars = e.__traceback__.tb_next.tb_frame.f_locals  # type: ignore
-        result = (_vars["model"], {"losses": _vars["losses"]}, _vars["config"])
-    save_training_result(*result, name=name)
+    if use_lightning:
+        run_lit_training(config, log_tb=False)
+    else:
+        try:
+            result = run_training(config)
+        except KeyboardInterrupt as e:
+            print("Training interrupted, saving model and exiting")
+            # NOTE: This is an ugly hack for rapid iteration for now, must improve
+            # later with lightning integration
+            # Get previous frame
+            _vars = e.__traceback__.tb_next.tb_frame.f_locals  # type: ignore
+            result = (_vars["model"], {"losses": _vars["losses"]}, _vars["config"])
+        save_training_result(*result, name=name)
