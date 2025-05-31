@@ -341,6 +341,7 @@ def train(
 
     if f32_precision:
         import torch
+
         torch.set_float32_matmul_precision(f32_precision)
 
     if device is None:

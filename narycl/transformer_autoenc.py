@@ -6,7 +6,6 @@ import typing_extensions as tpx
 
 import torch
 from torch import Tensor
-from torch.nn import Transformer
 from torch.nn.functional import normalize as torch_normalize
 
 from narycl.autoenc import Autoenc
