@@ -10,7 +10,7 @@ from torch import Tensor
 from torch.nn import CrossEntropyLoss
 from torch.utils.data import DataLoader
 from lightning.pytorch.utilities.types import OptimizerLRScheduler
-from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger
+from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger, WandbLogger
 from lightning.pytorch.callbacks import Callback, ModelCheckpoint
 from lightning import Trainer, LightningModule
 
@@ -184,6 +184,7 @@ class LitAutoenc(LightningModule):
 def run_lit_training(
     config: TrainConfig,
     log_tb: bool = True,
+    log_wandb: bool = True,
     log_csv: bool = True,
     ckpt_path: tp.Optional[Path] = None,
 ) -> None:
@@ -274,6 +275,17 @@ def run_lit_training(
             save_dir=config.out_path, name="tb-logs", default_hp_metric=True
         )
         loggers.append(tb_logger)
+    if log_wandb:
+        Path(config.out_path, "wandb-logs").mkdir(exist_ok=True, parents=True)
+        name = "-".join(Path(config.out_path).name.split("-")[:-1])
+        wandb_logger = WandbLogger(
+            save_dir=Path(config.out_path, "wandb-logs"),
+            id=Path(config.out_path).name,
+            name=name,
+            entity="comparisons",
+            project="narycl",
+        )
+        loggers.append(wandb_logger)
     if log_csv:
         Path(config.out_path, "csv-logs").mkdir(exist_ok=True, parents=True)
         csv_logger = CSVLogger(save_dir=config.out_path, name="csv-logs")

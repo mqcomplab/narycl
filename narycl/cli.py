@@ -186,6 +186,14 @@ def train(
         bool,
         Option("--hpg/--no-hpg"),
     ] = False,
+    log_wandb: tpx.Annotated[
+        bool,
+        Option("--wandb/--no-wandb"),
+    ] = False,
+    log_tb: tpx.Annotated[
+        bool,
+        Option("--tensorboard/--no-tensorboard"),
+    ] = True,
     gpu: tpx.Annotated[
         str,
         Option("--gpu"),
@@ -296,12 +304,24 @@ def train(
         bool,
         Option("--lightning/--no-lightning"),
     ] = True,
+    debug: tpx.Annotated[
+        bool,
+        Option("-g/-G", "--debug/--no-debug"),
+    ] = False,
 ) -> None:
-    if not name:
-        name = model_kind
-    # TODO: Remove duplicated code,
     if not unique_id:
         unique_id = str(uuid4()).split("-")[-1]
+
+    if debug:
+        if not name:
+            name = "debug"
+        out_path = Path("/tmp", f"{name}-{unique_id}")
+        out_path.mkdir(exist_ok=True)
+
+    if not name:
+        name = model_kind
+
+    # TODO: Remove duplicated code,
     if hpg:
         send_to_scheduler("hpg", gpu, name, unique_id)
         sys.exit(0)
@@ -315,7 +335,7 @@ def train(
     if out_path is None:
         out_root = Path(Path.home(), ".local", "share", "narycl", "train-outputs")
         out_root.mkdir(exist_ok=True, parents=True)
-        out_path = out_root / unique_id
+        out_path = out_root / f"{name}-{unique_id}"
 
     recon_kind = ReconKind.CROSS_ENTROPY if xent else None
 
@@ -362,7 +382,7 @@ def train(
         forcing_percent=forcing_percent,
     )
     if use_lightning:
-        run_lit_training(config, log_tb=False)
+        run_lit_training(config, log_wandb=log_wandb, log_tb=log_tb)
     else:
         try:
             result = run_training(config)

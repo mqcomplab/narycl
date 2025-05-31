@@ -35,3 +35,6 @@ dependencies:
   - pytorch-cuda=12.4  # Deep learning and cuda accelerated matrix computation
   - lightning  # Pytorch wrapper framework
   - matplotlib  # Plotting utilities
+  # Logging
+  - tensorboard
+  - wandb
