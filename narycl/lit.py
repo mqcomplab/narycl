@@ -160,7 +160,7 @@ class LitAutoenc(LightningModule):
         # Optimizer setup
         optim = getattr(torch.optim, self.optim_cls)(
             filter(lambda p: p.requires_grad, self.model.parameters()),
-            **self.optim_opts
+            **self.optim_opts,
         )
         # Scheduler setup
         lrsched = getattr(torch.optim.lr_scheduler, self.lrsched_cls)(
