@@ -43,7 +43,7 @@ def send_to_scheduler(cluster: str, gpu: str, name: str, unique_id: str) -> None
         unique_id=unique_id,
     )
     j = 0
-    input_root = Path(Path.home(), ".local", "share", "narycl", "train-inputs")
+    input_root = Path(Path.home(), ".local", "share", "narycl", "sched-scripts")
     input_root.mkdir(exist_ok=True, parents=True)
     input_dir = input_root / f"{unique_id}_v{j}"
     while input_dir.is_dir():
