@@ -188,11 +188,15 @@ def run_lit_training(
     log_csv: bool = True,
     ckpt_path: tp.Optional[Path] = None,
 ) -> None:
+    tags = []
+
     # Data
     vocab = config.ds_vocab if config.ds_vocab else []
     if config.ds_path:
+        tags.append("custom-data")
         ds = SmilesDataset.from_smiles_file(config.ds_path, vocab=vocab)
     elif config.ds_id:
+        tags.append(config.ds_id)
         ds = SmilesDataset.from_hf(ds_id=config.ds_id, vocab=vocab)
     else:
         raise ValueError("Either ds_path or ds_id have to be specified")
@@ -243,18 +247,23 @@ def run_lit_training(
         ).to(config.device)
     else:
         raise ValueError("Unknown model kind")
+    tags.append(model_kind)
 
     # Loss functions
     if config.contrast_kind is ContrastKind.SUPCON:
         contrast_loss: tp.Optional[torch.nn.Module] = SupConLoss()
+        tags.append("supcon-contrast")
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss = NaryMsdLoss(strat=config.nary_contrast_strategy)
+        tags.append("narymsd-contrast")
     elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
         contrast_loss = NaryMsdNormLoss()
+        tags.append("narymsd-contrast")
     else:
         contrast_loss = None
     if config.recon_kind is ReconKind.CROSS_ENTROPY:
         recon_loss: tp.Optional[torch.nn.Module] = CrossEntropyLoss(ignore_index=0)
+        tags.append("xent-recon")
     else:
         recon_loss = None
     recon_factor, contrast_factor = config.get_recon_and_contrast_factors()
@@ -284,6 +293,7 @@ def run_lit_training(
             name=name,
             entity="comparisons",
             project="narycl",
+            tags=tags,
         )
         loggers.append(wandb_logger)
     if log_csv:
