@@ -30,7 +30,13 @@ from narycl.data.tokenizer import (
     Tokenizer,
     raw_tokenize_with_complete_regex,
 )
-from narycl.constants import SYMBOL, RDKIT_DESCRIPTORS
+from narycl.constants import SYMBOL
+from narycl.data.descriptors import (
+    USEFUL_DESCRIPTORS,
+    UNINFORMATIVE_DESCRIPTORS,
+    FRAG_DESCRIPTORS,
+    CHI_DESCRIPTORS,
+)
 from narycl.data.mutations import SmilesMutator
 from narycl.data.hfhub import fetch_file, DatasetKind
 
@@ -64,23 +70,23 @@ class MahalanobisFilter:
         return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
 
 
-def _create_descriptors(smi: str, names: tp.Iterable[str]) -> NDArray[np.float32]:
+def make_descriptor_array(
+    smi: str, descr_names: tp.Iterable[str]
+) -> NDArray[np.float32]:
     _molec = Chem.MolFromSmiles(smi)
-    fns = [getattr(Descriptors, d) for d in names]
+    fns = [getattr(Descriptors, d) for d in descr_names]
     return np.array([f(_molec) for f in fns], dtype=np.float32)
 
 
-def _create_mutants(
+def make_1ged_muts(
     anchor_and_vec: tp.Tuple[str, tp.Optional[NDArray[np.float32]]],
-    num_1ged_muts: int,
+    num_muts: int,
     maha_filter: tp.Optional[MahalanobisFilter],
     allow_bailout: bool,
     mutator: SmilesMutator,
 ) -> tp.Tuple[str, tp.List[str], int, int, tp.List[float]]:
     anchor, anchor_vec = anchor_and_vec
-    mut_smiles = mutator.generate_smiles(
-        anchor, num_1ged_muts, allow_bailout=allow_bailout
-    )
+    mut_smiles = mutator.generate_smiles(anchor, num_muts, allow_bailout=allow_bailout)
     gen_num = len(mut_smiles)
     if maha_filter is None:
         # mutant_smiles, removed, maha_distances
@@ -531,66 +537,34 @@ class SmilesDataset(abc.Sized):
 
     def create_descriptors(
         self,
-        rdkit_descriptors: tp.Sequence[str] = RDKIT_DESCRIPTORS,
-        num_workers: tp.Optional[int] = 2,
+        descriptors: tp.Iterable[str] = USEFUL_DESCRIPTORS,
         include_frag_descriptors: bool = False,
         include_uninformative_descriptors: bool = False,
         include_chi_descriptors: bool = True,
         apply_filters: bool = True,
+        num_workers: tp.Optional[int] = 2,
         verbose: bool = True,
     ) -> tpx.Self:
         # TODO: Find a better way to decide which descriptors to include and discard
-        # and check that the filters make sense
+        # and check that the filters make sense. For more info on the descriptors
+        # consult descriptors.py
         if self.has_descriptors:
             raise ValueError("Can't generate descriptors if they are already present")
-
-        _descriptors = set(rdkit_descriptors)
-        if not include_frag_descriptors:
-            _descriptors = {k for k in _descriptors if not k.startswith("fr_")}
-        if not include_chi_descriptors:
-            # NOTE: The Chi descriptors (particularly low order) are not very useful,
-            # and are very correlated w/ heavy atoms count (they count branching). They
-            # are included for now but I suspect their usefulness is low. Kappa
-            # descriptors (Kappa 1, 2, 3) have a similar issue.
-            _descriptors = {k for k in _descriptors if not k.startswith("Chi")}
-        if not include_uninformative_descriptors:
-            # The following descriptors are mostly redundant
-            # Esentially 0
-            _descriptors.discard("NumRadicalElectrons")
-            # Mostly redundant with Max|Min EStateIndex
-            _descriptors.discard("MaxAbsEStateIndex")
-            _descriptors.discard("MinAbsEStateIndex")
-            # Mostly redundant with Max|Min Partial Charge
-            _descriptors.discard("MaxAbsPartialCharge")
-            _descriptors.discard("MinAbsPartialCharge")
-            # Corr w/ NumAtomStereoCenters
-            _descriptors.discard("NumUnspecifiedAtomStereoCenters")
-            # The following are extremely highly correlated with molecular weight
-            # (note that MolMR == SMR == 'Molar Refractivity' is very corr too
-            # but this is typically deemed to be important, together with MolLogP ==
-            # SLogP, the water-octanol partition coeff)
-            _descriptors.discard("ExactMolWt")  # Corr w/ MolWt
-            _descriptors.discard("HeavyAtomMolWt")  # Corr w/ MolWt
-            _descriptors.discard("HeavyAtomCount")  # Corr w/ MolWt
-            _descriptors.discard("NumValenceElectrons")  # Corr w/ MolWt
-            _descriptors.discard("LabuteASA")  # Corr w/ heavy atoms count (same thing)
-            # Ipc descriptor gives extremely large values unless avg=True (>> 1e35)
-            # Omit it by default since rdkit also includes AvgIpc
-            _descriptors.discard("Ipc")
-
+        _descriptors = set(descriptors)
+        if include_uninformative_descriptors:
+            _descriptors = _descriptors.union(UNINFORMATIVE_DESCRIPTORS)
+        if include_frag_descriptors:
+            _descriptors = _descriptors.union(FRAG_DESCRIPTORS)
+        if include_chi_descriptors:
+            _descriptors = _descriptors.union(CHI_DESCRIPTORS)
         descriptors = sorted(_descriptors)
         # Pre-allocate all columns with zeros
-        self._df = pd.concat(
-            (
-                self._df,
-                pd.DataFrame(
-                    np.float32(0.0), columns=descriptors, index=range(len(self._df))
-                ),
-            ),
-            axis=1,
-        )
+        index = range(len(self._df))
+        descr_df = pd.DataFrame(np.float32(0.0), columns=descriptors, index=index)
+        self._df = pd.concat((self._df, descr_df), axis=1)
+
         with ProcessPoolExecutor(max_workers=num_workers) as ex:
-            fn = functools.partial(_create_descriptors, names=descriptors)
+            fn = functools.partial(make_descriptor_array, descr_names=descriptors)
             futures = [ex.submit(fn, s) for s in self.smiles]
             arrays = []
             for fut in tqdm(
@@ -637,13 +611,13 @@ class SmilesDataset(abc.Sized):
 
     def create_1ged_smiles_and_label(
         self,
-        num_1ged_muts: int = 10,
+        num_muts: int = 10,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         allow_bailout: bool = True,
         num_workers: tp.Optional[int] = 2,
         verbose: bool = True,
     ) -> tpx.Self:
-        # If allow_bailout is True, less than num_1ged_muts can be generated
+        # If allow_bailout is True, less than num_muts can be generated
         #
         # For 1.2 M molecules this may take up to 10 GB space, so since we don't
         # really need the descriptors for the 1-GED modifications, it is better to just
@@ -668,8 +642,8 @@ class SmilesDataset(abc.Sized):
         mutator = SmilesMutator()
         with ProcessPoolExecutor(max_workers=num_workers) as ex:
             fn = functools.partial(
-                _create_mutants,
-                num_1ged_muts=num_1ged_muts,
+                make_1ged_muts,
+                num_muts=num_muts,
                 maha_filter=maha_filter,
                 allow_bailout=allow_bailout,
                 mutator=mutator,
