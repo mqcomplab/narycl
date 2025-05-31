@@ -89,7 +89,8 @@ class TransformerAutoenc(Autoenc):
         return self._embedder(tkns)
 
     def encode_embeddings_to_memory(self, x: Tensor) -> Tensor:
-        return self._encoder(x)
+        pad_mask = (x == 0.0).all(-1)
+        return self._encoder(x, src_key_padding_mask=pad_mask)
 
     def bottleneck(self, memory: Tensor) -> Tensor:
         # Average pooling of projection
@@ -117,9 +118,25 @@ class TransformerAutoenc(Autoenc):
         # For each token we want to predict the "next_token", so
         # If we have ([BOS] A B C) we want to pred. the unshifted version (A B C [EOS])
         x = self.embed_tokens(self._shift_right(tkns))
-        mask = Transformer.generate_square_subsequent_mask(x.size(1), device=z.device)
-        decoded = self._decoder(x, mem, tgt_mask=mask, tgt_is_causal=True)
+        attn_mask = self._generate_bool_square_subsequent_mask(x)
+        pad_mask = tkns == 0
+        # Memory is of fixed-size so there is no mem-padding
+        decoded = self._decoder(
+            x,
+            mem,
+            tgt_mask=attn_mask,
+            tgt_key_padding_mask=pad_mask,
+            tgt_is_causal=True,
+        )
         return self._to_logits(decoded)
+
+    def _generate_bool_square_subsequent_mask(self, x: Tensor) -> Tensor:
+        # Similar to Transformer.generate_square_subsequent_mask, but bools for
+        # compatibility with the padding mask
+        return torch.triu(
+            torch.full((x.size(1), x.size(1)), True, dtype=torch.bool, device=x.device),
+            diagonal=1,
+        )
 
     def decode(
         self,

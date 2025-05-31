@@ -300,6 +300,15 @@ def train(
             help="Path to vocabulary file (text file of tokens separated by newlines)",
         ),
     ] = None,
+    f32_precision: tpx.Annotated[
+        str,
+        Option(
+            "--f32-prec",
+            help="Float32 precision (highest|high|medium)."
+            " Highest uses F32. High uses TF32."
+            " Medium uses BF16 if an algorithm for fast computation is available",
+        ),
+    ] = "highest",
     use_lightning: tpx.Annotated[
         bool,
         Option("--lightning/--no-lightning"),
@@ -309,6 +318,10 @@ def train(
         Option("-g/-G", "--debug/--no-debug"),
     ] = False,
 ) -> None:
+    if use_lightning and amp:
+        print("--amp is currently incompatible with lightning")
+        raise Abort()
+
     if not unique_id:
         unique_id = str(uuid4()).split("-")[-1]
 
@@ -325,6 +338,10 @@ def train(
     if hpg:
         send_to_scheduler("hpg", gpu, name, unique_id)
         sys.exit(0)
+
+    if f32_precision:
+        import torch
+        torch.set_float32_matmul_precision(f32_precision)
 
     if device is None:
         import torch

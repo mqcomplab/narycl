@@ -92,4 +92,6 @@ class Embedding(torch.nn.Module):
         return cls(len(vocab), pad_tkn, embed_dim, position, max_seq_len)
 
     def forward(self, tkns: Tensor) -> Tensor:
-        return self.token_embed(tkns) + self.position_embed(tkns)
+        position_embed = self.position_embed(tkns)
+        position_embed[tkns == 0] = 0.0
+        return self.token_embed(tkns) + position_embed
