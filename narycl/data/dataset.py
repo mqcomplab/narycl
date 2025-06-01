@@ -95,8 +95,8 @@ def make_1ged_muts(
     mut_filtered: tp.List[str] = []
     mut_maha_dists: tp.List[float] = []
     fns = [getattr(Descriptors, d) for d in maha_filter.descriptors]
+    _molec = Chem.MolFromSmiles(anchor)
     if anchor_vec is None:
-        _molec = Chem.MolFromSmiles(anchor)
         anchor_vec = np.array([f(_molec) for f in fns], dtype=np.float32)
     for mut_smi in mut_smiles:
         mut_molec = Chem.MolFromSmiles(mut_smi)
