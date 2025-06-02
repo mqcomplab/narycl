@@ -97,7 +97,7 @@ class TrainConfig:
                     "Lambda factor is mutually exclusive with recon / contrast factors"
                 )
             return self.recon_factor, self.contrast_factor
-        if (self.recon_factor is None) or (self.contrast_factor is None):
+        if (self.recon_factor is not None) or (self.contrast_factor is not None):
             raise RuntimeError(
                 "Both recon_factor and contrast_factor must be specified if one is"
             )
