@@ -361,22 +361,26 @@ class SmilesDataset(abc.Sized):
                 "1gedx3": "chembl-bitbirch-1gedx3.csv",
             }
         else:
-            subsets = {"10pcent", "full", "less110"}
+            subsets = {"10pcent", "full", "less110", "test5k"}
             if subset not in subsets:
                 raise ValueError(f"Subset should be one of {subsets}")
             if labels == "1gedx4" and subset != "10pcent":
                 raise ValueError("Subset must be 10pcent for 1gedx4")
             if labels == "1gedx10" and subset not in ["full", "less110"]:
                 raise ValueError("Subset must be full|less110 for 1gedx10")
-            label_dict = {
-                "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
-                "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
-                "1gedx10": f"chembl-salsa-{subset}-1gedx10.csv",
-            }
+            if subset == "test5k":
+                label_dict = {"unlabeled": "chembl-salsa-test5k.pq"}
+            else:
+                label_dict = {
+                    "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
+                    "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
+                    "1gedx10": f"chembl-salsa-{subset}-1gedx10.csv",
+                }
         if labels not in label_dict:
             raise ValueError(f"Labels should be one of {list(label_dict.keys())}")
         path = fetch_file(label_dict[labels], DatasetKind(ds_id), token=hf_token)
-        return cls(dataframe=pd.read_csv(path), vocab=vocab)
+        fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
+        return cls(dataframe=fn(path), vocab=vocab)
 
     @property
     def dataframe(self) -> pd.DataFrame:
@@ -615,6 +619,7 @@ class SmilesDataset(abc.Sized):
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         allow_bailout: bool = True,
         num_workers: tp.Optional[int] = 2,
+        start_idx: int = 0,
         verbose: bool = True,
     ) -> tpx.Self:
         # If allow_bailout is True, less than num_muts can be generated
@@ -658,8 +663,10 @@ class SmilesDataset(abc.Sized):
                     anchor_vec = None
                 futures.append(ex.submit(fn, (s, anchor_vec)))
 
-            for fut in tqdm(
-                as_completed(futures), total=len(futures), desc="Creating mutants"
+            for i, fut in tqdm(
+                enumerate(as_completed(futures), start=start_idx),
+                total=len(futures),
+                desc="Creating mutants",
             ):
                 anchor, mutants, rm_num, gen_num, maha_dists = fut.result()
                 removed_num += rm_num
