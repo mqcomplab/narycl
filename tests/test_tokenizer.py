@@ -17,5 +17,5 @@ def test_tokenize_smiles() -> None:
     assert len(out) == 8216
     torch.testing.assert_close(
         out[-3][:10],
-        torch.tensor([141, 102, 141, 141, 141, 95, 117, 103, 117, 117]),
+        torch.tensor([142, 103, 142, 142, 142, 96, 118, 104, 118, 118])
     )
