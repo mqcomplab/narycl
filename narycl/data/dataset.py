@@ -664,7 +664,9 @@ class SmilesDataset(abc.Sized):
                 futures.append(ex.submit(fn, (s, anchor_vec)))
 
             for i, fut in tqdm(
-                enumerate(as_completed(futures), start=start_idx), total=len(futures), desc="Creating mutants"
+                enumerate(as_completed(futures), start=start_idx),
+                total=len(futures),
+                desc="Creating mutants",
             ):
                 anchor, mutants, rm_num, gen_num, maha_dists = fut.result()
                 removed_num += rm_num
