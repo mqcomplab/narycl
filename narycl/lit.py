@@ -197,7 +197,12 @@ def run_lit_training(
         ds = SmilesDataset.from_smiles_file(config.ds_path, vocab=vocab)
     elif config.ds_id:
         tags.append(config.ds_id)
-        ds = SmilesDataset.from_hf(ds_id=config.ds_id, vocab=vocab)
+        if config.ds_id == "chembl-salsa":
+            ds = SmilesDataset.from_hf(
+                ds_id=config.ds_id, subset="less110", labels="1gedx10", vocab=vocab
+            )
+        else:
+            ds = SmilesDataset.from_hf(ds_id=config.ds_id, vocab=vocab)
     else:
         raise ValueError("Either ds_path or ds_id have to be specified")
     # Overwrite the configuration after vocab has been inferred

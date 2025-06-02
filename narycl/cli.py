@@ -89,7 +89,7 @@ def dist_1ged_corr(
         rhos.append(rho)
         taus.append(tau)
 
-    dists = dists.cpu().numpy()
+    dists_arr = dists.cpu().numpy()
     # Calculate average correlations over all smiles
     # Corr of things that are "all equal" is nan, so use nanmean and nanstd to avoid
     # running into trouble in those edge cases
@@ -105,7 +105,7 @@ def dist_1ged_corr(
         axs = axs.ravel()
         for j in range(ged_num):
             axs[j].hist(
-                dists[:, j],
+                dists_arr[:, j],
                 bins=200,
                 alpha=0.8,
                 histtype="stepfilled",

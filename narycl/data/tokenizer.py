@@ -105,7 +105,7 @@ class Tokenizer(ABC):
     ) -> Tensor:
         # Input token must not end with '[EOS]'. 'EOS' is automatically added
         str_tokens = self.raw_tokenize_one(smi)
-        tokens = [self.inv_vocab[s] for s in str_tokens]
+        tokens = [self.inv_vocab.get(s, self.inv_vocab["[UNK]"]) for s in str_tokens]
         if raise_if_ends_in_eos and tokens[-1] == "[EOS]":
             raise TokensParseError("Input smiles should not end with [EOS]")
         # Post-processing
