@@ -36,6 +36,10 @@ class Autoenc(Module):
         return RegexTokenizer(self._vocab)
 
     @property
+    def latent_dim(self) -> int:
+        return 0
+
+    @property
     def vocab_len(self) -> int:
         return len(self._vocab)
 

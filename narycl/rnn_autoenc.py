@@ -64,6 +64,10 @@ class RnnAutoenc(Autoenc):
         self._memory_from_latent = torch.nn.Linear(latent_dim, hidden_dim)
         self._to_logits = torch.nn.Linear(hidden_dim, self.vocab_len)
 
+    @property
+    def latent_dim(self) -> int:
+        return self._project_to_latent.out_features
+
     def embed_tokens(self, tkns: Tensor) -> Tensor:
         return self._embedder(tkns)
 
