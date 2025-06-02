@@ -12,12 +12,16 @@ from uuid import uuid4
 from typer import Typer, Option, Abort
 from rdkit import Chem
 from rdkit.Chem import Draw
+from scipy.stats import spearmanr, kendalltau
+from tqdm import tqdm
 
+from narycl.console import console
 from narycl.sched import send_to_scheduler
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import TrainConfig, run_training, save_training_result
 from narycl.lit import run_lit_training
 from narycl.utils import Ecfp4TanimotoCalculator
+from narycl.data import SmilesDataset
 from narycl.data.mutations import (
     SmilesMutator,
     Mut,
@@ -27,6 +31,95 @@ from narycl.data.mutations import (
 
 
 app = Typer()
+
+
+@app.command("dist-1ged-corr")
+def dist_1ged_corr(
+    model_file: tpx.Annotated[
+        Path,
+        Option(..., "-m", "--model-file", show_default=False),
+    ],
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    ged_num: tpx.Annotated[
+        int,
+        Option("--ged-num"),
+    ] = 5,
+    dist_kind: tpx.Annotated[
+        str,
+        Option("-d", "--dist-kind"),
+    ] = "euclidean",
+    plot: tpx.Annotated[
+        bool,
+        Option("--plot/--no-plot"),
+    ] = True,
+) -> None:
+    import torch
+
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = (
+        torch.load(model_file, map_location=device, weights_only=False)
+        .requires_grad_(False)
+        .eval()
+    )
+    ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled")
+    mutator = SmilesMutator()
+    dists = torch.zeros((len(ds), ged_num), device=device)
+    tokenizer = model.get_tokenizer()
+    rhos = []
+    taus = []
+    for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
+        try:
+            tkns = tokenizer.tokenize_one(smi).to(device)
+        except KeyError:
+            continue
+        latent = model.encode(tkns)
+        for j in range(ged_num):
+            # NOTE: May be better to save the history here
+            mut_smi = mutator.generate_supermutant_smiles(smi, num=1, muts_num=j + 1)[0]
+            try:
+                tkns = tokenizer.tokenize_one(mut_smi).to(device)
+            except KeyError:
+                continue
+            if dist_kind == "euclidean":
+                dists[i, j] = torch.linalg.norm(latent - model.encode(tkns))
+
+        geds = np.arange(1, ged_num + 1)
+        # TODO: Do we want statistic or pval here?
+        rho = spearmanr(geds, dists[i, :].cpu().detach().numpy()).statistic
+        tau = kendalltau(geds, dists[i, :].cpu().detach().numpy()).statistic
+        rhos.append(rho)
+        taus.append(tau)
+
+    dists = dists.cpu().numpy()
+    # Calculate average correlations over all smiles
+    # Corr of things that are "all equal" is nan, so use nanmean and nanstd to avoid
+    # running into trouble in those edge cases
+    rho_mean = np.nanmean(rhos)
+    rho_std = np.nanstd(rhos)
+    tau_mean = np.nanmean(taus)
+    tau_std = np.nanstd(taus)
+    console.print(f"Spearman's ρ: {rho_mean:.3f} ± {rho_std:.3f}")
+    console.print(f"Kendall's τ: {tau_mean:.3f} ± {tau_std:.3f}")
+    if plot:
+        cmap = plt.cm.get_cmap("viridis")
+        fig, axs = plt.subplots(2, 3, sharex=True, sharey=True)
+        axs = axs.ravel()
+        for j in range(ged_num):
+            axs[j].hist(
+                dists[:, j],
+                bins=200,
+                alpha=0.8,
+                histtype="stepfilled",
+                density=True,
+                color=cmap(j / ged_num),
+            )
+            axs[j].set_title("{j+1}-GED")
+            axs[j].set_ylabel("Density")
+            axs[j].set_xlabel(f"{dist_kind.capitalize()} dist.")
+        plt.show()
 
 
 @app.command()

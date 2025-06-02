@@ -59,6 +59,10 @@ class TransformerAutoenc(Autoenc):
         self._upsample_dim = upsample_dim
         self._model_dim = model_dim
 
+    @property
+    def latent_dim(self) -> int:
+        return self._project_to_latent.out_features
+
     @classmethod
     def like_salsa(cls, vocab: tp.List[str]) -> tpx.Self:
         # NOTE: This is "similar" to the SALSA paper, but not exactly equal, since
