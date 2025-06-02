@@ -70,19 +70,15 @@ def dist_1ged_corr(
     tokenizer = model.get_tokenizer()
     rhos = []
     taus = []
+    # TODO: Probably unk tkn (or better tknization strat) is required, cause mutations
+    # sometimes generate strange tokens
     for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
-        try:
-            tkns = tokenizer.tokenize_one(smi).to(device)
-        except KeyError:
-            continue
+        tkns = tokenizer.tokenize_one(smi).to(device)
         latent = model.encode(tkns)
         for j in range(ged_num):
             # NOTE: May be better to save the history here
             mut_smi = mutator.generate_supermutant_smiles(smi, num=1, muts_num=j + 1)[0]
-            try:
-                tkns = tokenizer.tokenize_one(mut_smi).to(device)
-            except KeyError:
-                continue
+            tkns = tokenizer.tokenize_one(mut_smi).to(device)
             if dist_kind == "euclidean":
                 dists[i, j] = torch.linalg.norm(latent - model.encode(tkns))
 
