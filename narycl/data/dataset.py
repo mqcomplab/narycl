@@ -575,7 +575,7 @@ class SmilesDataset(abc.Sized):
                 as_completed(futures), total=len(futures), desc="Creating descriptors"
             ):
                 arrays.append(fut.result().reshape(-1, 1))
-            descr_arr = np.concat(arrays, axis=1)
+            descr_arr = np.concatenate(arrays, axis=1)
 
         for i, d in enumerate(descriptors):
             self._df[d] = descr_arr[i, :]
