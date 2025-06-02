@@ -31,7 +31,7 @@ class Autoenc(Module):
         self._pad_tkn = vocab.index("[PAD]")
         self._bos_tkn = vocab.index("[BOS]")
         self._eos_tkn = vocab.index("[EOS]")
-        self._eos_tkn = vocab.index("[UNK]")
+        self._unk_tkn = vocab.index("[UNK]") if "[UNK]" in vocab else None
 
     def get_tokenizer(self) -> Tokenizer:
         return RegexTokenizer(self._vocab)
