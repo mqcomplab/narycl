@@ -1,7 +1,6 @@
 r"""Utilities to communicate with huggingface-hub"""
 
 import warnings
-import os
 from enum import Enum
 from pathlib import Path
 import typing as tp
@@ -30,8 +29,6 @@ def upload_file(
     token: tp.Optional[str] = None,
 ) -> None:
     dataset = DatasetKind(dataset) if isinstance(dataset, str) else dataset
-    if token is None:
-        token = os.environ.get("HF_TOKEN", "")
     path = Path(path)
     api = HfApi()
     api.upload_file(
@@ -49,8 +46,6 @@ def fetch_file(
     token: tp.Optional[str] = None,
 ) -> Path:
     dataset = DatasetKind(dataset) if isinstance(dataset, str) else dataset
-    if token is None:
-        token = os.environ["HF_TOKEN"]
     kwargs = dict(
         filename=name,
         repo_id=f"mqcomplab/{dataset.value}",
