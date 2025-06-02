@@ -654,7 +654,7 @@ class SmilesDataset(abc.Sized):
                 mutator=mutator,
             )
             futures = []
-            for s in self.smiles:
+            for i, s in enumerate(self.smiles):
                 if self.has_descriptors:
                     anchor_vec = self._df.loc[i, self._descriptors].values.astype(
                         np.float32
