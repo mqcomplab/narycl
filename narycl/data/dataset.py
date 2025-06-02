@@ -366,7 +366,7 @@ class SmilesDataset(abc.Sized):
                 raise ValueError(f"Subset should be one of {subsets}")
             if labels == "1gedx4" and subset != "10pcent":
                 raise ValueError("Subset must be 10pcent for 1gedx4")
-            if labels == "1gedx10" and subset not in ["full", "less110"]:
+            if labels == "1gedx10" and subset not in ["less110"]:
                 raise ValueError("Subset must be full|less110 for 1gedx10")
             if subset == "test5k":
                 label_dict = {"unlabeled": "chembl-salsa-test5k.pq"}
@@ -374,7 +374,7 @@ class SmilesDataset(abc.Sized):
                 label_dict = {
                     "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
                     "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
-                    "1gedx10": f"chembl-salsa-{subset}-1gedx10.csv",
+                    "1gedx10": f"chembl-salsa-{subset}-1gedx10.pq",
                 }
         if labels not in label_dict:
             raise ValueError(f"Labels should be one of {list(label_dict.keys())}")
@@ -704,7 +704,7 @@ class SmilesDataset(abc.Sized):
         for smi in self.smiles:
             tokens_set.update(raw_tokenize_with_complete_regex(smi))
         tokens = sorted(tokens_set)
-        tokens[:0] = ["[PAD]", "[BOS]", "[EOS]"]
+        tokens[:0] = ["[PAD]", "[BOS]", "[EOS]", "[UNK]"]
         return tokens
 
     # Cleanup routines
