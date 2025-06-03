@@ -15,6 +15,9 @@ from rdkit.Chem import Draw
 from scipy.stats import spearmanr, kendalltau
 from tqdm import tqdm
 
+from narycl.autoenc import Autoenc
+from narycl.rnn_autoenc import RnnAutoenc
+from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.console import console
 from narycl.sched import send_to_scheduler
 from narycl.loss import ContrastKind, ReconKind
@@ -34,11 +37,52 @@ from narycl.data.mutations import (
 app = Typer()
 
 
+# Path is meant to be the directory where the training outputs are dumped
+def load_model(
+    path: tp.Union[Path, str],
+    device: tp.Optional[str] = None,
+) -> tp.Any:
+    import torch
+
+    path = Path(path)
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    if (path / "config.json").is_file():
+        model_path = (path / "best-model") / "best.ckpt"
+        sd = {
+            k.replace("model.", ""): v
+            for k, v in torch.load(model_path, map_location=device, weights_only=True)[
+                "state_dict"
+            ].items()
+            if k.startswith("model.")
+        }
+        config_path = path / "config.json"
+        config = TrainConfig.from_json_file(config_path)
+        model: Autoenc
+        model_kind = config.model_kind
+        if model_kind in ["gru", "lstm"]:
+            model = RnnAutoenc.from_config(config).to(device)
+        elif model_kind == "transformer":
+            model = TransformerAutoenc.from_config(config).to(device)
+        else:
+            raise ValueError("Unknown model kind")
+        model.load_state_dict(sd)
+        model = model.requires_grad_(False).eval()
+    else:
+        model = (
+            torch.load(path, map_location=device, weights_only=False)
+            .requires_grad_(False)
+            .eval()
+        )
+    return model, device
+
+
 @app.command("dist-1ged-corr")
 def dist_1ged_corr(
-    model_file: tpx.Annotated[
+    path: tpx.Annotated[
         Path,
-        Option(..., "-m", "--model-file", show_default=False),
+        Option(..., "-m", "--model", show_default=False),
     ],
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
@@ -58,13 +102,7 @@ def dist_1ged_corr(
 ) -> None:
     import torch
 
-    if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = (
-        torch.load(model_file, map_location=device, weights_only=False)
-        .requires_grad_(False)
-        .eval()
-    )
+    model, device = load_model(path, device)
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled")
     mutator = SmilesMutator()
     dists = torch.zeros((len(ds), ged_num), device=device)
@@ -113,7 +151,7 @@ def dist_1ged_corr(
                 density=True,
                 color=cmap(j / ged_num),
             )
-            axs[j].set_title("{j+1}-GED")
+            axs[j].set_title(f"{j+1}-GED")
             axs[j].set_ylabel("Density")
             axs[j].set_xlabel(f"{dist_kind.capitalize()} dist.")
         plt.show()
@@ -196,9 +234,9 @@ def mut(
 
 @app.command()
 def autoenc(
-    model_file: tpx.Annotated[
+    path: tpx.Annotated[
         Path,
-        Option(..., "-m", "--model-file", show_default=False),
+        Option(..., "-m", "--model", show_default=False),
     ],
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
@@ -208,14 +246,10 @@ def autoenc(
         Option("-s", "--smiles", show_default=False),
     ] = None,
 ) -> None:
-    import torch
-
-    if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
     if smiles is None:
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
 
-    model = torch.load(model_file, map_location=device, weights_only=False)
+    model, device = load_model(path, device)
     tokenizer = model.get_tokenizer()
     for smi in smiles:
         tkns = tokenizer.tokenize_one(smi).to(device)
@@ -228,9 +262,9 @@ def autoenc(
 
 @app.command()
 def midpoint(
-    model_file: tpx.Annotated[
+    path: tpx.Annotated[
         Path,
-        Option(..., "-m", "--model-file", show_default=False),
+        Option(..., "-m", "--model", show_default=False),
     ],
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
@@ -240,16 +274,12 @@ def midpoint(
         Option("-s", "--smiles", show_default=False),
     ] = None,
 ) -> None:
-    import torch
-
-    if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-
     if smiles is None:
         # Default smiles
         smiles = ["CCO", "CCC"]
         raise ValueError("At least one smile must be passed")
-    model = torch.load(model_file, map_location=device, weights_only=False)
+
+    model, device = load_model(path, device)
     calc = Ecfp4TanimotoCalculator()
     triples = calc.pairwise_midpoint_distances(model, smiles)
     for t in triples:
