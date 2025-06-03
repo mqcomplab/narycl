@@ -1,5 +1,12 @@
 r"""Cheminformatics descriptors used for filtering"""
 
+import typing as tp
+
+import numpy as np
+from numpy.typing import NDArray
+from rdkit import Chem
+from rdkit.Chem import Descriptors
+
 # Obtained from descList, hardcoded for reproducibility in case more are added
 # These are the descriptors supported by rdkit
 ALL_DESCRIPTORS = {
@@ -309,3 +316,24 @@ USEFUL_DESCRIPTORS = (
     .difference(FRAG_DESCRIPTORS)
     .difference(CHI_DESCRIPTORS)
 )
+
+DEFAULT_DELTAPROP = {
+    "NumAliphaticRings",
+    "NumAromaticRings",
+    "BertzCT",
+    "FractionCSP3",
+    "LabuteASA",
+    "MolLogP",
+    "MolMR",
+    "MolWt",
+    "qed",
+    "TPSA",
+}
+
+
+def make_descriptor_array(
+    smi: str, descr_names: tp.Iterable[str] = DEFAULT_DELTAPROP
+) -> NDArray[np.float32]:
+    _molec = Chem.MolFromSmiles(smi)
+    fns = [getattr(Descriptors, d) for d in descr_names]
+    return np.array([f(_molec) for f in fns], dtype=np.float32)

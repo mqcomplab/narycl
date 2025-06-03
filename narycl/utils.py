@@ -7,31 +7,11 @@ import torch
 from torch import Tensor
 from torch.nn.functional import cosine_similarity
 from rdkit import Chem, RDLogger
-from rdkit.Chem import rdFingerprintGenerator, DataStructs, Descriptors
+from rdkit.Chem import rdFingerprintGenerator, DataStructs
 
 from narycl.autoenc import Autoenc
 from narycl.data.tokenizer import Tokenizer
-
-
-_PROPERTIES = (
-    "NumAliphaticRings",
-    "NumAromaticRings",
-    "BertzCT",
-    "FractionCSP3",
-    "MolLogP",
-    "MolMR",
-    "MolWt",
-    "qed",
-    "TPSA",
-)
-
-
-def phys_props(smi: str, properties: tp.Sequence[str] = _PROPERTIES) -> Tensor:
-    mol = Chem.MolFromSmiles(smi)
-    vec = []
-    for p in properties:
-        vec.append(getattr(Descriptors, p)(mol))
-    return torch.tensor(vec)
+from narycl.data.descriptors import make_descriptor_array, DEFAULT_DELTAPROP
 
 
 @dataclasses.dataclass
@@ -46,7 +26,7 @@ class SmilesPair:
 def pairwise_property_comparison(
     model: Autoenc,
     smiles: tp.Sequence[str],
-    properties: tp.Sequence[str] = _PROPERTIES,
+    properties: tp.Sequence[str] = tuple(DEFAULT_DELTAPROP),
     tokenizer: tp.Optional[Tokenizer] = None,
 ) -> tp.List[SmilesPair]:
     device = next(model.parameters()).device
@@ -54,8 +34,8 @@ def pairwise_property_comparison(
         tokenizer = model.get_tokenizer()
     pairs = []
     for smi0, smi1 in itertools.combinations(smiles, 2):
-        props0 = phys_props(smi0, properties)
-        props1 = phys_props(smi1, properties)
+        props0 = torch.from_numpy(make_descriptor_array(smi0, properties))
+        props1 = torch.from_numpy(make_descriptor_array(smi1, properties))
         property_dist = torch.abs(props0 - props1)
 
         z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
