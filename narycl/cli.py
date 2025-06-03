@@ -260,10 +260,7 @@ def midpoint(
 
 @app.command()
 def train(
-    name: tp.Annotated[
-        str,
-        Option("-n", "--name")
-    ] = "",
+    name: tp.Annotated[str, Option("-n", "--name")] = "",
     unique_id: tp.Annotated[
         str,
         Option(help="Don't use this option"),
