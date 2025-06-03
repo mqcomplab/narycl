@@ -39,6 +39,7 @@ from narycl.data.descriptors import (
 )
 from narycl.data.mutations import SmilesMutator
 from narycl.data.hfhub import fetch_file, DatasetKind
+from narycl.data.descriptors import make_descriptor_array
 
 
 def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor]:
@@ -68,14 +69,6 @@ class MahalanobisFilter:
         # NOTE: Covariance matrix for these datasets is ill-conditioned, using shrunk
         # covariance improves numerical stability of inversion
         return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
-
-
-def make_descriptor_array(
-    smi: str, descr_names: tp.Iterable[str]
-) -> NDArray[np.float32]:
-    _molec = Chem.MolFromSmiles(smi)
-    fns = [getattr(Descriptors, d) for d in descr_names]
-    return np.array([f(_molec) for f in fns], dtype=np.float32)
 
 
 def make_1ged_muts(
@@ -471,12 +464,14 @@ class SmilesDataset(abc.Sized):
         return {SYMBOL[k]: v for k, v in znums.items()}
 
     # Return a randomly sampled subset of the dataset
-    def sample(self, frac: float = 0.1) -> tpx.Self:
-        df = self.dataframe.sample(frac=frac).reset_index(drop=True)
+    def sample(self, frac: float = 0.1, seed: tp.Optional[int] = None) -> tpx.Self:
+        rng = np.random.RandomState(seed)
+        df = self.dataframe.sample(frac=frac, random_state=rng).reset_index(drop=True)
         return type(self)(dataframe=df, vocab=self.vocab)
 
-    def sample_num(self, num: int = 10_000) -> tpx.Self:
-        df = self.dataframe.sample(n=num).reset_index(drop=True)
+    def sample_num(self, num: int = 10_000, seed: tp.Optional[int] = None) -> tpx.Self:
+        rng = np.random.RandomState(seed)
+        df = self.dataframe.sample(n=num, random_state=rng).reset_index(drop=True)
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:

@@ -28,6 +28,7 @@ from narycl.config import TrainConfig
 from narycl.lit import run_lit_training
 from narycl.utils import Ecfp4TanimotoCalculator
 from narycl.data import SmilesDataset
+from narycl.data.descriptors import DEFAULT_DELTAPROP, make_descriptor_array
 from narycl.data.mutations import (
     SmilesMutator,
     Mut,
@@ -105,7 +106,7 @@ def zplot(
     model, device = load_model(path, device)
     ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
     tokenizer = model.get_tokenizer()
-    ds_sample = ds.sample_num(num)
+    ds_sample = ds.sample_num(num, seed=1234)
     latents = torch.zeros((num, model.latent_dim), device=device)
     descriptors = torch.zeros(num, device=device)
     fn = getattr(Descriptors, descr)
@@ -138,6 +139,73 @@ def zplot(
     ax.set_xlabel(f"{kind} x")
     ax.set_ylabel(f"{kind} y")
     plt.show()
+
+
+# TODO: Allow different ds-id
+@app.command()
+def deltaprop(
+    path: tpx.Annotated[
+        Path,
+        Option(..., "-m", "--model", show_default=False),
+    ],
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    num: tpx.Annotated[
+        int,
+        Option("--num"),
+    ] = 2000,
+    samples: tpx.Annotated[
+        int,
+        Option("--samples"),
+    ] = 10,
+    prop_names: tpx.Annotated[
+        tp.Optional[tp.List[str]],
+        Option("-p", "--properties"),
+    ] = None,
+    plot: tpx.Annotated[
+        bool,
+        Option("--plot/--no-plot"),
+    ] = True,
+) -> None:
+    if prop_names is None:
+        prop_names = sorted(DEFAULT_DELTAPROP)
+    prop_num = len(prop_names)
+    corrs: tp.Dict[str, tp.List[float]] = {k: [] for i, k in enumerate(prop_names)}
+    model, device = load_model(path, device)
+    tokenizer = model.get_tokenizer()
+    # NOTE: In the SALSA paper they use 10 samples of 2k for this part, they dont'
+    # specify if the 2k are disjoint from the dataset, or where they come from
+    src_ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
+    for s in range(samples):
+        # TODO: Sample without replacement
+        ds = src_ds.sample_num(num=num)
+        props = torch.zeros((num, prop_num), device=device)
+        latents = torch.zeros((num, model.latent_dim), device=device)
+        for i, smi in tqdm(enumerate(ds.smiles), total=len(ds), desc=f"Sample {s}"):
+            tkns = tokenizer.tokenize_one(smi).to(device)
+            latents[i, :] = model.encode(tkns)
+            props[i, :] = torch.from_numpy(make_descriptor_array(smi, prop_names))
+        pairs = torch.triu_indices(num, num, offset=1, device=device)
+        eu_dists = torch.linalg.norm(
+            latents[pairs[0]] - latents[pairs[1]], ord=2, dim=-1
+        )
+        eu_dists = eu_dists.cpu().numpy()
+        deltaprops = (props[pairs[0]] - props[pairs[1]]).cpu().numpy()
+        for i, k in enumerate(prop_names):
+            corrs[k].append(spearmanr(eu_dists, deltaprops[:, i]).statistic)
+    console.print(corrs)
+    if plot:
+        fig, ax = plt.subplots()
+        labels = [
+            k.replace("NumAromiaticRings", "Arom. Rings").replace(
+                "NumAliphaticRings", "Aliph. Rings"
+            )
+            for k in corrs.keys()
+        ]
+        ax.boxplot(tuple(corrs.values()), tick_labels=labels)
+        ax.set_ylabel(r"Spearman's $\rho$ (Prop$\Delta$ vs EuD)")
+        plt.show()
 
 
 # TODO: Allow different ds-id
