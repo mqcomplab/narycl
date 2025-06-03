@@ -116,9 +116,11 @@ def zplot(
     # Use standard parameters for the embeddings
     if kind == "umap":
         import umap
+
         reducer = umap.UMAP(n_components=2, n_neighbors=15)
     elif kind == "tsne":
         from openTSNE import TSNE
+
         reducer = TSNE(n_components=2, perplexity=30)
         reducer.fit_transform = lambda x: reducer.fit(x)  # type: ignore
     else:
