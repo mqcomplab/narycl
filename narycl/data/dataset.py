@@ -475,6 +475,10 @@ class SmilesDataset(abc.Sized):
         df = self.dataframe.sample(frac=frac).reset_index(drop=True)
         return type(self)(dataframe=df, vocab=self.vocab)
 
+    def sample_num(self, num: int = 10_000) -> tpx.Self:
+        df = self.dataframe.sample(n=num).reset_index(drop=True)
+        return type(self)(dataframe=df, vocab=self.vocab)
+
     def drop_labels(self) -> tpx.Self:
         if not self.has_labels:
             return self

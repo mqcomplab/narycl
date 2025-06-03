@@ -38,3 +38,6 @@ dependencies:
   # Logging
   - tensorboard
   - wandb
+  # Projections
+  - umap-learn
+  - opentsne

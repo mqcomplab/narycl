@@ -10,6 +10,7 @@ from torch.nn.functional import normalize as torch_normalize
 
 from narycl.autoenc import Autoenc
 from narycl.embedding import Embedding
+from narycl.config import TrainConfig
 
 
 class TransformerAutoenc(Autoenc):
@@ -58,6 +59,19 @@ class TransformerAutoenc(Autoenc):
         self._normalize = normalize
         self._upsample_dim = upsample_dim
         self._model_dim = model_dim
+
+    @classmethod
+    def from_config(cls, config: TrainConfig) -> tpx.Self:
+        if not config.ds_vocab:
+            raise ValueError("ds_vocab in config required")
+        return cls(
+            vocab=config.ds_vocab,
+            layer_num=config.layer_num,
+            model_dim=config.model_dim,
+            upsample_dim=config.upsample_dim,
+            head_num=config.head_num,
+            dropout=config.dropout,
+        )
 
     @property
     def latent_dim(self) -> int:

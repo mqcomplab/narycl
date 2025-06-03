@@ -1,0 +1,87 @@
+import dataclasses
+import typing as tp
+import json
+import typing_extensions as tpx
+from pathlib import Path
+
+from narycl.loss import ReconKind, ContrastKind
+
+
+@dataclasses.dataclass
+class TrainConfig:
+    out_path: str
+    ds_vocab: tp.List[str]
+    ds_path: str = ""
+    ds_id: str = ""
+    device: str = "cuda"
+    layer_num: int = 3
+    workers: tp.Optional[int] = None
+    head_num: int = 4  # Only for transformers
+    dropout: float = 0.0  # Only for transformers
+    upsample_dim: int = 4  # Only for transformers
+    model_dim: int = 256
+    model_kind: str = "transformer"
+    max_epochs: int = 400
+    batch_size: int = 64
+    amp: bool = False
+    lr: float = 1e-3
+    lr_step: int = 100
+    lr_factor: float = 0.5
+    samples_per_label: tp.Optional[int] = None
+    recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
+    contrast_kind: tp.Optional[ContrastKind] = None
+    # Only if using NARYMSD loss
+    nary_contrast_strategy: str = "parallel"
+    # By default 0.5 if using both recon + contrast
+    lambda_factor: tp.Optional[float] = None
+    recon_factor: tp.Optional[float] = None
+    contrast_factor: tp.Optional[float] = None
+    # Probability of applying teacher forcing (only for autoreg autoencoders)
+    forcing_percent: float = 1.0
+
+    def to_json_file(self, path: Path) -> None:
+        dict_ = dataclasses.asdict(self)
+        if self.contrast_kind is not None:
+            dict_["contrast_kind"] = self.contrast_kind.value
+        if self.recon_kind is not None:
+            dict_["recon_kind"] = self.recon_kind.value
+        with open(path, mode="wt", encoding="utf-8") as f:
+            json.dump(dict_, f, indent=4)
+
+    @classmethod
+    def from_json_file(cls, path: Path) -> tpx.Self:
+        with open(path, mode="rt", encoding="utf-8") as f:
+            dict_ = json.load(f)
+            if dict_.get("contrast_kind", None) is not None:
+                dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
+            if dict_.get("recon_kind", None) is not None:
+                dict_["recon_kind"] = ReconKind(dict_["recon_kind"])
+        return cls(**dict_)
+
+    def get_recon_and_contrast_factors(self) -> tp.Tuple[float, float]:
+        if self.recon_kind is None or self.contrast_kind is None:
+            # Only contrastive *or* reconstruction
+            if self.lambda_factor is not None:
+                raise RuntimeError(
+                    "Lambda can't be specified"
+                    " if only contrastive or recon loss is present"
+                )
+            if self.recon_factor is not None or self.contrast_factor is not None:
+                raise RuntimeError(
+                    "recon / contrast factors can't be specified"
+                    " if only contrastive or recon loss is present"
+                )
+            return (0.0, 1.0) if self.recon_kind is None else (1.0, 0.0)
+        if self.recon_factor is not None and self.contrast_factor is not None:
+            if self.lambda_factor is not None:
+                raise RuntimeError(
+                    "Lambda factor is mutually exclusive with recon / contrast factors"
+                )
+            return self.recon_factor, self.contrast_factor
+        if (self.recon_factor is not None) or (self.contrast_factor is not None):
+            raise RuntimeError(
+                "Both recon_factor and contrast_factor must be specified if one is"
+            )
+        if self.lambda_factor is None:
+            return 0.5, 0.5
+        return self.lambda_factor, 1 - self.lambda_factor
