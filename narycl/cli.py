@@ -1,5 +1,6 @@
 r"""Command line interface entrypoints"""
 
+import torch
 import sys
 import itertools
 import numpy as np
@@ -11,7 +12,7 @@ from uuid import uuid4
 
 from typer import Typer, Option, Abort
 from rdkit import Chem
-from rdkit.Chem import Draw
+from rdkit.Chem import Draw, Descriptors
 from scipy.stats import spearmanr, kendalltau
 from tqdm import tqdm
 
@@ -42,7 +43,6 @@ def load_model(
     path: tp.Union[Path, str],
     device: tp.Optional[str] = None,
 ) -> tp.Any:
-    import torch
 
     path = Path(path)
     if device is None:
@@ -78,6 +78,63 @@ def load_model(
     return model, device
 
 
+# TODO: Allow different ds-id
+@app.command(help="Plot the latent space")
+def zplot(
+    path: tpx.Annotated[
+        Path,
+        Option(..., "-m", "--model", show_default=False),
+    ],
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    num: tpx.Annotated[
+        int,
+        Option("--num"),
+    ] = 10_000,
+    descr: tpx.Annotated[
+        str,
+        Option("-d", "--descriptor"),
+    ] = "NumAromaticRings",
+    kind: tpx.Annotated[
+        str,
+        Option("-k", "--kind"),
+    ] = "umap",
+) -> None:
+    model, device = load_model(path, device)
+    ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
+    tokenizer = model.get_tokenizer()
+    ds_sample = ds.sample_num(num)
+    latents = torch.zeros((num, model.latent_dim), device=device)
+    descriptors = torch.zeros(num, device=device)
+    fn = getattr(Descriptors, descr)
+    for i, smi in tqdm(enumerate(ds_sample.smiles), total=len(ds_sample)):
+        tkns = tokenizer.tokenize_one(smi).to(device)
+        latents[i, :] = model.encode(tkns)
+        mol = Chem.MolFromSmiles(smi)
+        descriptors[i] = fn(mol)
+    # Use standard parameters for the embeddings
+    if kind == "umap":
+        import umap
+        reducer = umap.UMAP(n_components=2, n_neighbors=15)
+    elif kind == "tsne":
+        from openTSNE import TSNE
+        reducer = TSNE(n_components=2, perplexity=30)
+        reducer.fit_transform = lambda x: reducer.fit(x)  # type: ignore
+    else:
+        raise ValueError(f"Kind {kind} unknown")
+    reduced = reducer.fit_transform(latents.cpu().numpy())
+    fig, ax = plt.subplots()
+    ax.scatter(
+        reduced[:, 0], reduced[:, 1], c=descriptors.cpu().numpy(), s=0.5, cmap="jet"
+    )
+    kind = kind.replace("umap", "UMAP").replace("tsne", "t-SNE")
+    ax.set_xlabel(f"{kind} x")
+    ax.set_ylabel(f"{kind} y")
+    plt.show()
+
+
+# TODO: Allow different ds-id
 @app.command("dist-1ged-corr")
 def dist_1ged_corr(
     path: tpx.Annotated[
@@ -100,7 +157,6 @@ def dist_1ged_corr(
         Option("--plot/--no-plot"),
     ] = True,
 ) -> None:
-    import torch
 
     model, device = load_model(path, device)
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled")
@@ -457,12 +513,9 @@ def train(
         sys.exit(0)
 
     if f32_precision:
-        import torch
-
         torch.set_float32_matmul_precision(f32_precision)
 
     if device is None:
-        import torch
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
