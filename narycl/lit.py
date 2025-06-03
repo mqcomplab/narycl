@@ -124,14 +124,6 @@ class LitAutoenc(LightningModule):
         self.log_dict(loss)
         return loss["total_loss"]
 
-    def validation_step(
-        self,
-        batch: tp.Dict[str, Tensor],
-        batch_idx: int,
-    ) -> None:
-        # No validation for Autoencoder model for now
-        pass
-
     def eval_on_batch(
         self, batch: tp.Tuple[Tensor, Tensor]
     ) -> tp.Tuple[Tensor, Tensor]:
