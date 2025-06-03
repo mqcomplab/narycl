@@ -14,6 +14,7 @@ from typer import Typer, Option, Abort
 from rdkit import Chem
 from rdkit.Chem import Draw, Descriptors
 from scipy.stats import spearmanr, kendalltau
+from sklearn.manifold import TSNE, Isomap
 from tqdm import tqdm
 
 from narycl.autoenc import Autoenc
@@ -119,9 +120,9 @@ def zplot(
 
         reducer = umap.UMAP(n_components=2, n_neighbors=15)
     elif kind == "tsne":
-        from sklearn.manifold import TSNE
-
         reducer = TSNE(n_components=2, perplexity=30)
+    elif kind == "isomap":
+        reducer = Isomap(n_components=2, n_neighbors=5)
     else:
         raise ValueError(f"Kind {kind} unknown")
     reduced = reducer.fit_transform(latents.cpu().numpy())
@@ -129,7 +130,11 @@ def zplot(
     ax.scatter(
         reduced[:, 0], reduced[:, 1], c=descriptors.cpu().numpy(), s=0.5, cmap="jet"
     )
-    kind = kind.replace("umap", "UMAP").replace("tsne", "t-SNE")
+    kind = (
+        kind.replace("umap", "UMAP")
+        .replace("tsne", "t-SNE")
+        .replace("isomap", "Isomap")
+    )
     ax.set_xlabel(f"{kind} x")
     ax.set_ylabel(f"{kind} y")
     plt.show()
