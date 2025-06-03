@@ -119,10 +119,9 @@ def zplot(
 
         reducer = umap.UMAP(n_components=2, n_neighbors=15)
     elif kind == "tsne":
-        from openTSNE import TSNE
+        from sklearn.manifold import TSNE
 
         reducer = TSNE(n_components=2, perplexity=30)
-        reducer.fit_transform = lambda x: reducer.fit(x)  # type: ignore
     else:
         raise ValueError(f"Kind {kind} unknown")
     reduced = reducer.fit_transform(latents.cpu().numpy())
