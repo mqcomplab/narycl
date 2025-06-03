@@ -18,7 +18,8 @@ from tqdm import tqdm
 from narycl.console import console
 from narycl.sched import send_to_scheduler
 from narycl.loss import ContrastKind, ReconKind
-from narycl.train import TrainConfig, run_training, save_training_result
+from narycl.train import run_training, save_training_result
+from narycl.config import TrainConfig
 from narycl.lit import run_lit_training
 from narycl.utils import Ecfp4TanimotoCalculator
 from narycl.data import SmilesDataset
@@ -261,7 +262,7 @@ def midpoint(
 def train(
     name: tp.Annotated[
         str,
-        Option("-n", "--name"),
+        Option("-n", "--name")
     ] = "",
     unique_id: tp.Annotated[
         str,

@@ -17,7 +17,7 @@ from lightning import Trainer, LightningModule
 from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
-from narycl.train import TrainConfig
+from narycl.config import TrainConfig
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
 from narycl.loss import (
     SupConLoss,
@@ -234,22 +234,9 @@ def run_lit_training(
     model_kind = config.model_kind
     model: Autoenc
     if model_kind in ["gru", "lstm"]:
-        model = RnnAutoenc(
-            vocab=ds.vocab,
-            layer_num=config.layer_num,
-            embed_dim=config.model_dim,
-            hidden_dim=config.model_dim,
-            kind=model_kind,
-        ).to(config.device)
+        model = RnnAutoenc.from_config(config).to(config.device)
     elif model_kind == "transformer":
-        model = TransformerAutoenc(
-            vocab=ds.vocab,
-            layer_num=config.layer_num,
-            model_dim=config.model_dim,
-            upsample_dim=config.upsample_dim,
-            head_num=config.head_num,
-            dropout=config.dropout,
-        ).to(config.device)
+        model = TransformerAutoenc.from_config(config).to(config.device)
     else:
         raise ValueError("Unknown model kind")
     tags.append(model_kind)

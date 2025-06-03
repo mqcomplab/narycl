@@ -1,5 +1,6 @@
 r"""RNN autoencoder"""
 
+import typing_extensions as tpx
 import warnings
 import typing as tp
 
@@ -9,6 +10,7 @@ from torch.nn import Module
 
 from narycl.embedding import Embedding
 from narycl.autoenc import Autoenc
+from narycl.config import TrainConfig
 
 
 # Adaptor to make LSTM and GRU code look the same
@@ -63,6 +65,18 @@ class RnnAutoenc(Autoenc):
         self._project_to_latent = torch.nn.Linear(hidden_dim, latent_dim)
         self._memory_from_latent = torch.nn.Linear(latent_dim, hidden_dim)
         self._to_logits = torch.nn.Linear(hidden_dim, self.vocab_len)
+
+    @classmethod
+    def from_config(cls, config: TrainConfig) -> tpx.Self:
+        if not config.ds_vocab:
+            raise ValueError("ds_vocab in config required")
+        return cls(
+            vocab=config.ds_vocab,
+            layer_num=config.layer_num,
+            embed_dim=config.model_dim,
+            hidden_dim=config.model_dim,
+            kind=config.model_kind,
+        )
 
     @property
     def latent_dim(self) -> int:
