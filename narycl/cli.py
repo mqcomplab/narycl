@@ -194,11 +194,12 @@ def deltaprop(
         deltaprops = (props[pairs[0]] - props[pairs[1]]).cpu().numpy()
         for i, k in enumerate(prop_names):
             corrs[k].append(spearmanr(eu_dists, deltaprops[:, i]).statistic)
-    console.print(corrs)
+    for k, v in corrs.items():
+        console.print(f"{k} median corr: {np.median(v):.4f}")
     if plot:
         fig, ax = plt.subplots()
         labels = [
-            k.replace("NumAromiaticRings", "Arom. Rings").replace(
+            k.replace("NumAromaticRings", "Arom. Rings").replace(
                 "NumAliphaticRings", "Aliph. Rings"
             )
             for k in corrs.keys()
@@ -565,10 +566,6 @@ def train(
         Option("-g/-G", "--debug/--no-debug"),
     ] = False,
 ) -> None:
-    if use_lightning and amp:
-        print("--amp is currently incompatible with lightning")
-        raise Abort()
-
     if not unique_id:
         unique_id = str(uuid4()).split("-")[-1]
 
