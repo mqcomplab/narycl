@@ -68,3 +68,5 @@ nohup.out
 
 # Jupyter checkpoints
 .ipynb_checkpoints/
+*.ipynb
+!example_*.ipynb
