@@ -41,4 +41,5 @@ dependencies:
   # Projections
   - umap-learn
   # Jupyter integration
-  - ipykernel
+  - ipykernel  # For registering the env as a jupyter kernel
+  - ipywidgets  # For tqdm compatibility
