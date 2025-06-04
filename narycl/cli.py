@@ -44,14 +44,22 @@ app = Typer()
 def load_model(
     path: tp.Union[Path, str],
     device: tp.Optional[str] = None,
-) -> tp.Any:
+    eval: bool = True,
+    requires_grad: bool = False,
+    kind: str = "best",
+) -> Autoenc:
+    if kind not in ("best", "latest"):
+        raise ValueError("Kind musrt be one of best|latest")
 
     path = Path(path)
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if (path / "config.json").is_file():
-        model_path = (path / "best-model") / "best.ckpt"
+        if kind == "best":
+            model_path = (path / "best-model") / "best.ckpt"
+        else:
+            model_path = (path / "latest-model") / "latest.ckpt"
         sd = {
             k.replace("model.", ""): v
             for k, v in torch.load(model_path, map_location=device, weights_only=True)[
@@ -70,14 +78,13 @@ def load_model(
         else:
             raise ValueError("Unknown model kind")
         model.load_state_dict(sd)
-        model = model.requires_grad_(False).eval()
     else:
-        model = (
-            torch.load(path, map_location=device, weights_only=False)
-            .requires_grad_(False)
-            .eval()
-        )
-    return model, device
+        # Try to load the full model from a .pt file directyl
+        model = torch.load(path, map_location=device, weights_only=False)
+    model = model.requires_grad_(requires_grad)
+    if eval:
+        return model.eval()
+    return model
 
 
 # TODO: Allow different ds-id
@@ -103,7 +110,8 @@ def zplot(
         Option("-k", "--kind"),
     ] = "umap",
 ) -> None:
-    model, device = load_model(path, device)
+    model = load_model(path, device)
+    device = next(iter(model.parameters())).device.type
     ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
     tokenizer = model.get_tokenizer()
     ds_sample = ds.sample_num(num, seed=1234)
@@ -172,7 +180,8 @@ def deltaprop(
         prop_names = sorted(DEFAULT_DELTAPROP)
     prop_num = len(prop_names)
     corrs: tp.Dict[str, tp.List[float]] = {k: [] for i, k in enumerate(prop_names)}
-    model, device = load_model(path, device)
+    model = load_model(path, device)
+    device = next(iter(model.parameters())).device.type
     tokenizer = model.get_tokenizer()
     # NOTE: In the SALSA paper they use 10 samples of 2k for this part, they dont'
     # specify if the 2k are disjoint from the dataset, or where they come from
@@ -233,7 +242,8 @@ def dist_1ged_corr(
     ] = True,
 ) -> None:
 
-    model, device = load_model(path, device)
+    model = load_model(path, device)
+    device = next(iter(model.parameters())).device.type
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled")
     mutator = SmilesMutator()
     dists = torch.zeros((len(ds), ged_num), device=device)
@@ -380,7 +390,8 @@ def autoenc(
     if smiles is None:
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
 
-    model, device = load_model(path, device)
+    model = load_model(path, device)
+    device = next(iter(model.parameters())).device.type
     tokenizer = model.get_tokenizer()
     for smi in smiles:
         tkns = tokenizer.tokenize_one(smi).to(device)
@@ -410,7 +421,8 @@ def midpoint(
         smiles = ["CCO", "CCC"]
         raise ValueError("At least one smile must be passed")
 
-    model, device = load_model(path, device)
+    model = load_model(path, device)
+    device = next(iter(model.parameters())).device.type
     calc = Ecfp4TanimotoCalculator()
     triples = calc.pairwise_midpoint_distances(model, smiles)
     for t in triples:

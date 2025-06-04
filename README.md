@@ -155,19 +155,23 @@ seem to be limited to 12hs (I'm not 100% sure about OOD).
 
 In the case of `JupyterHub`, after logging in to the page with your UF account there are
 pre-determined allocations that you can use, you probably want "**GPU Interactive, 1
-GPU, 4 CPU core, 24GB RAM, 8h**". When choosing a kernel, look for `Python (narycl)`.
-**IMPORTANT**: To end a job you will have to go to `File->Hub Control Panel->Shut Down
-My Server`. If you just log out or close your tab *the job will still be running*.
-Alternatively you can cancel it from the slurm cli.
+GPU, 4 CPU core, 24GB RAM, 8h**" if you are doing anything substantial, so that you have
+enough RAM to load the datasets, etc. When choosing a kernel, look for `Python
+(narycl)`. **IMPORTANT**: To end a job you will have to go to `File->Hub Control
+Panel->Shut Down My Server`. If you just log out or close your tab *the job will still
+be running*. Alternatively you can cancel it from the slurm cli.
 
 In the case of `OpenOnDemand`, again after logging in you can select the "Jupyter
 Notebook" app. After this you will get a page where you can specify which cli args to
 send to Jupyter, which environment modules to use, how many cores, which gpu, etc. You
-have full control over everything. **IMPORTANT:** You must specify `rmirandaquintana` in
+have full control over everything. For GPU I recommend `a100:1` if you can get one,
+these are significantly faster. For ram, you probably want at least 16GB to be safe. The
+default time is 1h so you probably want to change that to at least 4 or 6, depending on
+how long you are planning to work. **IMPORTANT:** You must specify `rmirandaquintana` in
 both `Slurm Account` and `QOS`. **IMPORTANT**: To end a Job you will have to go to
 `File->Shut Down`. If you just log out or close your tab *the job will still be
-running*. Alternatively you can go to the OOD website and `Delete` the job, or cancel
-it from the slurm cli.
+running*. Alternatively you can go to the OOD website and `Delete` the job, or cancel it
+from the slurm cli.
 
 In the case of `Manual`, I'm not sure. It seems to be very flexible but I haven't
 investigated.
