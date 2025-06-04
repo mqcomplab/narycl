@@ -116,6 +116,8 @@ Or whatever you prefer
 
 ### Using Jupyter with Hipergator
 
+You can check out an example of notebook usage in `./notebooks/autoencode-exmaple.ipynb`
+
 You may want to load a model using jupyter to experiment, run tests, etc.
 If you want to use Jupyter notebooks for this (they are equivalent to Google Collab)
 you can consult [the relevant hpg documentation](https://docs.rc.ufl.edu/interfaces/jupyter/).
