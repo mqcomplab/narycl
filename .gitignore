@@ -65,3 +65,6 @@ nohup.out
 
 # parquet
 *.pq
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
