@@ -40,3 +40,5 @@ dependencies:
   - wandb
   # Projections
   - umap-learn
+  # Jupyter integration
+  - ipykernel
