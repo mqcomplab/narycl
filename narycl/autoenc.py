@@ -41,6 +41,10 @@ class Autoenc(Module):
         return 0
 
     @property
+    def device(self) -> str:
+        return next(iter(self.parameters())).device.type
+
+    @property
     def vocab_len(self) -> int:
         return len(self._vocab)
 
