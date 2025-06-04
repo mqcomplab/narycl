@@ -261,7 +261,7 @@ def run_lit_training(
         contrast_loss=contrast_loss,
         recon_loss=recon_loss,
     )
-    loggers: tp.Any = []  # TODO This should be smth like lightning.loggers.Logger
+    loggers: tp.Any = []  # TODO: This should be smth like lightning.loggers.Logger
     if log_tb:
         Path(config.out_path, "tb-logs").mkdir(exist_ok=True, parents=True)
         tb_logger = TensorBoardLogger(
@@ -270,11 +270,12 @@ def run_lit_training(
         loggers.append(tb_logger)
     if log_wandb:
         Path(config.out_path, "wandb-logs").mkdir(exist_ok=True, parents=True)
-        name = "-".join(Path(config.out_path).name.split("-")[:-1])
+        # TODO: Currently this doesn't allow restarting runs
+        name = Path(config.out_path).name
         wandb_logger = WandbLogger(
             save_dir=Path(config.out_path, "wandb-logs"),
-            id=Path(config.out_path).name,
-            name=name,
+            id=name,
+            name=name[:-6],
             entity="comparisons",
             project="narycl",
             tags=tags,
