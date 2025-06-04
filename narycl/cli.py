@@ -111,7 +111,7 @@ def zplot(
     ] = "umap",
 ) -> None:
     model = load_model(path, device)
-    device = next(iter(model.parameters())).device.type
+    device = model.device
     ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
     tokenizer = model.get_tokenizer()
     ds_sample = ds.sample_num(num, seed=1234)
@@ -181,7 +181,7 @@ def deltaprop(
     prop_num = len(prop_names)
     corrs: tp.Dict[str, tp.List[float]] = {k: [] for i, k in enumerate(prop_names)}
     model = load_model(path, device)
-    device = next(iter(model.parameters())).device.type
+    device = model.device
     tokenizer = model.get_tokenizer()
     # NOTE: In the SALSA paper they use 10 samples of 2k for this part, they dont'
     # specify if the 2k are disjoint from the dataset, or where they come from
@@ -243,7 +243,7 @@ def dist_1ged_corr(
 ) -> None:
 
     model = load_model(path, device)
-    device = next(iter(model.parameters())).device.type
+    device = model.device
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled")
     mutator = SmilesMutator()
     dists = torch.zeros((len(ds), ged_num), device=device)
@@ -391,7 +391,7 @@ def autoenc(
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
 
     model = load_model(path, device)
-    device = next(iter(model.parameters())).device.type
+    device = model.device
     tokenizer = model.get_tokenizer()
     for smi in smiles:
         tkns = tokenizer.tokenize_one(smi).to(device)
@@ -422,7 +422,7 @@ def midpoint(
         raise ValueError("At least one smile must be passed")
 
     model = load_model(path, device)
-    device = next(iter(model.parameters())).device.type
+    device = model.device
     calc = Ecfp4TanimotoCalculator()
     triples = calc.pairwise_midpoint_distances(model, smiles)
     for t in triples:
