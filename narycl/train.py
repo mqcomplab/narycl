@@ -79,11 +79,13 @@ def run_training(
     # Loss functions
     recon_loss_fn = CrossEntropyLoss(ignore_index=0)
     if config.contrast_kind is ContrastKind.SUPCON:
-        contrast_loss_fn: torch.nn.Module = SupConLoss()
+        contrast_loss_fn: torch.nn.Module = SupConLoss(tau=config.contrast_tau)
     elif config.contrast_kind is ContrastKind.NARYMSD:
-        contrast_loss_fn = NaryMsdLoss(strat=config.nary_contrast_strategy)
+        contrast_loss_fn = NaryMsdLoss(
+            tau=config.contrast_tau, strat=config.nary_contrast_strategy
+        )
     elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
-        contrast_loss_fn = NaryMsdNormLoss()
+        contrast_loss_fn = NaryMsdNormLoss(tau=config.contrast_tau)
 
     forcing_percent = torch.tensor(config.forcing_percent)
 
