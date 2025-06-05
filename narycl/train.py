@@ -81,7 +81,9 @@ def run_training(
     if config.contrast_kind is ContrastKind.SUPCON:
         contrast_loss_fn: torch.nn.Module = SupConLoss(tau=config.contrast_tau)
     elif config.contrast_kind is ContrastKind.NARYMSD:
-        contrast_loss_fn = NaryMsdLoss(tau=config.contrast_tau, strat=config.nary_contrast_strategy)
+        contrast_loss_fn = NaryMsdLoss(
+            tau=config.contrast_tau, strat=config.nary_contrast_strategy
+        )
     elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
         contrast_loss_fn = NaryMsdNormLoss(tau=config.contrast_tau)
 
