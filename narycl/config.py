@@ -30,6 +30,7 @@ class TrainConfig:
     samples_per_label: tp.Optional[int] = None
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
     contrast_kind: tp.Optional[ContrastKind] = None
+    contrast_tau: float = 0.1
     # Only if using NARYMSD loss
     nary_contrast_strategy: str = "parallel"
     # By default 0.5 if using both recon + contrast

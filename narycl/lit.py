@@ -235,13 +235,17 @@ def run_lit_training(
 
     # Loss functions
     if config.contrast_kind is ContrastKind.SUPCON:
-        contrast_loss: tp.Optional[torch.nn.Module] = SupConLoss()
+        contrast_loss: tp.Optional[torch.nn.Module] = SupConLoss(
+            tau=config.contrast_tau
+        )
         tags.append("supcon-contrast")
     elif config.contrast_kind is ContrastKind.NARYMSD:
-        contrast_loss = NaryMsdLoss(strat=config.nary_contrast_strategy)
+        contrast_loss = NaryMsdLoss(
+            tau=config.contrast_tau, strat=config.nary_contrast_strategy
+        )
         tags.append("narymsd-contrast")
     elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
-        contrast_loss = NaryMsdNormLoss()
+        contrast_loss = NaryMsdNormLoss(tau=config.contrast_tau)
         tags.append("narymsd-contrast")
     else:
         contrast_loss = None

@@ -506,6 +506,10 @@ def train(
             case_sensitive=False,
         ),
     ] = None,
+    contrast_tau: tpx.Annotated[
+        float,
+        Option("--tau"),
+    ] = 0.1,
     nary_contrast_strategy: tp.Annotated[
         str,
         Option(
@@ -631,6 +635,7 @@ def train(
         ds_vocab=ds_vocab,
         device=device,
         amp=amp,
+        contrast_tau=contrast_tau,
         layer_num=layer_num,
         model_dim=model_dim,
         upsample_dim=upsample_dim,
