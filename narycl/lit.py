@@ -13,6 +13,7 @@ from lightning.pytorch.utilities.types import OptimizerLRScheduler
 from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger, WandbLogger
 from lightning.pytorch.callbacks import Callback, ModelCheckpoint
 from lightning import Trainer, LightningModule
+import wandb
 
 from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
@@ -121,6 +122,15 @@ class LitAutoenc(LightningModule):
     ) -> Tensor:
         logits, latent = self.eval_on_batch(batch)
         loss = self.loss(logits, latent, batch)
+        if torch.isnan(loss["total_loss"]):
+            if wandb.run is not None:
+                wandb.alert(  # type: ignore
+                    title="Loss is NaN",
+                    text=f"Loss became NaN at step {self.global_step}",
+                    level=wandb.AlertLevel.ERROR,  # type: ignore
+                )
+            self.log_dict(loss)
+            raise RuntimeError("Stopping training, Loss is NaN")
         self.log_dict(loss)
         return loss["total_loss"]
 
