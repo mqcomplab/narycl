@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader
 from torch.nn import CrossEntropyLoss
 from torch.optim.lr_scheduler import StepLR
 from torch.amp import autocast, GradScaler
+import wandb
 from tqdm import tqdm
 
 from narycl.rnn_autoenc import RnnAutoenc, Autoenc
@@ -139,6 +140,14 @@ def run_training(
                 # Combine losses
                 recon_factor, contrast_factor = config.get_recon_and_contrast_factors()
                 loss = recon_factor * recon_loss + contrast_factor * contrast_loss
+                if torch.isnan(loss):
+                    if wandb.run is not None:
+                        wandb.alert(  # type: ignore
+                            title="Loss is NaN",
+                            text="Loss became NaN",
+                            level=wandb.AlertLevel.ERROR,  # type: ignore
+                        )
+                    raise RuntimeError("Stopping training, Loss is NaN")
 
             scaler.scale(loss).backward()
             scaler.step(opt)
