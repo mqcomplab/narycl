@@ -32,7 +32,11 @@ def calc_dist_prop_corr(
             props = torch.zeros((smiles_num, prop_num), device=device)
             latents = torch.zeros((smiles_num, model.latent_dim), device=device)
             for i, smi in tqdm(
-                enumerate(df["smiles"]), total=len(df), desc=f"Sample {j}"
+                enumerate(df["smiles"]),
+                total=len(df),
+                desc=f"Calculating Dist-Prop corr. sample {j+1}/{repeats}",
+                leave=False,
+                position=0,
             ):
                 tkns = tokenizer.tokenize_one(smi).to(device)
                 latents[i, :] = model.encode(tkns)

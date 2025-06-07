@@ -68,6 +68,16 @@ class LogInterpol(Callback):
         tani_dists, discarded = calc_group_midpoint_tanimoto_distances(
             model, self._samples, self._temperature
         )
+        kept = len(list(itertools.chain.from_iterable(tani_dists.values()))) // 2
+        total = discarded + kept
+        df = pd.DataFrame(
+            {
+                "Coeff": ["Total", "Discarded", "Kept"],
+                "Num": [total, discarded, kept],
+                "Percent": [100.0, discarded / total, kept / total],
+            }
+        )
+        wandb.log({"TaniDistsToMidpoint/nums": wandb.Table(dataframe=df)})
 
         values = np.concatenate(tuple(tani_dists.values()))
         labels = list(
@@ -75,14 +85,13 @@ class LogInterpol(Callback):
         )
         df = pd.DataFrame({"label": labels, "value": values})
         title = "Tanimoto Distances to Midpoint Interpolants"
-        table = wandb.Table(dataframe=df)
         custom_chart = wandb.plot.plot_table(
-            data_table=table,
-            vega_spec_name="comparisons/boxplot/v0",
-            fields={"label": "label", "value": "value"},
+            data_table=wandb.Table(dataframe=df),
+            vega_spec_name="comparisons/boxplot/v1",
+            fields={"label": "label", "value": "value", "ylabel": "Tanimoto Distance"},
             string_fields={"title": title},
         )
-        wandb.log({"TaniDistsToMidpoint/table": custom_chart})
+        wandb.log({"TaniDistsToMidpoint/boxplots": custom_chart})
 
 
 class LogDistPropCorr(Callback):
@@ -118,8 +127,12 @@ class LogDistPropCorr(Callback):
         table = wandb.Table(dataframe=df)
         custom_chart = wandb.plot.plot_table(
             data_table=table,
-            vega_spec_name="comparisons/boxplot/v0",
-            fields={"label": "label", "value": "value"},
+            vega_spec_name="comparisons/boxplot/v1",
+            fields={
+                "label": "label",
+                "value": "value",
+                "ylabel": "Spearman Correlation",
+            },
             string_fields={"title": title},
         )
         wandb.log({"DistProp/table": custom_chart})
@@ -434,6 +447,7 @@ def run_lit_training(
         enable_version_counter=False,
     )
     save_config = SaveConfig(config)
+    wandb_log_interpol = LogInterpol(samples=config.interpol_samples_num)
     wandb_log_dist_ged_corr = LogDistGedCorr(config.dist_ged_smiles_num, ged_num=5)
     wandb_log_dist_prop_corr = LogDistPropCorr(config.dist_prop_smiles_num, repeats=10)
     callbacks: tp.List[Callback] = [
@@ -442,6 +456,7 @@ def run_lit_training(
         save_config,
         wandb_log_dist_ged_corr,
         wandb_log_dist_prop_corr,
+        wandb_log_interpol,
     ]
     trainer = Trainer(
         default_root_dir=config.out_path,
