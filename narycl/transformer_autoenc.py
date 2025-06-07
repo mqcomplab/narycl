@@ -25,8 +25,15 @@ class TransformerAutoenc(Autoenc):
         normalize: bool = True,
         upsample_dim: int = 4,
         position: str = "learnable",
+        zerofill_mem: bool = True,
     ) -> None:
         super().__init__(vocab)
+        if not zerofill_mem:
+            warnings.warn(
+                "Not zero-filling memory. "
+                "This is incorrect behavior and should not be used for new models"
+            )
+        self._zerofill_mem = zerofill_mem
         self._teacher_forcing = True
         self._embedder = Embedding.from_vocab(self._vocab, model_dim, position=position)
         encoder_layer = torch.nn.TransformerEncoderLayer(
@@ -71,6 +78,7 @@ class TransformerAutoenc(Autoenc):
             upsample_dim=config.upsample_dim,
             head_num=config.head_num,
             dropout=config.dropout,
+            zerofill_mem=config.zerofill_mem,
         )
 
     @property
@@ -107,7 +115,11 @@ class TransformerAutoenc(Autoenc):
 
     def encode_embeddings_to_memory(self, x: Tensor) -> Tensor:
         pad_mask = (x == 0.0).all(-1)
-        return self._encoder(x, src_key_padding_mask=pad_mask)
+        memory = self._encoder(x, src_key_padding_mask=pad_mask)
+        # Padding positions are zeroed for correct averaging
+        if self._zerofill_mem:
+            memory.masked_fill_(pad_mask.unsqueeze(-1), 0.0)
+        return memory
 
     def bottleneck(self, memory: Tensor) -> Tensor:
         # Average pooling of projection
