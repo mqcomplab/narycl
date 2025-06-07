@@ -417,9 +417,13 @@ def train(
         ),
     ] = None,
     log_wandb: tpx.Annotated[
-        bool,
-        Option("--wandb/--no-wandb"),
-    ] = False,
+        tp.Optional[bool],
+        Option(
+            "--wandb/--no-wandb",
+            help="Log to wandb. Default is True unless in a debug run",
+            show_default=False,
+        ),
+    ] = None,
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
@@ -435,7 +439,16 @@ def train(
     # similar to Huggingface PreTrainedConfig
     use_auto_mixed_precision: tpx.Annotated[
         tp.Optional[bool],
-        Option("-a/-A", "--amp/--no-amp", help="Train with automatic mixed precision"),
+        Option(
+            "-a/-A",
+            "--amp/--no-amp",
+            help=(
+                "Train with automatic mixed precision."
+                " Default is True if compute capability > 7"
+                " (which implies Tensor Cores are present)"
+            ),
+            show_default=False,
+        ),
     ] = None,
     dist_ged_smiles_num: tpx.Annotated[
         int,
@@ -575,6 +588,10 @@ def train(
         dist_ged_smiles_num = 100
         dist_prop_smiles_num = 20
         interpol_samples_num = 2
+        if log_wandb is None:
+            log_wandb = False
+    if log_wandb is None:
+        log_wandb = True
 
     if not name:
         name = model_kind
@@ -587,6 +604,7 @@ def train(
         send_to_scheduler("hpg", gpu, name, unique_id)
         sys.exit(0)
 
+    # Lightning already prints a useful message if this is enabled in the Trainer
     if use_auto_mixed_precision is None:
         if torch.cuda.is_available():
             has_tensor_cores = torch.cuda.get_device_capability()[0] >= 7
