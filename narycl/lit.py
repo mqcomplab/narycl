@@ -101,8 +101,7 @@ class LogDistGedCorr(Callback):
             return
         model = pl_module.model
         data = calc_dist_ged_corr(model, self._ged_num, "euclidean", self._smiles_num)
-        # Iterate in reverse order for nicer wandb logging
-        for j in reversed(range(self._ged_num)):
+        for j in range(self._ged_num):
             dists = data.dists[:, j]
             name = "dists"
             title = f"{j + 1}-ged"
