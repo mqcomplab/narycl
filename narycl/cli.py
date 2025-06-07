@@ -565,7 +565,7 @@ def train(
         out_path.mkdir(exist_ok=True)
         dist_ged_smiles_num = 100
         dist_prop_smiles_num = 20
-        interpol_samples_num = 10
+        interpol_samples_num = 3
 
     if not name:
         name = model_kind
