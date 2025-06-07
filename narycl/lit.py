@@ -88,8 +88,8 @@ class LogInterpol(Callback):
         title = "Tanimoto Distances to Midpoint Interpolants"
         custom_chart = wandb.plot.plot_table(
             data_table=wandb.Table(dataframe=df),
-            vega_spec_name="comparisons/boxplot/v0",
-            fields={"label": "label", "value": "value"},
+            vega_spec_name="comparisons/boxplot/v1",
+            fields={"label": "label", "value": "value", "ylabel": "Tanimoto Distance"},
             string_fields={"title": title},
         )
         wandb.log({"TaniDistsToMidpoint/boxplots": custom_chart})
@@ -128,8 +128,12 @@ class LogDistPropCorr(Callback):
         table = wandb.Table(dataframe=df)
         custom_chart = wandb.plot.plot_table(
             data_table=table,
-            vega_spec_name="comparisons/boxplot/v0",
-            fields={"label": "label", "value": "value"},
+            vega_spec_name="comparisons/boxplot/v1",
+            fields={
+                "label": "label",
+                "value": "value",
+                "ylabel": "Spearman Correlation",
+            },
             string_fields={"title": title},
         )
         wandb.log({"DistProp/table": custom_chart})
