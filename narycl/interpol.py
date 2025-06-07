@@ -39,31 +39,32 @@ def smiles_midpoint_interpolant(
 ) -> str:
     if tokenizer is None:
         tokenizer = model.get_tokenizer()
-    device = next(model.parameters()).device
-    z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
-    z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
-    z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
+    device = model.device
+    with torch.no_grad():
+        z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
+        z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
+        z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
 
-    deterministic = samples == 0
-    if samples == 0:
-        samples = 1
-    smis_mid = []
-    for _ in range(samples):
-        if deterministic:
-            tkns_mid = model.decode(z_mid)  # Deterministic greedy decoding
-        else:
-            tkns_mid = model.decode(z_mid, strat="sample", temperature=temperature)
-        try:
-            smi_mid = tokenizer.detokenize_one(tkns_mid)
-        except TokensParseError:
-            continue
-        if discard_invalid_smiles:
-            RDLogger.DisableLog("rdApp.*")  # type: ignore
-            mol = Chem.MolFromSmiles(smi_mid)
-            RDLogger.EnableLog("rdApp.*")  # type: ignore
-            if mol is None:
+        deterministic = samples == 0
+        if samples == 0:
+            samples = 1
+        smis_mid = []
+        for _ in range(samples):
+            if deterministic:
+                tkns_mid = model.decode(z_mid)  # Deterministic greedy decoding
+            else:
+                tkns_mid = model.decode(z_mid, strat="sample", temperature=temperature)
+            try:
+                smi_mid = tokenizer.detokenize_one(tkns_mid)
+            except TokensParseError:
                 continue
-        smis_mid.append(smi_mid)
+            if discard_invalid_smiles:
+                RDLogger.DisableLog("rdApp.*")  # type: ignore
+                mol = Chem.MolFromSmiles(smi_mid)
+                RDLogger.EnableLog("rdApp.*")  # type: ignore
+                if mol is None:
+                    continue
+            smis_mid.append(smi_mid)
     if not smis_mid:
         return ""
     smis_mid_arr, counts = np.unique(smis_mid, return_counts=True)

@@ -1,6 +1,7 @@
 r"""Command line interface entrypoints"""
 
-import torch
+import re
+import socket
 import sys
 import itertools
 import numpy as np
@@ -10,6 +11,7 @@ from pathlib import Path
 import typing as tp
 from uuid import uuid4
 
+import torch
 from typer import Typer, Option, Abort
 from rdkit import Chem
 from rdkit.Chem import Draw, Descriptors
@@ -404,13 +406,24 @@ def train(
         Option("-w", "--workers"),
     ] = None,
     hpg: tpx.Annotated[
-        bool,
-        Option("--hpg/--no-hpg"),
-    ] = False,
+        tp.Optional[bool],
+        Option(
+            "--hpg/--no-hpg",
+            help=(
+                "Whether to send to the HPG slurm scheduler."
+                r" By default set to True in hostnames matching 'login\d*\.ufhpc'"
+            ),
+            show_default=False,
+        ),
+    ] = None,
     log_wandb: tpx.Annotated[
-        bool,
-        Option("--wandb/--no-wandb"),
-    ] = False,
+        tp.Optional[bool],
+        Option(
+            "--wandb/--no-wandb",
+            help="Log to wandb. Default is True unless in a debug run",
+            show_default=False,
+        ),
+    ] = None,
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
@@ -424,10 +437,19 @@ def train(
     ] = None,
     # TODO: Separate arch options somehow, maybe pass a config json file for the model
     # similar to Huggingface PreTrainedConfig
-    amp: tpx.Annotated[
-        bool,
-        Option("-a/-A", "--amp/--no-amp", help="Train with automatic mixed precision"),
-    ] = False,
+    use_auto_mixed_precision: tpx.Annotated[
+        tp.Optional[bool],
+        Option(
+            "-a/-A",
+            "--amp/--no-amp",
+            help=(
+                "Train with automatic mixed precision."
+                " Default is True if compute capability > 7"
+                " (which implies Tensor Cores are present)"
+            ),
+            show_default=False,
+        ),
+    ] = None,
     dist_ged_smiles_num: tpx.Annotated[
         int,
         Option("--dist-ged-smiles-num"),
@@ -538,14 +560,14 @@ def train(
         ),
     ] = None,
     f32_precision: tpx.Annotated[
-        str,
+        tp.Optional[str],
         Option(
             "--f32-prec",
             help="Float32 precision (highest|high|medium)."
             " Highest uses F32. High uses TF32."
             " Medium uses BF16 if an algorithm for fast computation is available",
         ),
-    ] = "highest",
+    ] = None,
     use_lightning: tpx.Annotated[
         bool,
         Option("--lightning/--no-lightning"),
@@ -565,21 +587,35 @@ def train(
         out_path.mkdir(exist_ok=True)
         dist_ged_smiles_num = 100
         dist_prop_smiles_num = 20
-        interpol_samples_num = 3
+        interpol_samples_num = 2
+        if log_wandb is None:
+            log_wandb = False
+    if log_wandb is None:
+        log_wandb = True
 
     if not name:
         name = model_kind
 
     # TODO: Remove duplicated code,
+    if hpg is None:
+        hpg = re.match(r"login\d*\.ufhpc", socket.gethostname()) is not None
+
     if hpg:
         send_to_scheduler("hpg", gpu, name, unique_id)
         sys.exit(0)
 
-    if f32_precision:
+    # Lightning already prints a useful message if this is enabled in the Trainer
+    if use_auto_mixed_precision is None:
+        if torch.cuda.is_available():
+            has_tensor_cores = torch.cuda.get_device_capability()[0] >= 7
+            use_auto_mixed_precision = has_tensor_cores
+        else:
+            use_auto_mixed_precision = False
+
+    if f32_precision is not None:
         torch.set_float32_matmul_precision(f32_precision)
 
     if device is None:
-
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
     model_kind = model_kind.lower()
@@ -610,7 +646,7 @@ def train(
         ds_id=ds_id,
         ds_vocab=ds_vocab,
         device=device,
-        amp=amp,
+        amp=use_auto_mixed_precision,
         contrast_tau=contrast_tau,
         layer_num=layer_num,
         model_dim=model_dim,
@@ -643,8 +679,7 @@ def train(
             result = run_training(config)
         except KeyboardInterrupt as e:
             print("Training interrupted, saving model and exiting")
-            # NOTE: This is an ugly hack for rapid iteration for now, must improve
-            # later with lightning integration
+            # NOTE: This is an ugly hack for rapid iteration
             # Get previous frame
             _vars = e.__traceback__.tb_next.tb_frame.f_locals  # type: ignore
             result = (_vars["model"], {"losses": _vars["losses"]}, _vars["config"])
