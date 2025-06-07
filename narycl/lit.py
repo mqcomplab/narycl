@@ -75,7 +75,7 @@ class LogInterpol(Callback):
             {
                 "Coeff": ["Total", "Discarded", "Kept"],
                 "Num": [total, discarded, kept],
-                "Percent": [100.0, discarded / total, kept / total]
+                "Percent": [100.0, discarded / total, kept / total],
             }
         )
         wandb.log({"TaniDistsToMidpoint/nums": wandb.Table(dataframe=df)})

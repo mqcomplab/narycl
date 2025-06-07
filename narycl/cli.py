@@ -436,7 +436,10 @@ def train(
         int,
         Option("--dist-prop-smiles-num"),
     ] = 2000,
-    interpol_samples_num: tpx.Annotated[int, Option("--interpol-samples-num"),] = 100,
+    interpol_samples_num: tpx.Annotated[
+        int,
+        Option("--interpol-samples-num"),
+    ] = 100,
     max_epochs: tp.Annotated[
         int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
     ] = 400,
