@@ -102,6 +102,7 @@ class Ecfp4TanimotoCalculator:
         samples: int = 100,
         temperature: float = 1.0,
         discard_invalid_midpoints: bool = True,
+        group_name: str = "SMILES",
         allow_auto_interpolant: bool = False,
         verbose: bool = True,
     ) -> tp.Tuple[tp.List[SmilesTriple], int]:
@@ -118,7 +119,7 @@ class Ecfp4TanimotoCalculator:
         for smi0, smi1 in tqdm(
             combinations,
             total=len(combinations),
-            desc="Calculating interpolants",
+            desc=f"Calculating interpolants for {group_name}",
             disable=not verbose,
             position=0,
             leave=False,
@@ -161,7 +162,8 @@ def calc_group_midpoint_tanimoto_distances(
     calc = Ecfp4TanimotoCalculator()
     tani_dists: tp.Dict[str, tp.List[float]] = {k: [] for k in molecule_groups}
     discarded = 0
-    for name, group in MOLECULE_GROUPS.items():
+    group_num = len(molecule_groups)
+    for i, (name, group) in enumerate(molecule_groups.items()):
         smiles = list(group.values())
         triples, invalid_num = calc.pairwise_midpoint_distances(
             model,
@@ -169,6 +171,7 @@ def calc_group_midpoint_tanimoto_distances(
             samples=samples,
             temperature=temperature,
             discard_invalid_midpoints=discard_invalid_midpoints,
+            group_name=f"{name} ({i+1}/{group_num})",
         )
         discarded += invalid_num
         for t in triples:

@@ -68,8 +68,7 @@ class LogInterpol(Callback):
         tani_dists, discarded = calc_group_midpoint_tanimoto_distances(
             model, self._samples, self._temperature
         )
-
-        kept = len(tani_dists) // 2
+        kept = len(list(itertools.chain.from_iterable(tani_dists.values()))) // 2
         total = discarded + kept
         df = pd.DataFrame(
             {
