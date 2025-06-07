@@ -436,6 +436,7 @@ def train(
         int,
         Option("--dist-prop-smiles-num"),
     ] = 2000,
+    interpol_samples_num: tpx.Annotated[int, Option("--interpol-samples-num"),] = 100,
     max_epochs: tp.Annotated[
         int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
     ] = 400,
@@ -561,6 +562,7 @@ def train(
         out_path.mkdir(exist_ok=True)
         dist_ged_smiles_num = 100
         dist_prop_smiles_num = 20
+        interpol_samples_num = 10
 
     if not name:
         name = model_kind
@@ -615,6 +617,7 @@ def train(
         dropout=dropout,
         dist_ged_smiles_num=dist_ged_smiles_num,
         dist_prop_smiles_num=dist_prop_smiles_num,
+        interpol_samples_num=interpol_samples_num,
         model_kind=model_kind,
         max_epochs=max_epochs,
         batch_size=batch_size,
