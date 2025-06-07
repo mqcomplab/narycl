@@ -1,0 +1,108 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v4.json",
+  "description": "A simple box plot",
+  "data": {
+    "name": "wandb"
+  },
+  "transform": [
+    {
+      "calculate": "if('${field:groupKeys}' === ''  || datum['${field:groupKeys}'] === '', false, true)",
+      "as": "grouped"
+    },
+    {
+      "calculate": "if('${field:groupKeys}' === ''  || datum['${field:groupKeys}'] === '', datum.name, datum['${field:groupKeys}'])",
+      "as": "newGroupKeys"
+    },
+    {
+      "calculate": "if('${field:groupKeys}' === ''  || datum['${field:groupKeys}'] === '', datum.color, datum['${field:groupKeys}'])",
+      "as": "color"
+    },
+  {
+    "aggregate": [
+      {
+      "op" : "average",
+      "field": "${field:value}",
+      "as": "${field:value}"
+      }
+    ],
+    "groupby": ["${field:label}", "newGroupKeys", "color", "grouped"]
+  }
+  ],
+  "title": "${string:title}",
+  "layer": [
+    {
+      "transform": [
+        {"filter": "datum.grouped === false"}
+      ],
+      "mark": {
+        "type": "bar",
+        "tooltip": {
+          "content": "data"
+        }
+      },
+      "encoding": {
+        "x": {
+          "field": "${field:value}",
+          "type": "quantitative",
+          "stack": null
+        },
+        "y": {
+          "field": "${field:label}",
+          "type": "nominal"
+        }, "yOffset": {"field": "newGroupKeys"},
+        "color": {
+          "type": "nominal",
+          "field": "newGroupKeys",
+          "scale": {
+            "range": {
+              "field": "color"
+            }
+          },
+          "legend": {"title": null}
+        },
+        "opacity": {
+          "value": 0.6
+        }
+      }
+    },
+    {
+      "transform": [
+        {"filter": "datum.grouped === true"}
+      ],
+      "mark": {
+        "type": "bar",
+        "tooltip": {
+          "content": "data"
+        }
+      },
+      "encoding": {
+        "x": {
+          "field": "${field:value}",
+          "type": "quantitative",
+          "stack": false
+        },
+        "y": {
+          "field": "${field:label}",
+          "type": "nominal"
+        },
+        "yOffset": {"field": "newGroupKeys"},
+
+        "color": {
+          "field": "newGroupKeys",
+          "type": "nominal",
+          "scale": {"range": "category"},
+          "legend": {"title": null}
+        },
+        "opacity": {
+          "value": 0.6
+        }
+      }
+    }
+  ],
+  "resolve": {"scale": {"color": "independent"}}
+}
+
+
+
+
+
