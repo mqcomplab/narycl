@@ -23,8 +23,6 @@ from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.config import TrainConfig
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
-from narycl.dist_ged_corr import calc_dist_ged_corr
-from narycl.dist_prop_corr import calc_dist_prop_corr
 from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
@@ -32,6 +30,9 @@ from narycl.loss import (
     ContrastKind,
     ReconKind,
 )
+from narycl.dist_ged_corr import calc_dist_ged_corr
+from narycl.dist_prop_corr import calc_dist_prop_corr
+from narycl.interpol import calc_group_midpoint_tanimoto_distances
 
 
 class SaveConfig(Callback):
@@ -46,6 +47,42 @@ class SaveConfig(Callback):
     def on_train_start(self, trainer: Trainer, pl_module: LightningModule) -> None:
         path = Path(trainer.default_root_dir, "config.json").resolve()
         self._config.to_json_file(path)
+
+
+class LogInterpol(Callback):
+    r"""Save midpoint interpolants"""
+
+    def __init__(
+        self,
+        samples: int = 100,
+        temperature: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self._samples = samples
+        self._temperature = temperature
+
+    def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        if wandb.run is None:
+            return
+        model = pl_module.model
+        tani_dists, discarded = calc_group_midpoint_tanimoto_distances(
+            model, self._samples, self._temperature
+        )
+
+        values = np.concatenate(tuple(tani_dists.values()))
+        labels = list(
+            itertools.chain.from_iterable([k] * len(v) for k, v in tani_dists.items())
+        )
+        df = pd.DataFrame({"label": labels, "value": values})
+        title = "Tanimoto Distances to Midpoint Interpolants"
+        table = wandb.Table(dataframe=df)
+        custom_chart = wandb.plot.plot_table(
+            data_table=table,
+            vega_spec_name="comparisons/boxplot/v0",
+            fields={"label": "label", "value": "value"},
+            string_fields={"title": title},
+        )
+        wandb.log({"TaniDistsToMidpoint/table": custom_chart})
 
 
 class LogDistPropCorr(Callback):
