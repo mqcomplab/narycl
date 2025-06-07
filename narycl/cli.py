@@ -25,7 +25,6 @@ from narycl.loss import ContrastKind, ReconKind
 from narycl.train import run_training, save_training_result
 from narycl.config import TrainConfig
 from narycl.lit import run_lit_training
-from narycl.utils import Ecfp4TanimotoCalculator
 from narycl.data import SmilesDataset
 from narycl.data.mutations import (
     SmilesMutator,
@@ -37,6 +36,10 @@ from narycl.data.mutations import (
 # Reproduce SALSA figures
 from narycl.dist_ged_corr import calc_dist_ged_corr, make_dist_hists
 from narycl.dist_prop_corr import calc_dist_prop_corr
+from narycl.interpol import (
+    calc_group_midpoint_tanimoto_distances,
+    Ecfp4TanimotoCalculator,
+)
 
 
 app = Typer()
@@ -322,6 +325,43 @@ def autoenc(
         print(f"{smi} {smi_re}")
 
 
+@app.command("midpoint-groups")
+def midpoint_groups(
+    path: tpx.Annotated[
+        Path,
+        Option(..., "-m", "--model", show_default=False),
+    ],
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    temperature: tpx.Annotated[
+        float,
+        Option("-t", "--temperature"),
+    ] = 0.1,
+    samples: tpx.Annotated[
+        int,
+        Option("-s", "--samples"),
+    ] = 100,
+) -> None:
+    model = load_model(path, device)
+    tani_dists, discarded = calc_group_midpoint_tanimoto_distances(
+        model, samples, temperature
+    )
+    fig, ax = plt.subplots()
+    ax.boxplot(tuple(tani_dists.values()), tick_labels=tuple(tani_dists.keys()))
+    ax.set_ylabel(r"Endpoint-Midpoiont Tanimoto distance")
+    all_values = np.array(list(itertools.chain.from_iterable(tani_dists.values())))
+    mean = np.nanmean(all_values)
+    std = np.nanstd(all_values)
+    console.print(
+        f"Out of {len(all_values) // 2 + discarded} midpoints:"
+        f" - discarded {discarded}"
+        f" - kept {len(all_values) // 2}"
+    )
+    console.print(f"Overall Tanimoto Dist: {mean:.3f} ± {std:.3f}")
+    plt.show()
+
+
 @app.command()
 def midpoint(
     path: tpx.Annotated[
@@ -342,9 +382,10 @@ def midpoint(
         raise ValueError("At least one smile must be passed")
 
     model = load_model(path, device)
-    device = model.device
     calc = Ecfp4TanimotoCalculator()
-    triples = calc.pairwise_midpoint_distances(model, smiles)
+    triples, _ = calc.pairwise_midpoint_distances(
+        model, smiles, discard_invalid_midpoints=False
+    )
     for t in triples:
         print(t.left, t.mid if t.mid else "(not found)", t.right)
         print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)

@@ -1,3 +1,5 @@
+r"""Calculation of midpoint interpolants"""
+
 import dataclasses
 import itertools
 import numpy as np
@@ -8,48 +10,11 @@ from torch import Tensor
 from torch.nn.functional import cosine_similarity
 from rdkit import Chem, RDLogger
 from rdkit.Chem import rdFingerprintGenerator, DataStructs
+from tqdm import tqdm
 
+from narycl.constants import MOLECULE_GROUPS
 from narycl.autoenc import Autoenc
-from narycl.data.tokenizer import Tokenizer
-from narycl.data.descriptors import make_descriptor_array, DEFAULT_DELTAPROP
-
-
-@dataclasses.dataclass
-class SmilesPair:
-    smi0: str
-    smi1: str
-    dist: float
-    property_dists: tp.Dict[str, float]
-
-
-# TODO: Investigate using cosine similarity instead of euclidean distance
-def pairwise_property_comparison(
-    model: Autoenc,
-    smiles: tp.Sequence[str],
-    properties: tp.Sequence[str] = tuple(DEFAULT_DELTAPROP),
-    tokenizer: tp.Optional[Tokenizer] = None,
-) -> tp.List[SmilesPair]:
-    device = next(model.parameters()).device
-    if tokenizer is None:
-        tokenizer = model.get_tokenizer()
-    pairs = []
-    for smi0, smi1 in itertools.combinations(smiles, 2):
-        props0 = torch.from_numpy(make_descriptor_array(smi0, properties))
-        props1 = torch.from_numpy(make_descriptor_array(smi1, properties))
-        property_dist = torch.abs(props0 - props1)
-
-        z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
-        z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
-        dist = torch.linalg.norm(z0 - z1, p=2)
-
-        pair = SmilesPair(
-            smi0,
-            smi1,
-            dist,
-            property_dists={k: v.item() for k, v in zip(properties, property_dist)},
-        )
-        pairs.append(pair)
-    return pairs
+from narycl.data.tokenizer import Tokenizer, TokensParseError
 
 
 # Spherical linear interpolation in N-dimensional space
@@ -61,8 +26,8 @@ def slerp(z0: Tensor, z1: Tensor, t: float) -> Tensor:
 
 
 # Get the smiles midpoint between 2 smiles strings
-# TODO: Improve implementation, reduce code duplication and improve handling of
-# generation of invalid smiles. Explore what to do in these cases.
+# Passing samples = 0 performs deterministic greedy decoding (disregards T)
+# TODO: Improve handling of generation of invalid smiles. Explore what to do
 def smiles_midpoint_interpolant(
     model: Autoenc,
     smi0: str,
@@ -75,36 +40,34 @@ def smiles_midpoint_interpolant(
     if tokenizer is None:
         tokenizer = model.get_tokenizer()
     device = next(model.parameters()).device
-
     z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
     z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
     z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
+
+    deterministic = samples == 0
     if samples == 0:
-        # Use deterministic greedy decoding
-        tkns_mid = model.decode(z_mid)
-        smi_mid = tokenizer.detokenize_one(tkns_mid)
+        samples = 1
+    smis_mid = []
+    for _ in range(samples):
+        if deterministic:
+            tkns_mid = model.decode(z_mid)  # Deterministic greedy decoding
+        else:
+            tkns_mid = model.decode(z_mid, strat="sample", temperature=temperature)
+        try:
+            smi_mid = tokenizer.detokenize_one(tkns_mid)
+        except TokensParseError:
+            continue
         if discard_invalid_smiles:
             RDLogger.DisableLog("rdApp.*")  # type: ignore
             mol = Chem.MolFromSmiles(smi_mid)
             RDLogger.EnableLog("rdApp.*")  # type: ignore
             if mol is None:
-                return ""
-    else:
-        smis_mid = []
-        for _ in range(samples):
-            tkns_mid = model.decode(z_mid, strat="sample", temperature=temperature)
-            smi_mid = tokenizer.detokenize_one(tkns_mid)
-            if discard_invalid_smiles:
-                RDLogger.DisableLog("rdApp.*")  # type: ignore
-                mol = Chem.MolFromSmiles(smi_mid)
-                RDLogger.EnableLog("rdApp.*")  # type: ignore
-                if mol is None:
-                    continue
-            smis_mid.append(smi_mid)
-        if not smis_mid:
-            return ""
-        smis_mid_arr, counts = np.unique(smis_mid, return_counts=True)
-        smi_mid = smis_mid_arr[np.argmax(counts)].item()
+                continue
+        smis_mid.append(smi_mid)
+    if not smis_mid:
+        return ""
+    smis_mid_arr, counts = np.unique(smis_mid, return_counts=True)
+    smi_mid = smis_mid_arr[np.argmax(counts)].item()
     return smi_mid
 
 
@@ -138,8 +101,10 @@ class Ecfp4TanimotoCalculator:
         tokenizer: tp.Optional[Tokenizer] = None,
         samples: int = 100,
         temperature: float = 1.0,
+        discard_invalid_midpoints: bool = True,
         allow_auto_interpolant: bool = False,
-    ) -> tp.List[SmilesTriple]:
+        verbose: bool = True,
+    ) -> tp.Tuple[tp.List[SmilesTriple], int]:
         # NOTE: This raises if the midpoint smiles decodes to a non-molecule
         if len(smis) != len(set(smis)):
             raise ValueError("Repeated values not allowed in smiles")
@@ -148,7 +113,16 @@ class Ecfp4TanimotoCalculator:
         if tokenizer is None:
             tokenizer = model.get_tokenizer()
         triples: tp.List[SmilesTriple] = []
-        for smi0, smi1 in itertools.combinations(smis, 2):
+        combinations = list(itertools.combinations(smis, 2))
+        invalid_num = 0
+        for smi0, smi1 in tqdm(
+            combinations,
+            total=len(combinations),
+            desc="Calculating interpolants",
+            disable=not verbose,
+            position=0,
+            leave=False,
+        ):
             smi_mid = smiles_midpoint_interpolant(
                 model,
                 smi0,
@@ -164,7 +138,40 @@ class Ecfp4TanimotoCalculator:
                 dist_0_mid = self.distance(smi0, smi_mid)
                 dist_1_mid = self.distance(smi1, smi_mid)
             else:
+                invalid_num += 1
+                if discard_invalid_midpoints:
+                    continue
                 dist_0_mid = 1.0
                 dist_1_mid = 1.0
             triples.append(SmilesTriple(smi0, smi_mid, smi1, dist_0_mid, dist_1_mid))
-        return triples
+        return triples, invalid_num
+
+
+def calc_group_midpoint_tanimoto_distances(
+    model: Autoenc,
+    samples: int = 100,
+    temperature: float = 0.1,
+    molecule_groups: tp.Optional[tp.Dict[str, tp.Dict[str, str]]] = None,
+    discard_invalid_midpoints: bool = True,
+) -> tp.Tuple[tp.Dict[str, tp.List[float]], int]:
+    if molecule_groups is None:
+        # By default there are 50 combinations, with 2 distances each
+        molecule_groups = MOLECULE_GROUPS
+
+    calc = Ecfp4TanimotoCalculator()
+    tani_dists: tp.Dict[str, tp.List[float]] = {k: [] for k in molecule_groups}
+    discarded = 0
+    for name, group in MOLECULE_GROUPS.items():
+        smiles = list(group.values())
+        triples, invalid_num = calc.pairwise_midpoint_distances(
+            model,
+            smiles,
+            samples=samples,
+            temperature=temperature,
+            discard_invalid_midpoints=discard_invalid_midpoints,
+        )
+        discarded += invalid_num
+        for t in triples:
+            tani_dists[name].append(t.left_mid_tanimoto_dist)
+            tani_dists[name].append(t.right_mid_tanimoto_dist)
+    return tani_dists, discarded

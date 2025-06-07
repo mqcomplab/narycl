@@ -1,41 +1,42 @@
 r"""Atomic constants and symbols"""
 
-# TODO: Double check that all these smiles correspond to the compounds, and
-# that the compounds are representative of the classes
-AMPHETAMINES = {
-    "Amphetamine": "CC(N)Cc1ccccc1 ",
-    "Methamphetamine": "CN[C@@H](C)Cc1ccccc1 ",
-    "MDMA": "CNC(C)Cc1ccc2c(c1)OCO2 ",
-    "Lisdexamphetamine": "C[C@@H](Cc1ccccc1)NC(=O)CCCN ",
-    "Methylphenidate": "COC(=O)C(c1ccccc1)C1CCCCN1 ",
-}
-CATHINONES = {
-    "Cathinone": "CC(N)C(=O)c1ccccc1 ",
-    "Mephedrone": "CNC(C)C(=O)c1ccc(C)cc1 ",
-    "Methylone": "CNC(C)C(=O)c1ccc2c(c1)OCO2 ",
-    "MDPV": "CCCC(C(=O)c1ccc2c(c1)OCO2)N1CCCC1 ",
-    "alpha-PVP": "CCCC(C(=O)c1ccccc1)N1CCCC1 ",
-}
-GABAPENTINOIDS = {
-    "Gabapentin": "NCC1(CC(=O)O)CCCCC1 ",
-    "Pregabalin": "CC(C)C[C@H](CN)CC(=O)O ",
-    "Mirogabalin": "CCC1=C[C@@H]2[C@H](C1)C[C@]2(CN)CC(=O)O ",
-    "Phenibut": "NCC(CC(=O)O)c1ccccc1 ",
-    "Gabapentin-Enacarbil": "CC(OC(=O)NCC1(CC(=O)O)CCCCC1)OC(=O)C(C)C ",
-}
-RACETAMS = {
-    "Piracetam": "NC(=O)CN1CCCC1=O ",
-    "Aniracetam": "COc1ccc(C(=O)N2CCCC2=O)cc1 ",
-    "Oxiracetam": "NC(=O)CN1CC(O)CC1=O ",
-    "Pramiracetam": "CC(C)N(C)C(=O)CC(=O)N1CCCC1=O ",
-    "Phenylpiracetam": "NC(=O)C(c1ccccc1)N1CCCC1=O ",
-}
-SEROTONINERGICS = {
-    "Fluoxetine": "CNCCC(Oc1ccccc1)c1ccc(C(F)(F)F)cc1 ",
-    "Psilocin": "CN(C)CCc1ccc2[nH]cc(O)c2c1 ",
-    "Sumatriptan": "CNCc1ccc(NS(=O)(=O)CCN(C)C)cc1 ",
-    "Ondansetron": "Cc1c(C2=CCN(C)CC2)[nH]c2ccccc2c1=O ",
-    "Tryptophan": "N[C@H](Cc1c[nH]c2ccccc12)C(=O)O ",
+# These are all canonicalized
+MOLECULE_GROUPS = {
+    "Amphetamines": {
+        "Amphetamine": "CC(N)Cc1ccccc1",
+        "Lisdexamfetamine": "C[C@@H](Cc1ccccc1)NC(=O)[C@@H](N)CCCCN",
+        "MDMA": "CNC(C)Cc1ccc2c(c1)OCO2",
+        "Methamphetamine": "CNC(C)Cc1ccccc1",
+        "Methylphenidate": "COC(=O)C(c1ccccc1)C1CCCCN1",
+    },
+    "Cathinones": {
+        "Bupropion": "CC(NC(C)(C)C)C(=O)c1cccc(Cl)c1",
+        "Cathinone": "C[C@H](N)C(=O)c1ccccc1",
+        "MDPV": "CCCC(C(=O)c1ccc2c(c1)OCO2)N1CCCC1",
+        "Mephedrone": "CNC(C)C(=O)c1ccc(C)cc1",
+        "Methylone": "CNC(C)C(=O)c1ccc2c(c1)OCO2",
+    },
+    "Gabapentinoids": {
+        "Gabapentin": "NCC1(CC(=O)O)CCCCC1",
+        "Gabapentin-Enacarbil": "CC(OC(=O)NCC1(CC(=O)O)CCCCC1)OC(=O)C(C)C",
+        "Mirogabalin": "CCC1=CC2C(C1)C[C@@]2(CN)CC(=O)O",
+        "Phenibut": "NCC(CC(=O)O)c1ccccc1",
+        "Pregabalin": "CC(C)CC(CN)CC(=O)O",
+    },
+    "Racetams": {
+        "Aniracetam": "COc1ccc(C(=O)N2CCCC2=O)cc1",
+        "Oxiracetam": "NC(=O)CN1CC(O)CC1=O",
+        "Phenylpiracetam": "NC(=O)CN1CC(c2ccccc2)CC1=O",
+        "Piracetam": "NC(=O)CN1CCCC1=O",
+        "Pramiracetam": "CC(C)N(CCNC(=O)CN1CCCC1=O)C(C)C",
+    },
+    "Serotoninergics": {
+        "Fluoxetine": "CNCCC(Oc1ccc(C(F)(F)F)cc1)c1ccccc1",
+        "Ondansetron": "Cc1nccn1CC1CCc2c(c3ccccc3n2C)C1=O",
+        "Psilocin": "CN(C)CCc1c[nH]c2cccc(O)c12",
+        "Sumatriptan": "CNS(=O)(=O)Cc1ccc2[nH]cc(CCN(C)C)c2c1",
+        "Tryptophan": "N[C@@H](Cc1c[nH]c2ccccc12)C(=O)O",
+    },
 }
 
 ATOMIC_NUMBER = {
