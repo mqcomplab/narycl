@@ -1,0 +1,48 @@
+from numpy.typing import NDArray
+import numpy as np
+import typing as tp
+import torch
+from tqdm import tqdm
+from scipy.stats import spearmanr
+
+from narycl.data import SmilesDataset
+from narycl.data.descriptors import DEFAULT_DELTAPROP, make_descriptor_array
+from narycl.autoenc import Autoenc
+
+
+# TODO: Allow different ds-id
+# TODO: Naming inconsistent with calc_ged_...
+def calc_dist_prop_corr(
+    model: Autoenc,
+    smiles_num: int = 5000,
+    repeats: int = 10,
+    prop_names: tp.Optional[tp.Sequence[str]] = None,
+) -> tp.Dict[str, NDArray[np.float64]]:
+    if prop_names is None:
+        prop_names = sorted(DEFAULT_DELTAPROP)
+    prop_num = len(prop_names)
+    tokenizer = model.get_tokenizer()
+    device = model.device
+    src_ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
+    corrs: tp.Dict[str, tp.List[float]] = {k: [] for i, k in enumerate(prop_names)}
+    ds = src_ds.sample_num(num=smiles_num * repeats)
+    dfs = np.array_split(ds.dataframe, indices_or_sections=repeats)
+    with torch.no_grad():
+        for j, df in enumerate(dfs):
+            props = torch.zeros((smiles_num, prop_num), device=device)
+            latents = torch.zeros((smiles_num, model.latent_dim), device=device)
+            for i, smi in tqdm(
+                enumerate(df["smiles"]), total=len(df), desc=f"Sample {j}"
+            ):
+                tkns = tokenizer.tokenize_one(smi).to(device)
+                latents[i, :] = model.encode(tkns)
+                props[i, :] = torch.from_numpy(make_descriptor_array(smi, prop_names))
+            pairs = torch.triu_indices(smiles_num, smiles_num, offset=1, device=device)
+            eu_dists = torch.linalg.norm(
+                latents[pairs[0]] - latents[pairs[1]], ord=2, dim=-1
+            )
+            eu_dists = eu_dists.cpu().numpy()
+            deltaprops = (props[pairs[0]] - props[pairs[1]]).cpu().numpy()
+            for i, k in enumerate(prop_names):
+                corrs[k].append(spearmanr(eu_dists, deltaprops[:, i]).statistic)
+    return {k: np.array(v, dtype=np.float64) for k, v in corrs.items()}

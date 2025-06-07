@@ -1,5 +1,8 @@
 r"""Functions and adaptors to train with the lightning library"""
 
+import itertools
+import numpy as np
+import pandas as pd
 import warnings
 import json
 import typing as tp
@@ -20,6 +23,8 @@ from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.config import TrainConfig
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
+from narycl.dist_ged_corr import calc_dist_ged_corr
+from narycl.dist_prop_corr import calc_dist_prop_corr
 from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
@@ -41,6 +46,82 @@ class SaveConfig(Callback):
     def on_train_start(self, trainer: Trainer, pl_module: LightningModule) -> None:
         path = Path(trainer.default_root_dir, "config.json").resolve()
         self._config.to_json_file(path)
+
+
+class LogDistPropCorr(Callback):
+    r"""Save deltaprop boxplots"""
+
+    def __init__(
+        self,
+        smiles_num: int = 2000,
+        repeats: int = 10,
+        prop_names: tp.Optional[tp.Sequence[str]] = None,
+    ) -> None:
+        super().__init__()
+        self._repeats = repeats
+        self._smiles_num = smiles_num
+        self._prop_names = prop_names
+
+    def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        if wandb.run is None:
+            return
+        model = pl_module.model
+        corrs = calc_dist_prop_corr(
+            model,
+            smiles_num=self._smiles_num,
+            repeats=self._repeats,
+            prop_names=self._prop_names,
+        )
+        values = np.concatenate(tuple(corrs.values()))
+        labels = list(
+            itertools.chain.from_iterable([k] * len(v) for k, v in corrs.items())
+        )
+        df = pd.DataFrame({"label": labels, "value": values})
+        title = "Dist-Prop Correlations"
+        table = wandb.Table(dataframe=df)
+        custom_chart = wandb.plot.plot_table(
+            data_table=table,
+            vega_spec_name="comparisons/boxplot/v0",
+            fields={"label": "label", "value": "value"},
+            string_fields={"title": title},
+        )
+        wandb.log({"DistProp/table": custom_chart})
+
+
+class LogDistGedCorr(Callback):
+    r"""Save histograms of dist-ged correlation, and table"""
+
+    def __init__(self, smiles_num: int = 5000, ged_num: int = 5) -> None:
+        super().__init__()
+        self._ged_num = ged_num
+        self._smiles_num = smiles_num
+
+    def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        if wandb.run is None:
+            return
+        model = pl_module.model
+        data = calc_dist_ged_corr(model, self._ged_num, "euclidean", self._smiles_num)
+        # Iterate in reverse order for nicer wandb logging
+        for j in reversed(range(self._ged_num)):
+            dists = data.dists[:, j]
+            name = "dists"
+            title = f"{j + 1}-ged"
+            table = wandb.Table(dataframe=pd.DataFrame({name: dists}))
+            custom_chart = wandb.plot.plot_table(
+                data_table=table,
+                vega_spec_name="comparisons/dist-ged-hist",
+                fields={"value": name},
+                string_fields={"title": title},
+            )
+            wandb.log({f"DistGed/{title}": custom_chart})
+        df = pd.DataFrame(
+            {
+                "Coeff": ["Spearman rho", "Kendall tau"],
+                "Mean": [data.rho_mean, data.tau_mean],
+                "Std": [data.rho_std, data.tau_std],
+            }
+        )
+        wandb.log({"DistGed/corr": wandb.Table(dataframe=df)})
 
 
 class ModelCheckpointWithMetrics(ModelCheckpoint):
@@ -317,7 +398,15 @@ def run_lit_training(
         enable_version_counter=False,
     )
     save_config = SaveConfig(config)
-    callbacks: tp.List[Callback] = [best_model_ckpt, latest_model_ckpt, save_config]
+    wandb_log_dist_ged_corr = LogDistGedCorr(config.dist_ged_smiles_num, ged_num=5)
+    wandb_log_dist_prop_corr = LogDistPropCorr(config.dist_prop_smiles_num, repeats=10)
+    callbacks: tp.List[Callback] = [
+        best_model_ckpt,
+        latest_model_ckpt,
+        save_config,
+        wandb_log_dist_ged_corr,
+        wandb_log_dist_prop_corr,
+    ]
     trainer = Trainer(
         default_root_dir=config.out_path,
         devices=1,

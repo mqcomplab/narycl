@@ -26,6 +26,8 @@ class TrainConfig:
     amp: bool = False
     lr: float = 1e-3
     lr_step: int = 100
+    dist_ged_smiles_num: int = 5000
+    dist_prop_smiles_num: int = 2000
     lr_factor: float = 0.5
     samples_per_label: tp.Optional[int] = None
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY

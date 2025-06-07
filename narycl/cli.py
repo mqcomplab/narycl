@@ -13,7 +13,6 @@ from uuid import uuid4
 from typer import Typer, Option, Abort
 from rdkit import Chem
 from rdkit.Chem import Draw, Descriptors
-from scipy.stats import spearmanr, kendalltau
 from sklearn.manifold import TSNE, Isomap
 from tqdm import tqdm
 
@@ -28,13 +27,16 @@ from narycl.config import TrainConfig
 from narycl.lit import run_lit_training
 from narycl.utils import Ecfp4TanimotoCalculator
 from narycl.data import SmilesDataset
-from narycl.data.descriptors import DEFAULT_DELTAPROP, make_descriptor_array
 from narycl.data.mutations import (
     SmilesMutator,
     Mut,
     DEFAULT_SAMPLING_SPECS,
     SamplingSpec,
 )
+
+# Reproduce SALSA figures
+from narycl.dist_ged_corr import calc_dist_ged_corr, make_dist_hists
+from narycl.dist_prop_corr import calc_dist_prop_corr
 
 
 app = Typer()
@@ -150,8 +152,8 @@ def zplot(
 
 
 # TODO: Allow different ds-id
-@app.command()
-def deltaprop(
+@app.command("dist-prop-corr")
+def dist_prop_corr(
     path: tpx.Annotated[
         Path,
         Option(..., "-m", "--model", show_default=False),
@@ -159,9 +161,9 @@ def deltaprop(
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
-    num: tpx.Annotated[
+    smiles_num: tpx.Annotated[
         int,
-        Option("--num"),
+        Option("--smiles-num"),
     ] = 2000,
     samples: tpx.Annotated[
         int,
@@ -171,56 +173,26 @@ def deltaprop(
         tp.Optional[tp.List[str]],
         Option("-p", "--properties"),
     ] = None,
-    plot: tpx.Annotated[
-        bool,
-        Option("--plot/--no-plot"),
-    ] = True,
 ) -> None:
-    if prop_names is None:
-        prop_names = sorted(DEFAULT_DELTAPROP)
-    prop_num = len(prop_names)
-    corrs: tp.Dict[str, tp.List[float]] = {k: [] for i, k in enumerate(prop_names)}
     model = load_model(path, device)
-    device = model.device
-    tokenizer = model.get_tokenizer()
-    # NOTE: In the SALSA paper they use 10 samples of 2k for this part, they dont'
-    # specify if the 2k are disjoint from the dataset, or where they come from
-    src_ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
-    for s in range(samples):
-        # TODO: Sample without replacement
-        ds = src_ds.sample_num(num=num)
-        props = torch.zeros((num, prop_num), device=device)
-        latents = torch.zeros((num, model.latent_dim), device=device)
-        for i, smi in tqdm(enumerate(ds.smiles), total=len(ds), desc=f"Sample {s}"):
-            tkns = tokenizer.tokenize_one(smi).to(device)
-            latents[i, :] = model.encode(tkns)
-            props[i, :] = torch.from_numpy(make_descriptor_array(smi, prop_names))
-        pairs = torch.triu_indices(num, num, offset=1, device=device)
-        eu_dists = torch.linalg.norm(
-            latents[pairs[0]] - latents[pairs[1]], ord=2, dim=-1
-        )
-        eu_dists = eu_dists.cpu().numpy()
-        deltaprops = (props[pairs[0]] - props[pairs[1]]).cpu().numpy()
-        for i, k in enumerate(prop_names):
-            corrs[k].append(spearmanr(eu_dists, deltaprops[:, i]).statistic)
+    corrs = calc_dist_prop_corr(model, smiles_num=smiles_num, prop_names=prop_names)
     for k, v in corrs.items():
-        console.print(f"{k} median corr: {np.median(v):.4f}")
-    if plot:
-        fig, ax = plt.subplots()
-        labels = [
-            k.replace("NumAromaticRings", "Arom. Rings").replace(
-                "NumAliphaticRings", "Aliph. Rings"
-            )
-            for k in corrs.keys()
-        ]
-        ax.boxplot(tuple(corrs.values()), tick_labels=labels)
-        ax.set_ylabel(r"Spearman's $\rho$ (Prop$\Delta$ vs EuD)")
-        plt.show()
+        console.print(f"{k} median (spearman) corr: {np.median(v):.4f}")
+    fig, ax = plt.subplots()
+    labels = [
+        k.replace("NumAromaticRings", "Arom. Rings").replace(
+            "NumAliphaticRings", "Aliph. Rings"
+        )
+        for k in corrs.keys()
+    ]
+    ax.boxplot(tuple(corrs.values()), tick_labels=labels)
+    ax.set_ylabel(r"Spearman's $\rho$ (Prop$\Delta$ vs EuD)")
+    plt.show()
 
 
 # TODO: Allow different ds-id
-@app.command("dist-1ged-corr")
-def dist_1ged_corr(
+@app.command("dist-ged-corr")
+def dist_ged_corr(
     path: tpx.Annotated[
         Path,
         Option(..., "-m", "--model", show_default=False),
@@ -236,66 +208,14 @@ def dist_1ged_corr(
         str,
         Option("-d", "--dist-kind"),
     ] = "euclidean",
-    plot: tpx.Annotated[
-        bool,
-        Option("--plot/--no-plot"),
-    ] = True,
 ) -> None:
-
     model = load_model(path, device)
     device = model.device
-    ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled")
-    mutator = SmilesMutator()
-    dists = torch.zeros((len(ds), ged_num), device=device)
-    tokenizer = model.get_tokenizer()
-    rhos = []
-    taus = []
-    # TODO: Probably unk tkn (or better tknization strat) is required, cause mutations
-    # sometimes generate strange tokens
-    for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
-        tkns = tokenizer.tokenize_one(smi).to(device)
-        latent = model.encode(tkns)
-        for j in range(ged_num):
-            # NOTE: May be better to save the history here
-            mut_smi = mutator.generate_supermutant_smiles(smi, num=1, muts_num=j + 1)[0]
-            tkns = tokenizer.tokenize_one(mut_smi).to(device)
-            if dist_kind == "euclidean":
-                dists[i, j] = torch.linalg.norm(latent - model.encode(tkns))
-
-        geds = np.arange(1, ged_num + 1)
-        # TODO: Do we want statistic or pval here?
-        rho = spearmanr(geds, dists[i, :].cpu().detach().numpy()).statistic
-        tau = kendalltau(geds, dists[i, :].cpu().detach().numpy()).statistic
-        rhos.append(rho)
-        taus.append(tau)
-
-    dists_arr = dists.cpu().numpy()
-    # Calculate average correlations over all smiles
-    # Corr of things that are "all equal" is nan, so use nanmean and nanstd to avoid
-    # running into trouble in those edge cases
-    rho_mean = np.nanmean(rhos)
-    rho_std = np.nanstd(rhos)
-    tau_mean = np.nanmean(taus)
-    tau_std = np.nanstd(taus)
-    console.print(f"Spearman's ρ: {rho_mean:.3f} ± {rho_std:.3f}")
-    console.print(f"Kendall's τ: {tau_mean:.3f} ± {tau_std:.3f}")
-    if plot:
-        cmap = plt.cm.get_cmap("viridis")
-        fig, axs = plt.subplots(2, 3, sharex=True, sharey=True)
-        axs = axs.ravel()
-        for j in range(ged_num):
-            axs[j].hist(
-                dists_arr[:, j],
-                bins=200,
-                alpha=0.8,
-                histtype="stepfilled",
-                density=True,
-                color=cmap(j / ged_num),
-            )
-            axs[j].set_title(f"{j+1}-GED")
-            axs[j].set_ylabel("Density")
-            axs[j].set_xlabel(f"{dist_kind.capitalize()} dist.")
-        plt.show()
+    data = calc_dist_ged_corr(model, ged_num, dist_kind)
+    console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
+    console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
+    _, _ = make_dist_hists(data.dists, dist_kind)
+    plt.show()
 
 
 @app.command()
@@ -467,6 +387,14 @@ def train(
         bool,
         Option("-a/-A", "--amp/--no-amp", help="Train with automatic mixed precision"),
     ] = False,
+    dist_ged_smiles_num: tpx.Annotated[
+        int,
+        Option("--dist-ged-smiles-num"),
+    ] = 5000,
+    dist_prop_smiles_num: tpx.Annotated[
+        int,
+        Option("--dist-prop-smiles-num"),
+    ] = 2000,
     max_epochs: tp.Annotated[
         int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
     ] = 400,
@@ -590,6 +518,8 @@ def train(
             name = "debug"
         out_path = Path("/tmp", f"{name}-{unique_id}")
         out_path.mkdir(exist_ok=True)
+        dist_ged_smiles_num = 100
+        dist_prop_smiles_num = 20
 
     if not name:
         name = model_kind
@@ -642,6 +572,8 @@ def train(
         workers=workers,
         head_num=head_num,
         dropout=dropout,
+        dist_ged_smiles_num=dist_ged_smiles_num,
+        dist_prop_smiles_num=dist_prop_smiles_num,
         model_kind=model_kind,
         max_epochs=max_epochs,
         batch_size=batch_size,

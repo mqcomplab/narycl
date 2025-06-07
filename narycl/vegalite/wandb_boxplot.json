@@ -1,0 +1,23 @@
+{
+    "$schema": "https://vega.github.io/schema/vega-lite/v4.json",
+    "description": "A simple box plot",
+    "data": {
+        "name": "wandb"
+    },
+    "title": "${string:title}",
+    "mark": {"type": "boxplot"},
+    "encoding": {
+        "x": {
+            "field": "${field:label}",
+            "type": "nominal",
+            "axis": {"labelAngle": -45},
+            "title": null
+        },
+        "y" : {
+            "field": "${field:value}",
+            "type": "quantitative",
+            "title": "Spearman Correlation"
+        }
+    },
+    "config": {"boxplot": {"median": {"color": "red"}, "box": {"opacity": 0.5}}}
+}
