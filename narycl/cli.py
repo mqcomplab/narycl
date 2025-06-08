@@ -580,6 +580,13 @@ def train(
         bool,
         Option("--lightning/--no-lightning"),
     ] = True,
+    like_salsa: tpx.Annotated[
+        bool,
+        Option(
+            "--like-salsa/--no-like-salsa",
+            help="Override all arch opts, and make a 'SALSA' model. Dropout separate.",
+        ),
+    ] = False,
     debug: tpx.Annotated[
         bool,
         Option("-g/-G", "--debug/--no-debug"),
@@ -587,6 +594,16 @@ def train(
 ) -> None:
     if not unique_id:
         unique_id = str(uuid4()).split("-")[-1]
+
+    if like_salsa:
+        # Override defaults and make a salsa model with no dropout
+        model_kind == "transformer"
+        layer_num = 8
+        model_dim = 512
+        head_num = 8
+        upsample_dim = 128
+        activation = "relu"
+        ff_dim = 2048
 
     if debug:
         if not name:
