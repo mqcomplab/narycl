@@ -1,5 +1,6 @@
 r"""Functions and adaptors to train with the lightning library"""
 
+import time
 import itertools
 import numpy as np
 import pandas as pd
@@ -12,12 +13,15 @@ import torch
 from torch import Tensor
 from torch.nn import CrossEntropyLoss
 from torch.utils.data import DataLoader
-from lightning.pytorch.utilities.types import OptimizerLRScheduler
-from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger, WandbLogger
+from lightning.pytorch.utilities.types import OptimizerLRScheduler, STEP_OUTPUT
+from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger, WandbLogger, Logger
 from lightning.pytorch.callbacks import Callback, ModelCheckpoint
 from lightning import Trainer, LightningModule
 import wandb
+from rdkit import Chem
+from rdkit.Chem import Draw
 
+from narycl.utils import remove_padding
 from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
@@ -49,6 +53,76 @@ class SaveConfig(Callback):
         self._config.to_json_file(path)
 
 
+class LogFirstBatch(Callback):
+    def __init__(self, every_n_epochs: int = 10) -> None:
+        super().__init__()
+        self._every_n_epochs = every_n_epochs
+
+    def on_train_batch_start(
+        self,
+        trainer: Trainer,
+        pl_module: LightningModule,
+        batch: tp.Any,
+        batch_idx: int,
+    ) -> None:
+        if wandb.run is None:
+            return
+        tokens, labels = batch
+        if batch_idx == 0 and (trainer.current_epoch % self._every_n_epochs == 0):
+            smiles = np.array(pl_module.tokenizer.detokenize(remove_padding(tokens)))
+            # batch_dict is of the form {label: [list-of-smiles], ...}
+            _labels = labels.cpu().numpy()
+            batch_dict = {t: smiles[_labels == t] for t in np.unique(_labels)}
+            table = wandb.Table(columns=["label", "molecs"])
+            for label, smiles in batch_dict.items():
+                mols = [Chem.MolFromSmiles(smi) for smi in smiles.tolist()]
+                # 3 mols per row, 200 x 200 px by default
+                img = Draw.MolsToGridImage(mols, legends=smiles.tolist())
+                table.add_data(label, wandb.Image(img))
+            wandb.log({f"FirstBatch/epoch-{trainer.current_epoch}": table})
+
+
+class LogStepAndEpochTime(Callback):
+    r"""Log the time it takes for a single step"""
+
+    def on_train_batch_start(
+        self,
+        trainer: Trainer,
+        pl_module: LightningModule,
+        batch: tp.Any,
+        batch_idx: int,
+    ) -> None:
+        self._start_step_time = time.perf_counter()
+
+    def on_train_batch_end(
+        self,
+        trainer: Trainer,
+        pl_module: LightningModule,
+        outputs: STEP_OUTPUT,
+        batch: tp.Any,
+        batch_idx: int,
+    ) -> None:
+        pl_module.log(
+            "step_time_sec",
+            time.perf_counter() - self._start_step_time,
+            on_step=True,
+            on_epoch=False,
+        )
+
+    def on_train_epoch_start(
+        self, trainer: Trainer, pl_module: LightningModule
+    ) -> None:
+        self._start_epoch_time = time.perf_counter()
+
+    def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        pl_module.log(
+            "epoch_time_sec",
+            time.perf_counter() - self._start_epoch_time,
+            on_step=False,
+            on_epoch=True,
+        )
+
+
 class LogInterpol(Callback):
     r"""Save midpoint interpolants"""
 
@@ -74,7 +148,7 @@ class LogInterpol(Callback):
             {
                 "Coeff": ["Total", "Discarded", "Kept"],
                 "Num": [total, discarded, kept],
-                "Percent": [100.0, discarded / total, kept / total],
+                "Percent": [100.0, discarded * 100.0 / total, kept * 100.0 / total],
             }
         )
         wandb.log({"TaniDistsToMidpoint/nums": wandb.Table(dataframe=df)})
@@ -238,6 +312,7 @@ class LitAutoenc(LightningModule):
         self.optim_cls = optim_cls
         self.lrsched_cls = lrsched_cls
         self.model = model
+        self.tokenizer = model.get_tokenizer()
         self.save_hyperparameters(ignore=["model", "recon_loss", "contrast_loss"])
         self._forcing_percent: float = forcing_percent
         self.recon_loss = recon_loss
@@ -250,7 +325,8 @@ class LitAutoenc(LightningModule):
         batch: tp.Tuple[Tensor, Tensor],
         batch_idx: int,
     ) -> Tensor:
-        logits, latent = self.eval_on_batch(batch)
+        logits, latent = self.eval_on_batch(batch, batch_idx)
+        # TODO: Maybe clamp the logits for training on mixed precision
         loss = self.loss(logits, latent, batch)
         if torch.isnan(loss["total_loss"]):
             if wandb.run is not None:
@@ -265,7 +341,9 @@ class LitAutoenc(LightningModule):
         return loss["total_loss"]
 
     def eval_on_batch(
-        self, batch: tp.Tuple[Tensor, Tensor]
+        self,
+        batch: tp.Tuple[Tensor, Tensor],
+        batch_idx: int,
     ) -> tp.Tuple[Tensor, Tensor]:
         tokens, labels = batch
         forcing_percent = torch.tensor(self._forcing_percent)
@@ -405,7 +483,7 @@ def run_lit_training(
         contrast_loss=contrast_loss,
         recon_loss=recon_loss,
     )
-    loggers: tp.Any = []  # TODO: This should be smth like lightning.loggers.Logger
+    loggers: tp.List[Logger] = []
     if log_tb:
         Path(config.out_path, "tb-logs").mkdir(exist_ok=True, parents=True)
         tb_logger = TensorBoardLogger(
@@ -447,6 +525,8 @@ def run_lit_training(
         enable_version_counter=False,
     )
     save_config = SaveConfig(config)
+    log_step_and_epoch_time = LogStepAndEpochTime()
+    wandb_log_first_batch = LogFirstBatch()
     wandb_log_interpol = LogInterpol(samples=config.interpol_samples_num)
     wandb_log_dist_ged_corr = LogDistGedCorr(config.dist_ged_smiles_num, ged_num=5)
     wandb_log_dist_prop_corr = LogDistPropCorr(config.dist_prop_smiles_num, repeats=10)
@@ -454,6 +534,8 @@ def run_lit_training(
         best_model_ckpt,
         latest_model_ckpt,
         save_config,
+        log_step_and_epoch_time,
+        wandb_log_first_batch,
         wandb_log_dist_ged_corr,
         wandb_log_dist_prop_corr,
         wandb_log_interpol,
@@ -465,7 +547,7 @@ def run_lit_training(
         max_epochs=config.max_epochs,
         logger=loggers,
         callbacks=callbacks,
-        log_every_n_steps=100,
+        log_every_n_steps=config.log_step_interval,
         check_val_every_n_epoch=1,
         detect_anomaly=config.detect_anomaly,
         gradient_clip_val=1.0 if config.clip_grad_norm else 0,

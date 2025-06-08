@@ -15,6 +15,7 @@ class TrainConfig:
     ds_id: str = ""
     device: str = "cuda"
     layer_num: int = 3
+    log_step_interval: int = 100
     clip_grad_norm: bool = False
     workers: tp.Optional[int] = None
     head_num: int = 4  # Only for transformers

@@ -428,6 +428,10 @@ def train(
         bool,
         Option("--tensorboard/--no-tensorboard"),
     ] = True,
+    log_step_interval: tpx.Annotated[
+        int,
+        Option("--log-step-interval"),
+    ] = 100,
     gpu: tpx.Annotated[
         str,
         Option("--gpu"),
@@ -693,6 +697,7 @@ def train(
         ds_id=ds_id,
         ds_vocab=ds_vocab,
         device=device,
+        log_step_interval=log_step_interval,
         amp=use_auto_mixed_precision,
         contrast_tau=contrast_tau,
         layer_num=layer_num,
