@@ -19,6 +19,8 @@ class TransformerAutoenc(Autoenc):
         vocab: tp.Sequence[str],
         model_dim: int = 32,
         latent_dim: int = 32,
+        ff_dim: tp.Optional[int] = None,
+        activation: str = "gelu",
         head_num: int = 4,
         layer_num: int = 2,
         dropout: float = 0.0,
@@ -33,24 +35,26 @@ class TransformerAutoenc(Autoenc):
                 "Not zero-filling memory. "
                 "This is incorrect behavior and should not be used for new models"
             )
+        if ff_dim is None:
+            ff_dim = model_dim
         self._zerofill_mem = zerofill_mem
         self._teacher_forcing = True
         self._embedder = Embedding.from_vocab(self._vocab, model_dim, position=position)
         encoder_layer = torch.nn.TransformerEncoderLayer(
             d_model=model_dim,
-            dim_feedforward=model_dim,
+            dim_feedforward=ff_dim,
             nhead=head_num,
             dropout=dropout,
-            activation="gelu",
+            activation=activation,
             norm_first=True,
             batch_first=True,
         )
         decoder_layer = torch.nn.TransformerDecoderLayer(
             d_model=model_dim,
-            dim_feedforward=model_dim,
+            dim_feedforward=ff_dim,
             nhead=head_num,
             dropout=dropout,
-            activation="gelu",
+            activation=activation,
             norm_first=True,
             batch_first=True,
         )
@@ -79,6 +83,8 @@ class TransformerAutoenc(Autoenc):
             head_num=config.head_num,
             dropout=config.dropout,
             zerofill_mem=config.zerofill_mem,
+            activation=config.activation,
+            ff_dim=config.ff_dim
         )
 
     @property
@@ -89,22 +95,31 @@ class TransformerAutoenc(Autoenc):
     def like_salsa(cls, vocab: tp.List[str]) -> tpx.Self:
         # NOTE: This is "similar" to the SALSA paper, but not exactly equal, since
         # - Unclear how they perform positional embedding, here it is learned
+        #   (SmallSA is sinusoidal)
         # - Their Token embedding is one-hot, here it is learned (better)
         # - "Upsample" operation is unclear, here I implement a 8-headed linear proj.
-        # - dim_feedforward is not mentioned, here I use model_dim
-        # - dropout is not mentioned, here I use 0
+        #    In SmallSA I believe their Upsample operation is broken
+        #   In order to "better emulate" the broken upsample operation in SALSA,
+        #   I use 128 as the upsample dim
+        # - dim_feedforward is not mentioned (SmallSA is 2048)
+        # - dropout is not mentioned, here I use 0 (SmallSA is 0.1)
         # - The vocab is obtained from the dataset here, but it is fixed in SALSA
-        # - The activation is not specified, I use GELU here (modern tformers). This
-        #     should not change much.
+        # - The activation is not specified, I use GELU by default, ReLU here (modern
+        #    tformers). This should not change much (SmallSA is ReLU)
+        # - SmallSA seems to use 6 layers, not 8
         # - location / use of LayerNorm is unk. here I use norm_first=True,
         #     Which is used in modern transformers like GPT (pre-LN transformer) vs the
         #     original, post-LN, that requires lr-warmup and is less stable to train
+        #     (SmallSA is post-LN, SmallSA uses a strange eps=0.6, also 2048
+        #     feedforward_dim) I keep this different from SmallSA
         return cls(
             vocab=vocab,
             layer_num=8,
-            latent_dim=32,
             head_num=8,
-            upsample_dim=8,
+            latent_dim=32,
+            upsample_dim=128,
+            activation="relu",
+            ff_dim=2048,
             model_dim=512,
             normalize=True,
             dropout=0.0,
@@ -142,7 +157,7 @@ class TransformerAutoenc(Autoenc):
             warnings.warn("Teacher forcing is always on for training transformer")
         # NOTE: I'm not sure how the "upsample" operation is performed in SALSA other
         # than this, they say "reshape as needed", but the article seems to imply they
-        # use seq len, which is not known a-priori. Here I use 8-headed linear
+        # use seq len, which is not known a-priori. Here I use N-headed linear
         # projection. In any case I think this approach is flawed, must investigate more
         mem = self._memory_from_latent(z).view(-1, self._upsample_dim, self._model_dim)
 
@@ -155,8 +170,8 @@ class TransformerAutoenc(Autoenc):
         decoded = self._decoder(
             x,
             mem,
-            tgt_mask=self._generate_bool_square_subsequent_mask(x),
-            tgt_key_padding_mask=(tkns == 0),
+            tgt_mask=self._generate_bool_square_subsequent_mask(tkns),
+            tgt_key_padding_mask=(tkns == self._pad_tkn),
             tgt_is_causal=True,
         )
         return self._to_logits(decoded)

@@ -19,6 +19,8 @@ class TrainConfig:
     head_num: int = 4  # Only for transformers
     dropout: float = 0.0  # Only for transformers
     upsample_dim: int = 4  # Only for transformers
+    ff_dim: tp.Optional[int] = None  # Only for transformers
+    activation: str = "gelu"
     model_dim: int = 256
     model_kind: str = "transformer"
     max_epochs: int = 400
