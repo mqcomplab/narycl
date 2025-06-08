@@ -34,6 +34,7 @@ class _GRU(Module):
         return decoded, (hidden, torch.empty(0))
 
 
+# TODO: There may be bugs in the padding logic
 class RnnAutoenc(Autoenc):
     def __init__(
         self,

@@ -39,7 +39,9 @@ class TransformerAutoenc(Autoenc):
             ff_dim = model_dim
         self._zerofill_mem = zerofill_mem
         self._teacher_forcing = True
-        self._embedder = Embedding.from_vocab(self._vocab, model_dim, position=position)
+        self._embedder = Embedding.from_vocab(
+            self._vocab, model_dim, position=position, dropout=dropout
+        )
         encoder_layer = torch.nn.TransformerEncoderLayer(
             d_model=model_dim,
             dim_feedforward=ff_dim,
@@ -84,7 +86,7 @@ class TransformerAutoenc(Autoenc):
             dropout=config.dropout,
             zerofill_mem=config.zerofill_mem,
             activation=config.activation,
-            ff_dim=config.ff_dim
+            ff_dim=config.ff_dim,
         )
 
     @property
@@ -95,14 +97,14 @@ class TransformerAutoenc(Autoenc):
     def like_salsa(cls, vocab: tp.List[str]) -> tpx.Self:
         # NOTE: This is "similar" to the SALSA paper, but not exactly equal, since
         # - Unclear how they perform positional embedding, here it is learned
-        #   (SmallSA is sinusoidal)
+        #   (SmallSA is sinusoidal, I keep it different)
         # - Their Token embedding is one-hot, here it is learned (better)
         # - "Upsample" operation is unclear, here I implement a 8-headed linear proj.
         #    In SmallSA I believe their Upsample operation is broken
         #   In order to "better emulate" the broken upsample operation in SALSA,
         #   I use 128 as the upsample dim
         # - dim_feedforward is not mentioned (SmallSA is 2048)
-        # - dropout is not mentioned, here I use 0 (SmallSA is 0.1)
+        # - dropout is not mentioned, here I use 0.0 (SmallSA is 0.1)
         # - The vocab is obtained from the dataset here, but it is fixed in SALSA
         # - The activation is not specified, I use GELU by default, ReLU here (modern
         #    tformers). This should not change much (SmallSA is ReLU)
@@ -140,8 +142,8 @@ class TransformerAutoenc(Autoenc):
         # Average pooling of projection
         # TODO: Instead of detecting padding like this, it is much better to pass an
         # explicit padding mask
-        non_padded = (memory != 0.0).all(-1)
-        memory_mean = memory.sum(1) / non_padded.sum(-1).view(-1, 1)
+        pad_mask = (memory == 0.0).all(-1)
+        memory_mean = memory.sum(1) / (~pad_mask).sum(-1).view(-1, 1)
         z = self._project_to_latent(memory_mean)
         if not self._normalize:
             return z
@@ -176,7 +178,8 @@ class TransformerAutoenc(Autoenc):
         )
         return self._to_logits(decoded)
 
-    def _generate_bool_square_subsequent_mask(self, x: Tensor) -> Tensor:
+    @staticmethod
+    def _generate_bool_square_subsequent_mask(x: Tensor) -> Tensor:
         # Similar to Transformer.generate_square_subsequent_mask, but bools for
         # compatibility with the padding mask
         return torch.triu(
