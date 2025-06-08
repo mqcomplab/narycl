@@ -465,7 +465,7 @@ def run_lit_training(
         max_epochs=config.max_epochs,
         logger=loggers,
         callbacks=callbacks,
-        log_every_n_steps=100,
+        log_every_n_steps=50,
         check_val_every_n_epoch=1,
         precision="32-true" if not config.amp else "16-mixed",
     )
