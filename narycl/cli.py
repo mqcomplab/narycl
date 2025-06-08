@@ -440,7 +440,7 @@ def train(
     clip_grad_norm: tpx.Annotated[
         tp.Optional[bool],
         Option("--clip/--no-clip", help="Clip norm of grads to 1.0"),
-    ] = None,
+    ] = False,
     use_auto_mixed_precision: tpx.Annotated[
         tp.Optional[bool],
         Option(
