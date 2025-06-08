@@ -437,6 +437,10 @@ def train(
     ] = None,
     # TODO: Separate arch options somehow, maybe pass a config json file for the model
     # similar to Huggingface PreTrainedConfig
+    clip_grad_norm: tpx.Annotated[
+        tp.Optional[bool],
+        Option("--clip/--no-clip", help="Clip norm of grads to 1.0"),
+    ] = None,
     use_auto_mixed_precision: tpx.Annotated[
         tp.Optional[bool],
         Option(
@@ -637,6 +641,9 @@ def train(
         else:
             use_auto_mixed_precision = False
 
+    if clip_grad_norm is None:
+        clip_grad_norm = use_auto_mixed_precision
+
     if f32_precision is not None:
         torch.set_float32_matmul_precision(f32_precision)
 
@@ -698,6 +705,7 @@ def train(
         recon_factor=recon_factor,
         contrast_factor=contrast_factor,
         forcing_percent=forcing_percent,
+        clip_grad_norm=clip_grad_norm,
     )
     if use_lightning:
         run_lit_training(config, log_wandb=log_wandb, log_tb=log_tb)
