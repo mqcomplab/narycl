@@ -96,5 +96,5 @@ class Embedding(torch.nn.Module):
 
     def forward(self, tkns: Tensor) -> Tensor:
         position_embed = self.position_embed(tkns)
-        position_embed.masked_fill_(tkns == 0, 0.0)
+        position_embed[tkns == 0] = 0.0
         return self._dropout(self.token_embed(tkns) + position_embed)
