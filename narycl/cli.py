@@ -651,11 +651,12 @@ def train(
             use_auto_mixed_precision = False
 
     if clip_grad_norm is None:
-        # Gradient clipping avoids exploding gradients when training with mixed prec
+        # Gradient clipping may avoid exploding gradients when training with mixed prec
         clip_grad_norm = use_auto_mixed_precision
     if layer_norm_eps is None:
-        # Larger eps is required in LayerNorm when training with mixed prec, to avoid
-        # division by 0
+        # Larger eps may be required in LayerNorm when training with mixed prec, to
+        # avoid division by 0 (not fully checked, however detect_anomaly does produce
+        # NaN values after LayerNorm bw sometimes)
         layer_norm_eps = 1.0e-3 if use_auto_mixed_precision else 1.0e-5
 
     if f32_precision is not None:
