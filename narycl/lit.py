@@ -313,9 +313,7 @@ class LitAutoenc(LightningModule):
         self.lrsched_cls = lrsched_cls
         self.model = model
         self.tokenizer = model.get_tokenizer()
-        self.save_hyperparameters(
-            ignore=["model", "recon_loss", "contrast_loss"]
-        )
+        self.save_hyperparameters(ignore=["model", "recon_loss", "contrast_loss"])
         self._forcing_percent: float = forcing_percent
         self.recon_loss = recon_loss
         self.contrast_loss = contrast_loss
