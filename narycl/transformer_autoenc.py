@@ -123,7 +123,9 @@ class TransformerAutoenc(Autoenc):
 
     def bottleneck(self, memory: Tensor) -> Tensor:
         # Average pooling of projection
-        z = self._project_to_latent(memory.mean(1))
+        pad_mask = (memory == 0.0).all(-1)
+        memory_mean = memory.sum(1) / pad_mask.sum(-1).view(-1, 1)
+        z = self._project_to_latent(memory_mean)
         if not self._normalize:
             return z
         return torch_normalize(z, dim=-1)
@@ -147,14 +149,12 @@ class TransformerAutoenc(Autoenc):
         # For each token we want to predict the "next_token", so
         # If we have ([BOS] A B C) we want to pred. the unshifted version (A B C [EOS])
         x = self.embed_tokens(self._shift_right(tkns))
-        attn_mask = self._generate_bool_square_subsequent_mask(x)
-        pad_mask = tkns == 0
         # Memory is of fixed-size so there is no mem-padding
         decoded = self._decoder(
             x,
             mem,
-            tgt_mask=attn_mask,
-            tgt_key_padding_mask=pad_mask,
+            tgt_mask=self._generate_bool_square_subsequent_mask(x),
+            tgt_key_padding_mask=(tkns == 0),
             tgt_is_causal=True,
         )
         return self._to_logits(decoded)
