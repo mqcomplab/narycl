@@ -28,6 +28,7 @@ class TransformerAutoenc(Autoenc):
         upsample_dim: int = 4,
         position: str = "learnable",
         zerofill_mem: bool = True,
+        layer_norm_eps: float = 1.0e-5,
     ) -> None:
         super().__init__(vocab)
         if not zerofill_mem:
@@ -50,6 +51,7 @@ class TransformerAutoenc(Autoenc):
             activation=activation,
             norm_first=True,
             batch_first=True,
+            layer_norm_eps=layer_norm_eps,
         )
         decoder_layer = torch.nn.TransformerDecoderLayer(
             d_model=model_dim,
@@ -59,6 +61,7 @@ class TransformerAutoenc(Autoenc):
             activation=activation,
             norm_first=True,
             batch_first=True,
+            layer_norm_eps=layer_norm_eps,
         )
         # enable_nested_tensor is set to False to silence useless pytorch warning
         # when using norm_first=True, we don't use nested tensor anyways
@@ -87,6 +90,7 @@ class TransformerAutoenc(Autoenc):
             zerofill_mem=config.zerofill_mem,
             activation=config.activation,
             ff_dim=config.ff_dim,
+            layer_norm_eps=config.layer_norm_eps,
         )
 
     @property
@@ -124,6 +128,7 @@ class TransformerAutoenc(Autoenc):
             ff_dim=2048,
             model_dim=512,
             normalize=True,
+            layer_norm_eps=1.0e-3,
             dropout=0.0,
         )
 
