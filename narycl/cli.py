@@ -441,6 +441,10 @@ def train(
         tp.Optional[bool],
         Option("--clip/--no-clip", help="Clip norm of grads to 1.0"),
     ] = False,
+    detect_anomaly: tpx.Annotated[
+        bool,
+        Option("--detect-anomaly/--no-detect-anomaly"),
+    ] = False,
     use_auto_mixed_precision: tpx.Annotated[
         tp.Optional[bool],
         Option(
@@ -688,6 +692,7 @@ def train(
         activation=activation,
         ff_dim=ff_dim,
         dropout=dropout,
+        detect_anomaly=detect_anomaly,
         dist_ged_smiles_num=dist_ged_smiles_num,
         dist_prop_smiles_num=dist_prop_smiles_num,
         interpol_samples_num=interpol_samples_num,

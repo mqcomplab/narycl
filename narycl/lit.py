@@ -467,6 +467,7 @@ def run_lit_training(
         callbacks=callbacks,
         log_every_n_steps=100,
         check_val_every_n_epoch=1,
+        detect_anomaly=config.detect_anomaly,
         gradient_clip_val=1.0 if config.clip_grad_norm else 0,
         precision="32-true" if not config.amp else "16-mixed",
     )
