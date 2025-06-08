@@ -405,7 +405,6 @@ def train(
         tp.Optional[int],
         Option("-w", "--workers"),
     ] = None,
-    log_first_batch: tpx.Annotated[bool, Option("--log-first-batch/--no-log-first-batch"),] = False,
     hpg: tpx.Annotated[
         tp.Optional[bool],
         Option(
@@ -429,6 +428,7 @@ def train(
         bool,
         Option("--tensorboard/--no-tensorboard"),
     ] = True,
+    log_step_interval: tpx.Annotated[int, Option("--log-step-interval"),] = 100,
     gpu: tpx.Annotated[
         str,
         Option("--gpu"),
@@ -694,7 +694,7 @@ def train(
         ds_id=ds_id,
         ds_vocab=ds_vocab,
         device=device,
-        log_first_batch=log_first_batch,
+        log_step_interval=log_step_interval,
         amp=use_auto_mixed_precision,
         contrast_tau=contrast_tau,
         layer_num=layer_num,
