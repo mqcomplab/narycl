@@ -19,6 +19,7 @@ class TrainConfig:
     workers: tp.Optional[int] = None
     head_num: int = 4  # Only for transformers
     dropout: float = 0.0  # Only for transformers
+    layer_norm_eps: float = 1e-5  # Only for transformers
     upsample_dim: int = 4  # Only for transformers
     ff_dim: tp.Optional[int] = None  # Only for transformers
     activation: str = "gelu"
