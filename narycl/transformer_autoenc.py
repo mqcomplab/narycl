@@ -123,8 +123,10 @@ class TransformerAutoenc(Autoenc):
 
     def bottleneck(self, memory: Tensor) -> Tensor:
         # Average pooling of projection
-        pad_mask = (memory == 0.0).all(-1)
-        memory_mean = memory.sum(1) / pad_mask.sum(-1).view(-1, 1)
+        # TODO: Instead of detecting padding like this, it is much better to pass an
+        # explicit padding mask
+        non_padded = (memory != 0.0).all(-1)
+        memory_mean = memory.sum(1) / non_padded.sum(-1).view(-1, 1)
         z = self._project_to_latent(memory_mean)
         if not self._normalize:
             return z
