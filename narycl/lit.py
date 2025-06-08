@@ -17,7 +17,10 @@ from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger, WandbLogger
 from lightning.pytorch.callbacks import Callback, ModelCheckpoint
 from lightning import Trainer, LightningModule
 import wandb
+from rdkit import Chem
+from rdkit.Chem import Draw
 
+from narycl.utils import remove_padding
 from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
@@ -223,6 +226,7 @@ class LitAutoenc(LightningModule):
         contrast_factor: float = 1.0,
         recon_loss: tp.Optional[torch.nn.Module] = None,
         contrast_loss: tp.Optional[torch.nn.Module] = None,
+        log_first_batch: bool = False,
     ) -> None:
         super().__init__()
         if lrsched_opts is None:
@@ -238,19 +242,24 @@ class LitAutoenc(LightningModule):
         self.optim_cls = optim_cls
         self.lrsched_cls = lrsched_cls
         self.model = model
-        self.save_hyperparameters(ignore=["model", "recon_loss", "contrast_loss"])
+        self.tokenizer = model.get_tokenizer()
+        self.save_hyperparameters(
+            ignore=["model", "recon_loss", "contrast_loss", "log_first_batch"]
+        )
         self._forcing_percent: float = forcing_percent
         self.recon_loss = recon_loss
         self.contrast_loss = contrast_loss
         self.recon_factor = recon_factor
         self.contrast_factor = contrast_factor
+        self._log_first_batch = log_first_batch
 
     def training_step(
         self,
         batch: tp.Tuple[Tensor, Tensor],
         batch_idx: int,
     ) -> Tensor:
-        logits, latent = self.eval_on_batch(batch)
+        logits, latent = self.eval_on_batch(batch, batch_idx)
+        # TODO: Maybe clamp the logits for training on mixed precision
         loss = self.loss(logits, latent, batch)
         if torch.isnan(loss["total_loss"]):
             if wandb.run is not None:
@@ -265,9 +274,25 @@ class LitAutoenc(LightningModule):
         return loss["total_loss"]
 
     def eval_on_batch(
-        self, batch: tp.Tuple[Tensor, Tensor]
+        self,
+        batch: tp.Tuple[Tensor, Tensor],
+        batch_idx: int,
     ) -> tp.Tuple[Tensor, Tensor]:
         tokens, labels = batch
+        if batch_idx == 0 and self._log_first_batch:
+            if wandb.run is not None:
+                smiles = np.array(self.tokenizer.detokenize(remove_padding(tokens)))
+                # batch_dict is of the form {label: [list-of-smiles], ...}
+                _labels = labels.cpu().numpy()
+                batch_dict = {t: smiles[_labels == t] for t in np.unique(_labels)}
+                table = wandb.Table(columns=["label", "molecs"])
+                for label, smiles in batch_dict.items():
+                    mols = [Chem.MolFromSmiles(smi) for smi in smiles.tolist()]
+                    # 3 mols per row, 200 x 200 px by default
+                    img = Draw.MolsToGridImage(mols, legends=smiles.tolist())
+                    table.add_data(label, wandb.Image(img))
+                wandb.log({f"FirstBatch/epoch-{self.trainer.current_epoch}": table})
+
         forcing_percent = torch.tensor(self._forcing_percent)
         self.model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
         logits, latent = self.model(tokens)
@@ -404,6 +429,7 @@ def run_lit_training(
         contrast_factor=contrast_factor,
         contrast_loss=contrast_loss,
         recon_loss=recon_loss,
+        log_first_batch=config.log_first_batch,
     )
     loggers: tp.Any = []  # TODO: This should be smth like lightning.loggers.Logger
     if log_tb:

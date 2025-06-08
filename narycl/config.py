@@ -35,6 +35,7 @@ class TrainConfig:
     dist_ged_smiles_num: int = 5000
     dist_prop_smiles_num: int = 2000
     interpol_samples_num: int = 100
+    log_first_batch: bool = False
     lr_factor: float = 0.5
     samples_per_label: tp.Optional[int] = None
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
