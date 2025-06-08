@@ -28,7 +28,7 @@ class TransformerAutoenc(Autoenc):
         upsample_dim: int = 4,
         position: str = "learnable",
         zerofill_mem: bool = True,
-        layer_norm_eps: float = 1.0e-5
+        layer_norm_eps: float = 1.0e-5,
     ) -> None:
         super().__init__(vocab)
         if not zerofill_mem:
