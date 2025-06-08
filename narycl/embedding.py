@@ -63,6 +63,7 @@ class Embedding(torch.nn.Module):
         embed_dim: int = 64,
         position: str = "learnable",
         max_seq_len: int = 1000,
+        dropout: float = 0.0,
     ):
         super().__init__()
         self.position_embed: torch.nn.Module
@@ -79,6 +80,7 @@ class Embedding(torch.nn.Module):
             # other alt strats
             raise ValueError("Unknown positional embedding kind")
         self.token_embed = torch.nn.Embedding(vocab_len, embed_dim, padding_idx=pad_tkn)
+        self._dropout = torch.nn.Dropout(dropout)
 
     @classmethod
     def from_vocab(
@@ -87,11 +89,12 @@ class Embedding(torch.nn.Module):
         embed_dim: int = 64,
         position: str = "learnable",
         max_seq_len: int = 1000,
+        dropout: float = 0.0,
     ) -> tpx.Self:
         pad_tkn = vocab.index("[PAD]")
-        return cls(len(vocab), pad_tkn, embed_dim, position, max_seq_len)
+        return cls(len(vocab), pad_tkn, embed_dim, position, max_seq_len, dropout)
 
     def forward(self, tkns: Tensor) -> Tensor:
         position_embed = self.position_embed(tkns)
         position_embed[tkns == 0] = 0.0
-        return self.token_embed(tkns) + position_embed
+        return self._dropout(self.token_embed(tkns) + position_embed)

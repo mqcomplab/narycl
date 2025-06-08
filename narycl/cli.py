@@ -484,6 +484,14 @@ def train(
     head_num: tp.Annotated[
         int, Option(help="Num. heads in model (for transformers)")
     ] = 4,
+    ff_dim: tpx.Annotated[
+        tp.Optional[int],
+        Option("--ff-dim"),
+    ] = None,
+    activation: tpx.Annotated[
+        str,
+        Option("--activation"),
+    ] = "gelu",
     dropout: tp.Annotated[
         float,
         Option(help="Dropout fraction (only used for transformers)"),
@@ -653,6 +661,8 @@ def train(
         upsample_dim=upsample_dim,
         workers=workers,
         head_num=head_num,
+        activation=activation,
+        ff_dim=ff_dim,
         dropout=dropout,
         dist_ged_smiles_num=dist_ged_smiles_num,
         dist_prop_smiles_num=dist_prop_smiles_num,
