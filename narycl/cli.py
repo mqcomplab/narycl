@@ -504,6 +504,10 @@ def train(
         float,
         Option(help="Dropout fraction (only used for transformers)"),
     ] = 0.0,
+    layer_norm_eps: tpx.Annotated[
+        tp.Optional[float],
+        Option("--layer-norm-eps"),
+    ] = None,
     # TODO: Investigate LR warmup regimes to train transformer better (may not be
     # necessary with the default pre-LN transformer)
     lr: tp.Annotated[float, Option("-l", "--lr", help="Learning rate")] = 1e-3,
@@ -612,6 +616,7 @@ def train(
         upsample_dim = 128
         activation = "relu"
         ff_dim = 2048
+        layer_norm_eps = 1e-3
 
     if debug:
         if not name:
@@ -646,7 +651,12 @@ def train(
             use_auto_mixed_precision = False
 
     if clip_grad_norm is None:
+        # Gradient clipping avoids exploding gradients when training with mixed prec
         clip_grad_norm = use_auto_mixed_precision
+    if layer_norm_eps is None:
+        # Larger eps is required in LayerNorm when training with mixed prec, to avoid
+        # division by 0
+        layer_norm_eps = 1.0e-3 if use_auto_mixed_precision else 1.0e-5
 
     if f32_precision is not None:
         torch.set_float32_matmul_precision(f32_precision)
@@ -692,6 +702,7 @@ def train(
         activation=activation,
         ff_dim=ff_dim,
         dropout=dropout,
+        layer_norm_eps=layer_norm_eps,
         detect_anomaly=detect_anomaly,
         dist_ged_smiles_num=dist_ged_smiles_num,
         dist_prop_smiles_num=dist_prop_smiles_num,
