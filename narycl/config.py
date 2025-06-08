@@ -26,6 +26,7 @@ class TrainConfig:
     model_kind: str = "transformer"
     max_epochs: int = 400
     batch_size: int = 64
+    detect_anomaly: bool = False
     amp: bool = False
     lr: float = 1e-3
     lr_step: int = 100
