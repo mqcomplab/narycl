@@ -73,6 +73,7 @@ def supcon_loss(sim: Tensor, labels: Tensor) -> Tensor:
     # since we require exp(z[i, i]) = 0
     sim.fill_diagonal_(float("-inf"))
     log_probs = sim - torch.logsumexp(sim, dim=1)
+    # Diagonal will be set to 0 by masked_fill_ after, so this fill should be redundant
     log_probs.fill_diagonal_(0.0)
 
     # Perform mean of the log probabilities, only over positive samples
