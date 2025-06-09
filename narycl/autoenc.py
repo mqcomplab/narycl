@@ -43,6 +43,11 @@ class Autoenc(Module):
         else:
             self._logits_clamp_range = 0.0
 
+    @classmethod
+    def minimal(cls, *args: tp.Any, **kwargs: tp.Any) -> tpx.Self:
+        minimal_vocab = ["[PAD]", "[BOS]", "[EOS]", "[UNK]", "A", "B"]
+        return cls(minimal_vocab, *args, **kwargs)
+
     def init_params(self, kind: str = "default") -> tpx.Self:
         # trunc-normal is useful for transformers
         if kind == "trunc-normal":
@@ -64,6 +69,8 @@ class Autoenc(Module):
                     torch.nn.init.zeros_(m.bias)
         elif kind == "default":
             pass
+        else:
+            raise ValueError(f"Unknown kind {kind}")
         return self
 
     def get_tokenizer(self) -> Tokenizer:
