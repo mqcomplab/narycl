@@ -458,6 +458,10 @@ def train(
         str,
         Option("-i", "--init-kind", help="default|trunc-normal"),
     ] = "default",
+    memory_reduction: tpx.Annotated[
+        str,
+        Option("--memory-reduction"),
+    ] = "mean",
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
@@ -735,6 +739,7 @@ def train(
         log_step_interval=log_step_interval,
         amp=use_auto_mixed_precision,
         contrast_tau=contrast_tau,
+        memory_reduction=memory_reduction,
         layer_num=layer_num,
         model_dim=model_dim,
         upsample_dim=upsample_dim,
