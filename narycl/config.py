@@ -13,6 +13,7 @@ class TrainConfig:
     ds_vocab: tp.List[str]
     ds_path: str = ""
     ds_id: str = ""
+    init_kind: str = "default"
     device: str = "cuda"
     layer_num: int = 3
     log_step_interval: int = 100

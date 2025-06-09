@@ -449,6 +449,7 @@ def run_lit_training(
         model = TransformerAutoenc.from_config(config).to(config.device)
     else:
         raise ValueError("Unknown model kind")
+    model.init_params(config.init_kind)
     tags.append(model_kind)
 
     # Loss functions
