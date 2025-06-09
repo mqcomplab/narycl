@@ -19,7 +19,11 @@ class DummyEmbedding(torch.nn.Module):
         return x.new_zeros(x.shape + (self._embed_dim,))
 
 
-class SinPositionalEmbedding(torch.nn.Module):
+class PositionalEmbedding(torch.nn.Module):
+    pass
+
+
+class SinPositionalEmbedding(PositionalEmbedding):
     def __init__(
         self, max_seq_len: int = 1000, embed_dim: int = 64, pad_tkn: int = 0
     ) -> None:
@@ -62,7 +66,7 @@ class SinPositionalEmbedding(torch.nn.Module):
         plt.show()
 
 
-class LearnablePositionEmbedding(torch.nn.Module):
+class LearnablePositionEmbedding(PositionalEmbedding):
     def __init__(
         self, max_seq_len: int = 1000, embed_dim: int = 64, pad_tkn: int = 0
     ) -> None:
