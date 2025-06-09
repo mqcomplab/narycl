@@ -456,7 +456,7 @@ def train(
     ] = None,
     init_kind: tpx.Annotated[
         str,
-        Option("-i", "--init-kind", help="default|trunc-normal"),
+        Option("-i", "--init-kind", help="default|trunc-normal|bert"),
     ] = "default",
     memory_reduction: tpx.Annotated[
         str,

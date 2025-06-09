@@ -8,7 +8,6 @@ from torch import Tensor
 from torch.nn import Module
 
 from narycl.data import RegexTokenizer, Tokenizer
-from narycl.embedding import LearnablePositionEmbedding
 
 
 class AutoencResult(tp.NamedTuple):
@@ -50,23 +49,29 @@ class Autoenc(Module):
 
     def init_params(self, kind: str = "default") -> tpx.Self:
         # trunc-normal is useful for transformers
-        if kind == "trunc-normal":
+        if kind in ["trunc-normal", "bert"]:
             std = 0.02
+            lo = -2.0
+            hi = 2.0
+            if kind == "bert":
+                lo *= std
+                hi *= std
             for m in self.modules():
                 if isinstance(m, torch.nn.Linear):
-                    torch.nn.init.trunc_normal_(m.weight, std)
+                    torch.nn.init.trunc_normal_(m.weight, mean=0.0, std=std, a=lo, b=hi)
                     if m.bias is not None:
                         torch.nn.init.zeros_(m.bias)
-                elif isinstance(m, LearnablePositionEmbedding):
-                    torch.nn.init.trunc_normal_(m._embedding_module.weight, std)
-                    with torch.no_grad():
-                        # Reintroduce zeros in padding embedding
-                        m._embedding_module.weight[0, :] = 0.0
                 elif isinstance(m, torch.nn.Embedding):
-                    torch.nn.init.trunc_normal_(m.weight, std)
+                    torch.nn.init.trunc_normal_(m.weight, mean=0.0, std=std, a=lo, b=hi)
+                    # Reintroduce zeros in padding weight
+                    if m.padding_idx is not None:
+                        with torch.no_grad():
+                            m.weight[m.padding_idx, :] = 0.0
                 elif isinstance(m, torch.nn.LayerNorm):
                     torch.nn.init.ones_(m.weight)
                     torch.nn.init.zeros_(m.bias)
+                else:
+                    print(type(m))
         elif kind == "default":
             pass
         else:
