@@ -98,7 +98,10 @@ def zplot(
         Path,
         Option(..., "-m", "--model", show_default=False),
     ],
-    ecfp4: tpx.Annotated[bool, Option("--ecfp4/--no-ecfp4"),] = False,
+    ecfp4: tpx.Annotated[
+        bool,
+        Option("--ecfp4/--no-ecfp4"),
+    ] = False,
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
