@@ -22,6 +22,8 @@ def calc_dist_prop_corr(
 ) -> tp.Dict[str, NDArray[np.float64]]:
     if prop_names is None:
         prop_names = sorted(DEFAULT_DELTAPROP)
+    _saved_training = model.training
+    model.eval()
     prop_num = len(prop_names)
     tokenizer = model.get_tokenizer()
     device = model.device
@@ -29,7 +31,7 @@ def calc_dist_prop_corr(
     corrs: tp.Dict[str, tp.List[float]] = {k: [] for i, k in enumerate(prop_names)}
     ds = src_ds.sample_num(num=smiles_num * repeats)
     dfs = np.array_split(ds.dataframe, indices_or_sections=repeats)
-    with torch.no_grad():
+    with torch.inference_mode():
         for j, df in enumerate(dfs):
             props = torch.zeros((smiles_num, prop_num), device=device)
             latents = torch.zeros((smiles_num, model.latent_dim), device=device)
@@ -63,4 +65,5 @@ def calc_dist_prop_corr(
             deltaprops_arr = (props[pairs[0]] - props[pairs[1]]).abs().cpu().numpy()
             for i, k in enumerate(prop_names):
                 corrs[k].append(spearmanr(eu_dists_arr, deltaprops_arr[:, i]).statistic)
+    model.train(_saved_training)
     return {k: np.array(v, dtype=np.float64) for k, v in corrs.items()}

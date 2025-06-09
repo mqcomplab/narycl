@@ -26,7 +26,7 @@ class TransformerAutoenc(Autoenc):
         dropout: float = 0.0,
         normalize: bool = True,
         upsample_dim: int = 4,
-        position: str = "learnable",
+        position: str = "learnable-v2",
         zerofill_mem: bool = True,
         layer_norm_eps: float = 1.0e-5,
     ) -> None:
@@ -90,6 +90,7 @@ class TransformerAutoenc(Autoenc):
             zerofill_mem=config.zerofill_mem,
             activation=config.activation,
             ff_dim=config.ff_dim,
+            position=config.position_embed,
             layer_norm_eps=config.layer_norm_eps,
         )
 

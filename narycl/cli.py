@@ -52,7 +52,6 @@ app = Typer()
 def load_model(
     path: tp.Union[Path, str],
     device: tp.Optional[str] = None,
-    eval: bool = True,
     requires_grad: bool = False,
     kind: str = "best",
 ) -> Autoenc:
@@ -89,9 +88,6 @@ def load_model(
     else:
         # Try to load the full model from a .pt file directyl
         model = torch.load(path, map_location=device, weights_only=False)
-    model = model.requires_grad_(requires_grad)
-    if eval:
-        return model.eval()
     return model
 
 
@@ -102,6 +98,7 @@ def zplot(
         Path,
         Option(..., "-m", "--model", show_default=False),
     ],
+    ecfp4: tpx.Annotated[bool, Option("--ecfp4/--no-ecfp4"),] = False,
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -119,6 +116,10 @@ def zplot(
     ] = "umap",
 ) -> None:
     model = load_model(path, device)
+    if ecfp4:
+        if device is None:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     device = model.device
     ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
     tokenizer = model.get_tokenizer()
@@ -126,11 +127,13 @@ def zplot(
     latents = torch.zeros((num, model.latent_dim), device=device)
     descriptors = torch.zeros(num, device=device)
     fn = getattr(Descriptors, descr)
-    for i, smi in tqdm(enumerate(ds_sample.smiles), total=len(ds_sample)):
-        tkns = tokenizer.tokenize_one(smi).to(device)
-        latents[i, :] = model.encode(tkns)
-        mol = Chem.MolFromSmiles(smi)
-        descriptors[i] = fn(mol)
+    model.eval()
+    with torch.inference_mode():
+        for i, smi in tqdm(enumerate(ds_sample.smiles), total=len(ds_sample)):
+            tkns = tokenizer.tokenize_one(smi).to(device)
+            latents[i, :] = model.encode(tkns)
+            mol = Chem.MolFromSmiles(smi)
+            descriptors[i] = fn(mol)
     # Use standard parameters for the embeddings
     if kind == "umap":
         import umap
@@ -190,7 +193,9 @@ def dist_prop_corr(
 ) -> None:
     model = load_model(path, device)
     if ecfp4:
-        model = Ecfp4Encoder(model.get_tokenizer().vocab)
+        if device is None:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     corrs = calc_dist_prop_corr(
         model, smiles_num=smiles_num, prop_names=prop_names, low_memory=low_memory
     )
@@ -233,7 +238,9 @@ def dist_ged_corr(
 ) -> None:
     model = load_model(path, device)
     if ecfp4:
-        model = Ecfp4Encoder(model.get_tokenizer().vocab)
+        if device is None:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     data = calc_dist_ged_corr(model, ged_num, dist_kind)
     console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
     console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
@@ -336,13 +343,15 @@ def autoenc(
     model = load_model(path, device)
     device = model.device
     tokenizer = model.get_tokenizer()
-    for smi in smiles:
-        tkns = tokenizer.tokenize_one(smi).to(device)
-        z = model.encode(tkns)
-        # Greedy reconstruction from the latent vector
-        tkns_re = model.decode(z)
-        smi_re = tokenizer.detokenize_one(tkns_re)
-        print(f"{smi} {smi_re}")
+    model.eval()
+    with torch.inference_mode():
+        for smi in smiles:
+            tkns = tokenizer.tokenize_one(smi).to(device)
+            z = model.encode(tkns)
+            # Greedy reconstruction from the latent vector
+            tkns_re = model.decode(z)
+            smi_re = tokenizer.detokenize_one(tkns_re)
+            print(f"{smi} {smi_re}")
 
 
 @app.command("midpoint-groups")
