@@ -458,7 +458,10 @@ def train(
         str,
         Option("-i", "--init-kind", help="default|trunc-normal"),
     ] = "default",
-    memory_reduction: tpx.Annotated[str, Option("--memory-reduction"),] = "mean",
+    memory_reduction: tpx.Annotated[
+        str,
+        Option("--memory-reduction"),
+    ] = "mean",
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
