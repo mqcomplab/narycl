@@ -1,7 +1,9 @@
 r"""Base class for autoencoders"""
 
+import warnings
 import typing_extensions as tpx
 import typing as tp
+from functools import partial
 
 import torch
 from torch import Tensor
@@ -47,35 +49,58 @@ class Autoenc(Module):
         minimal_vocab = ["[PAD]", "[BOS]", "[EOS]", "[UNK]", "A", "B"]
         return cls(minimal_vocab, *args, **kwargs)
 
-    def init_params(self, kind: str = "default") -> tpx.Self:
+    def init_params(
+        self, kind: str = "default", raise_on_uninit: bool = True
+    ) -> tpx.Self:
         # trunc-normal is useful for transformers
-        if kind in ["trunc-normal", "bert"]:
+        if kind in ["trunc-normal", "normal", "bert"]:
+            init_names = set()
             std = 0.02
             lo = -2.0
             hi = 2.0
-            if kind == "bert":
-                lo *= std
-                hi *= std
-            for m in self.modules():
+            if kind == "trunc-normal":
+                normal_ = partial(torch.nn.init.trunc_normal_, a=lo, b=hi)
+            elif kind == "bert":
+                normal_ = partial(torch.nn.init.trunc_normal_, a=lo * std, b=hi * std)
+            elif kind == "normal":
+                normal_ = partial(torch.nn.init.normal_)
+            for name, m in self.named_modules():
                 if isinstance(m, torch.nn.Linear):
-                    torch.nn.init.trunc_normal_(m.weight, mean=0.0, std=std, a=lo, b=hi)
+                    normal_(m.weight, mean=0.0, std=std)
+                    init_names.add(f"{name}.weight")
                     if m.bias is not None:
                         torch.nn.init.zeros_(m.bias)
+                        init_names.add(f"{name}.bias")
+                elif isinstance(m, torch.nn.modules.activation.MultiheadAttention):
+                    normal_(m.in_proj_weight, mean=0.0, std=std)
+                    init_names.add(f"{name}.in_proj_weight")
+                    if m.in_proj_bias is not None:
+                        torch.nn.init.zeros_(m.in_proj_bias)
+                        init_names.add(f"{name}.in_proj_bias")
                 elif isinstance(m, torch.nn.Embedding):
-                    torch.nn.init.trunc_normal_(m.weight, mean=0.0, std=std, a=lo, b=hi)
-                    # Reintroduce zeros in padding weight
+                    normal_(m.weight, mean=0.0, std=std)
+                    # re-introduce zeros in padding weight
                     if m.padding_idx is not None:
                         with torch.no_grad():
                             m.weight[m.padding_idx, :] = 0.0
+                    init_names.add(f"{name}.weight")
                 elif isinstance(m, torch.nn.LayerNorm):
                     torch.nn.init.ones_(m.weight)
                     torch.nn.init.zeros_(m.bias)
-                else:
-                    print(type(m))
+                    init_names.add(f"{name}.weight")
+                    init_names.add(f"{name}.bias")
         elif kind == "default":
-            pass
+            init_names = {name for name, _ in self.named_parameters()}
         else:
             raise ValueError(f"Unknown kind {kind}")
+        uninit_names = {
+            name for name, _ in self.named_parameters() if name not in init_names
+        }
+        if uninit_names:
+            msg = f"Parameters {uninit_names} not explicitly init"
+            if raise_on_uninit:
+                raise RuntimeError(msg)
+            warnings.warn(msg)
         return self
 
     def get_tokenizer(self) -> Tokenizer:
