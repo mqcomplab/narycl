@@ -42,6 +42,7 @@ from narycl.interpol import (
     calc_group_midpoint_tanimoto_distances,
     Ecfp4TanimotoCalculator,
 )
+from narycl.ecfp4 import Ecfp4Encoder
 
 
 app = Typer()
@@ -163,6 +164,10 @@ def dist_prop_corr(
         Path,
         Option(..., "-m", "--model", show_default=False),
     ],
+    ecfp4: tpx.Annotated[
+        bool,
+        Option("--ecfp4/--no-ecfp4"),
+    ] = False,
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -174,13 +179,21 @@ def dist_prop_corr(
         int,
         Option("--samples"),
     ] = 10,
+    low_memory: tpx.Annotated[
+        bool,
+        Option("--low-memory/--no-low-memory"),
+    ] = False,
     prop_names: tpx.Annotated[
         tp.Optional[tp.List[str]],
         Option("-p", "--properties"),
     ] = None,
 ) -> None:
     model = load_model(path, device)
-    corrs = calc_dist_prop_corr(model, smiles_num=smiles_num, prop_names=prop_names)
+    if ecfp4:
+        model = Ecfp4Encoder(model.get_tokenizer().vocab)
+    corrs = calc_dist_prop_corr(
+        model, smiles_num=smiles_num, prop_names=prop_names, low_memory=low_memory
+    )
     for k, v in corrs.items():
         console.print(f"{k} median (spearman) corr: {np.median(v):.4f}")
     fig, ax = plt.subplots()
@@ -205,6 +218,10 @@ def dist_ged_corr(
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
+    ecfp4: tpx.Annotated[
+        bool,
+        Option("--ecfp4/--no-ecfp4"),
+    ] = False,
     ged_num: tpx.Annotated[
         int,
         Option("--ged-num"),
@@ -215,7 +232,8 @@ def dist_ged_corr(
     ] = "euclidean",
 ) -> None:
     model = load_model(path, device)
-    device = model.device
+    if ecfp4:
+        model = Ecfp4Encoder(model.get_tokenizer().vocab)
     data = calc_dist_ged_corr(model, ged_num, dist_kind)
     console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
     console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
