@@ -102,9 +102,7 @@ class Embedding(torch.nn.Module):
         super().__init__()
         self.position_embed: torch.nn.Module
         if position == "sin":
-            self.position_embed = SinPositionEmbedding(
-                max_seq_len, embed_dim, pad_tkn
-            )
+            self.position_embed = SinPositionEmbedding(max_seq_len, embed_dim, pad_tkn)
         elif position == "learnable-v2":
             # e.g. BERT uses learnable embeddings, and in general it seems better
             self.position_embed = LearnablePositionEmbedding(
