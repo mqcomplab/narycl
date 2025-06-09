@@ -40,7 +40,7 @@ def calc_dist_ged_corr(
     taus = []
     # TODO: Probably unk tkn (or better tknization strat) is required, cause mutations
     # sometimes generate strange tokens
-    with torch.no_grad():
+    with torch.inference_mode():
         for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
             tkns = tokenizer.tokenize_one(smi).to(device)
             latent = model.encode(tkns)

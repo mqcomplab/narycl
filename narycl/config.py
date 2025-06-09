@@ -24,6 +24,7 @@ class TrainConfig:
     layer_norm_eps: float = 1e-5  # Only for transformers
     upsample_dim: int = 4  # Only for transformers
     ff_dim: tp.Optional[int] = None  # Only for transformers
+    position_embed: str = "learnable-v2"  # Only for transformers
     activation: str = "gelu"
     model_dim: int = 256
     model_kind: str = "transformer"
@@ -67,6 +68,8 @@ class TrainConfig:
             # Default for legacy models is False, which is incorrect behavior
             if "zerofill_mem" not in dict_:
                 dict_["zerofill_mem"] = False
+            if "position_embed" not in dict_:  # Wrong embedding for old models
+                dict_["position_embed"] = "learnable"
             if dict_.get("contrast_kind", None) is not None:
                 dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
             if dict_.get("recon_kind", None) is not None:

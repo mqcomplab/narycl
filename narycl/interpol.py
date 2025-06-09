@@ -14,7 +14,7 @@ from tqdm import tqdm
 
 from narycl.constants import MOLECULE_GROUPS
 from narycl.autoenc import Autoenc
-from narycl.data.tokenizer import Tokenizer, TokensParseError
+from narycl.data.tokenizer import TokensParseError
 
 
 # Spherical linear interpolation in N-dimensional space
@@ -32,15 +32,15 @@ def smiles_midpoint_interpolant(
     model: Autoenc,
     smi0: str,
     smi1: str,
-    tokenizer: tp.Optional[Tokenizer] = None,
     samples: int = 100,
     temperature: float = 1.0,
     discard_invalid_smiles: bool = True,
 ) -> str:
-    if tokenizer is None:
-        tokenizer = model.get_tokenizer()
+    tokenizer = model.get_tokenizer()
     device = model.device
-    with torch.no_grad():
+    _saved_training = model.training
+    model.eval()
+    with torch.inference_mode():
         z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
         z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
         z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
@@ -69,6 +69,7 @@ def smiles_midpoint_interpolant(
         return ""
     smis_mid_arr, counts = np.unique(smis_mid, return_counts=True)
     smi_mid = smis_mid_arr[np.argmax(counts)].item()
+    model.train(_saved_training)
     return smi_mid
 
 
@@ -99,7 +100,6 @@ class Ecfp4TanimotoCalculator:
         self,
         model: Autoenc,
         smis: tp.Sequence[str],
-        tokenizer: tp.Optional[Tokenizer] = None,
         samples: int = 100,
         temperature: float = 1.0,
         discard_invalid_midpoints: bool = True,
@@ -112,8 +112,6 @@ class Ecfp4TanimotoCalculator:
             raise ValueError("Repeated values not allowed in smiles")
         # Given a set of smiles, calculate all the pairwise interpolants
         # and the tanimoto distance of each endpoint to the interpolant
-        if tokenizer is None:
-            tokenizer = model.get_tokenizer()
         triples: tp.List[SmilesTriple] = []
         combinations = list(itertools.combinations(smis, 2))
         invalid_num = 0
@@ -129,7 +127,6 @@ class Ecfp4TanimotoCalculator:
                 model,
                 smi0,
                 smi1,
-                tokenizer,
                 samples=samples,
                 temperature=temperature,
                 discard_invalid_smiles=True,
