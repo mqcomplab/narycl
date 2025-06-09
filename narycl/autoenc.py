@@ -3,6 +3,7 @@ r"""Base class for autoencoders"""
 import typing_extensions as tpx
 import typing as tp
 
+import torch
 from torch import Tensor
 from torch.nn import Module
 
@@ -32,6 +33,24 @@ class Autoenc(Module):
         self._bos_tkn = vocab.index("[BOS]")
         self._eos_tkn = vocab.index("[EOS]")
         self._unk_tkn = vocab.index("[UNK]") if "[UNK]" in vocab else None
+
+    def init_params(self, kind: str = "default") -> tpx.Self:
+        # trunc-normal is useful for transformers
+        if kind == "trunc-normal":
+            std = 0.02
+            for m in self.model.modules():
+                if isinstance(m, torch.nn.Linear):
+                    torch.nn.init.trunc_normal_(m.weight, std)
+                    if m.bias is not None:
+                        torch.nn.init.zeros_(m.bias)
+                elif isinstance(m, torch.nn.Embedding):
+                    torch.nn.init.trunc_normal_(m.weight, std)
+                elif isinstance(m, torch.nn.LayerNorm):
+                    torch.nn.init.ones_(m.weight)
+                    torch.nn.init.zeros_(m.bias)
+        elif kind == "default":
+            pass
+        return self
 
     def get_tokenizer(self) -> Tokenizer:
         return RegexTokenizer(self._vocab)

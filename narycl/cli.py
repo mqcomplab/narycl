@@ -442,6 +442,10 @@ def train(
             show_default=False,
         ),
     ] = None,
+    init_kind: tpx.Annotated[
+        str,
+        Option("-i", "--init-kind", help="default|trunc-normal"),
+    ] = "default",
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
@@ -715,6 +719,7 @@ def train(
         ds_id=ds_id,
         ds_vocab=ds_vocab,
         device=device,
+        init_kind=init_kind,
         log_step_interval=log_step_interval,
         amp=use_auto_mixed_precision,
         contrast_tau=contrast_tau,
