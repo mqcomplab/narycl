@@ -8,7 +8,7 @@ from torch import Tensor
 from torch.nn import Module
 
 from narycl.data import RegexTokenizer, Tokenizer
-from narycl.embedding import PositionalEmbedding
+from narycl.embedding import LearnablePositionEmbedding
 
 
 class AutoencResult(tp.NamedTuple):
@@ -52,11 +52,11 @@ class Autoenc(Module):
                     torch.nn.init.trunc_normal_(m.weight, std)
                     if m.bias is not None:
                         torch.nn.init.zeros_(m.bias)
-                elif isinstance(m, PositionalEmbedding):
-                    torch.nn.init.trunc_normal_(m.weight, std)
+                elif isinstance(m, LearnablePositionEmbedding):
+                    torch.nn.init.trunc_normal_(m._embedding_module.weight, std)
                     with torch.no_grad():
                         # Reintroduce zeros in padding embedding
-                        m.weight[0, :] = 0.0
+                        m._embedding_module.weight[0, :] = 0.0
                 elif isinstance(m, torch.nn.Embedding):
                     torch.nn.init.trunc_normal_(m.weight, std)
                 elif isinstance(m, torch.nn.LayerNorm):

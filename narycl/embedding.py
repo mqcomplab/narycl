@@ -19,11 +19,11 @@ class DummyEmbedding(torch.nn.Module):
         return x.new_zeros(x.shape + (self._embed_dim,))
 
 
-class PositionalEmbedding(torch.nn.Module):
+class PositionEmbedding(torch.nn.Module):
     pass
 
 
-class SinPositionalEmbedding(PositionalEmbedding):
+class SinPositionEmbedding(PositionEmbedding):
     def __init__(
         self, max_seq_len: int = 1000, embed_dim: int = 64, pad_tkn: int = 0
     ) -> None:
@@ -66,7 +66,7 @@ class SinPositionalEmbedding(PositionalEmbedding):
         plt.show()
 
 
-class LearnablePositionEmbedding(PositionalEmbedding):
+class LearnablePositionEmbedding(PositionEmbedding):
     def __init__(
         self, max_seq_len: int = 1000, embed_dim: int = 64, pad_tkn: int = 0
     ) -> None:
@@ -74,7 +74,7 @@ class LearnablePositionEmbedding(PositionalEmbedding):
         self._pad_tkn = pad_tkn
         # The internal padding idx is always 0, but the external pad token could be
         # different (in practice it should also be zero)
-        self._embedding = torch.nn.Embedding(
+        self._embedding_module = torch.nn.Embedding(
             max_seq_len + 1, embedding_dim=embed_dim, padding_idx=0
         )
 
@@ -86,25 +86,23 @@ class LearnablePositionEmbedding(PositionalEmbedding):
             dtype=torch.long,
         ).repeat(tkns.size(0), 1)
         positions[tkns == self._pad_tkn] = 0
-        return self._embedding(positions)
+        return self._embedding_module(positions)
 
 
 class Embedding(torch.nn.Module):
     def __init__(
         self,
         vocab_len: int,
-        pad_tkn: int = 0,
         embed_dim: int = 64,
         position: str = "learnable-v2",
         max_seq_len: int = 1000,
         dropout: float = 0.0,
+        pad_tkn: int = 0,
     ):
         super().__init__()
         self.position_embed: torch.nn.Module
         if position == "sin":
-            self.position_embed = SinPositionalEmbedding(
-                max_seq_len, embed_dim, pad_tkn
-            )
+            self.position_embed = SinPositionEmbedding(max_seq_len, embed_dim, pad_tkn)
         elif position == "learnable-v2":
             # e.g. BERT uses learnable embeddings, and in general it seems better
             self.position_embed = LearnablePositionEmbedding(
@@ -136,7 +134,7 @@ class Embedding(torch.nn.Module):
         dropout: float = 0.0,
     ) -> tpx.Self:
         pad_tkn = vocab.index("[PAD]")
-        return cls(len(vocab), pad_tkn, embed_dim, position, max_seq_len, dropout)
+        return cls(len(vocab), embed_dim, position, max_seq_len, dropout, pad_tkn)
 
     def forward(self, tkns: Tensor) -> Tensor:
         return self._dropout(self.token_embed(tkns) + self.position_embed(tkns))
