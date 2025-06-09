@@ -25,6 +25,7 @@ class TrainConfig:
     upsample_dim: int = 4  # Only for transformers
     ff_dim: tp.Optional[int] = None  # Only for transformers
     position_embed: str = "learnable-v2"  # Only for transformers
+    memory_reduction: str = "mean"  # Only for transformers
     activation: str = "gelu"
     model_dim: int = 256
     model_kind: str = "transformer"

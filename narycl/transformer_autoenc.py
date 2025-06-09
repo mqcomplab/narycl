@@ -28,9 +28,12 @@ class TransformerAutoenc(Autoenc):
         upsample_dim: int = 4,
         position: str = "learnable-v2",
         zerofill_mem: bool = True,
+        memory_reduction: str = "mean",
         layer_norm_eps: float = 1.0e-5,
     ) -> None:
         super().__init__(vocab)
+        if memory_reduction not in ["mean", "max", "first"]:
+            raise ValueError(f"Unknown reduction {memory_reduction}")
         if not zerofill_mem:
             warnings.warn(
                 "Not zero-filling memory. "
@@ -75,6 +78,7 @@ class TransformerAutoenc(Autoenc):
         self._normalize = normalize
         self._upsample_dim = upsample_dim
         self._model_dim = model_dim
+        self._memory_reduction = memory_reduction
 
     @classmethod
     def from_config(cls, config: TrainConfig) -> tpx.Self:
@@ -92,6 +96,7 @@ class TransformerAutoenc(Autoenc):
             ff_dim=config.ff_dim,
             position=config.position_embed,
             layer_norm_eps=config.layer_norm_eps,
+            memory_reduction=config.memory_reduction,
         )
 
     @property
@@ -149,8 +154,14 @@ class TransformerAutoenc(Autoenc):
         # TODO: Instead of detecting padding like this, it is much better to pass an
         # explicit padding mask
         pad_mask = (memory == 0.0).all(-1)
-        memory_mean = memory.sum(1) / (~pad_mask).sum(-1).view(-1, 1)
-        z = self._project_to_latent(memory_mean)
+        if self._memory_reduction == "mean":
+            memory_reduced = memory.sum(dim=1) / (~pad_mask).sum(-1).view(-1, 1)
+        elif self._memory_reduction == "max":
+            memory[pad_mask] = float("-inf")
+            memory_reduced = memory.max(dim=1, keepdim=False).values
+        elif self._memory_reduction == "first":
+            memory_reduced = memory[:, 0, :]
+        z = self._project_to_latent(memory_reduced)
         if not self._normalize:
             return z
         return torch_normalize(z, dim=-1)
