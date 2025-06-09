@@ -25,7 +25,9 @@ class Autoenc(Module):
     - decode_latent_to_logits (z, tkns -> logits)
     """
 
-    def __init__(self, vocab: tp.Sequence[str]) -> None:
+    def __init__(
+        self, vocab: tp.Sequence[str], logits_clamp_range: tp.Optional[float] = None
+    ) -> None:
         super().__init__()
         self._vocab = list(vocab)
         self._teacher_forcing = False
@@ -33,12 +35,18 @@ class Autoenc(Module):
         self._bos_tkn = vocab.index("[BOS]")
         self._eos_tkn = vocab.index("[EOS]")
         self._unk_tkn = vocab.index("[UNK]") if "[UNK]" in vocab else None
+        if logits_clamp_range is not None:
+            if logits_clamp_range <= 0.0:
+                raise ValueError("logits_clamp_range should be > 0")
+            self._logits_clamp_range = logits_clamp_range
+        else:
+            self._logits_clamp_range = 0.0
 
     def init_params(self, kind: str = "default") -> tpx.Self:
         # trunc-normal is useful for transformers
         if kind == "trunc-normal":
             std = 0.02
-            for m in self.model.modules():
+            for m in self.modules():
                 if isinstance(m, torch.nn.Linear):
                     torch.nn.init.trunc_normal_(m.weight, std)
                     if m.bias is not None:
@@ -86,6 +94,8 @@ class Autoenc(Module):
     def forward(self, tkns: Tensor) -> AutoencResult:
         z = self.encode(tkns)
         logits = self.decode_latent_to_logits(z, tkns)
+        if self._logits_clamp_range > 0.0:
+            logits = logits.clamp(-self._logits_clamp_range, self._logits_clamp_range)
         return AutoencResult(logits, z)
 
     def decode(
