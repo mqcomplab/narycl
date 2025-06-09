@@ -1,3 +1,4 @@
+import itertools
 from numpy.typing import NDArray
 import numpy as np
 import typing as tp
@@ -17,6 +18,7 @@ def calc_dist_prop_corr(
     smiles_num: int = 5000,
     repeats: int = 10,
     prop_names: tp.Optional[tp.Sequence[str]] = None,
+    low_memory: bool = False,
 ) -> tp.Dict[str, NDArray[np.float64]]:
     if prop_names is None:
         prop_names = sorted(DEFAULT_DELTAPROP)
@@ -42,11 +44,23 @@ def calc_dist_prop_corr(
                 latents[i, :] = model.encode(tkns)
                 props[i, :] = torch.from_numpy(make_descriptor_array(smi, prop_names))
             pairs = torch.triu_indices(smiles_num, smiles_num, offset=1, device=device)
-            eu_dists = torch.linalg.norm(
-                latents[pairs[0]] - latents[pairs[1]], ord=2, dim=-1
-            )
-            eu_dists = eu_dists.cpu().numpy()
-            deltaprops = (props[pairs[0]] - props[pairs[1]]).cpu().numpy()
+            if low_memory:
+                comb_num = latents.size(0) * (latents.size(0) - 1) // 2
+                eu_dists = latents.new_empty(comb_num)
+                for i, (lat0, lat1) in tqdm(
+                    enumerate(itertools.combinations(latents.unbind(0), 2)),
+                    total=comb_num,
+                    leave=False,
+                    position=0,
+                    desc="Calculating pairwise distances",
+                ):
+                    eu_dists[i] = torch.linalg.norm(lat0 - lat1, ord=2, dim=-1)
+            else:
+                eu_dists = torch.linalg.norm(
+                    latents[pairs[0]] - latents[pairs[1]], ord=2, dim=-1
+                )
+            eu_dists_arr = eu_dists.cpu().numpy()
+            deltaprops_arr = (props[pairs[0]] - props[pairs[1]]).abs().cpu().numpy()
             for i, k in enumerate(prop_names):
-                corrs[k].append(spearmanr(eu_dists, deltaprops[:, i]).statistic)
+                corrs[k].append(spearmanr(eu_dists_arr, deltaprops_arr[:, i]).statistic)
     return {k: np.array(v, dtype=np.float64) for k, v in corrs.items()}
