@@ -12,6 +12,7 @@ from torch.amp import autocast, GradScaler
 import wandb
 from tqdm import tqdm
 
+from narycl.console import console
 from narycl.rnn_autoenc import RnnAutoenc, Autoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
@@ -45,8 +46,8 @@ def run_training(
         model = TransformerAutoenc.from_config(config).to(config.device)
     else:
         raise ValueError("Unknown model kind")
-    print(model)
-    print("Parameters: ", sum(p.numel() for p in model.parameters()))
+    console.print(model)
+    console.print(f"Parameters: {sum(p.numel() for p in model.parameters())}")
     samples_per_label = config.samples_per_label
     # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers
@@ -90,7 +91,7 @@ def run_training(
 
     forcing_percent = torch.tensor(config.forcing_percent)
 
-    print("Starting training ...")
+    console.print("Starting training ...")
     _tot_loss = math.inf
     _recon_loss = math.inf
     _contrast_loss = math.inf
@@ -158,7 +159,7 @@ def run_training(
             _contrast_loss = contrast_loss.item()
             losses.append(_tot_loss)
         sched.step()
-    print("Done!")
+    console.print("Done!")
     metrics = {"losses": losses}
     return model, metrics, config
 

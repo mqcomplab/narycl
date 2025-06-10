@@ -40,6 +40,7 @@ from narycl.data.descriptors import (
 from narycl.data.mutations import SmilesMutator
 from narycl.data.hfhub import fetch_file, DatasetKind
 from narycl.data.descriptors import make_descriptor_array
+from narycl.console import console
 
 
 def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor]:
@@ -503,7 +504,7 @@ class SmilesDataset(abc.Sized):
         to_keep = (min_val <= len_) & (len_ < max_val)
         self._df = self._df[to_keep]
         if verbose:
-            print(f"Discarded {initial_len - len(self)} smiles")
+            console.print(f"Discarded {initial_len - len(self)} smiles")
         return self
 
     def filter_low_std_descriptors(
@@ -515,7 +516,7 @@ class SmilesDataset(abc.Sized):
         self._df.drop(columns=to_drop, inplace=True)
         self._descriptors = [d for d in self._descriptors if d not in to_drop]
         if verbose:
-            print(f"Discarded descriptors {to_drop}")
+            console.print(f"Discarded descriptors {to_drop}")
         return self
 
     def filter_high_corr_descriptors(
@@ -535,7 +536,7 @@ class SmilesDataset(abc.Sized):
             discarded.append(col)
         self._descriptors = [d for d in self._descriptors if d not in discarded]
         if verbose:
-            print(f"Discarded descriptors {discarded}")
+            console.print(f"Discarded descriptors {discarded}")
         return self
 
     def create_descriptors(
@@ -679,9 +680,9 @@ class SmilesDataset(abc.Sized):
                 anchor_flags.extend([0] * len(mutants))
                 labels.extend([i] * (len(mutants) + 1))
         if verbose:
-            print(f"Generated a total of {generated_num} smiles")
+            console.print(f"Generated a total of {generated_num} smiles")
             if maha_filter is not None:
-                print(
+                console.print(
                     f"Excluded from these a total of {removed_num}"
                     " using the Mahalanobis distance filter"
                 )
@@ -738,22 +739,28 @@ class SmilesDataset(abc.Sized):
                 if num_frags > 1:
                     frag.append(FragSmiles(idx=j, smiles=smi, num_frags=num_frags))
         if verbose:
-            print(f"- {len(non_canon)} smiles are non canonical")
-            print(f"- {len(frag)} smiles have more than 1 frag")
-            print(f"- {len(invalid)} smiles failed sanitization")
+            console.print(
+                f"- {len(non_canon)} smiles are non canonical"
+                f"- {len(frag)} smiles have more than 1 frag"
+                f"- {len(invalid)} smiles failed sanitization"
+            )
             if print_all_changes:
-                print("Invalid:")
-                print("idx, smiles")
+                console.print("Invalid:")
+                console.print("idx, smiles")
                 for inv_smi in invalid:
-                    print(f"{inv_smi.idx}, {inv_smi.smiles}")
-                print("Fragmented:")
-                print("idx, smiles, num_frags")
+                    console.print(f"{inv_smi.idx}, {inv_smi.smiles}")
+                console.print("Fragmented:")
+                console.print("idx, smiles, num_frags")
                 for frag_smi in frag:
-                    print(f"{frag_smi.idx}, {frag_smi.smiles} ({frag_smi.num_frags})")
-                print("Non canonical:")
-                print("idx, smiles, replacement")
+                    console.print(
+                        f"{frag_smi.idx}, {frag_smi.smiles} ({frag_smi.num_frags})"
+                    )
+                console.print("Non canonical:")
+                console.print("idx, smiles, replacement")
                 for repl_smi in non_canon:
-                    print(f"{repl_smi.idx}, {repl_smi.smiles}, {repl_smi.replacement}")
+                    console.print(
+                        f"{repl_smi.idx}, {repl_smi.smiles}, {repl_smi.replacement}"
+                    )
 
         if cleanup_in_place:
             for repl_smi in non_canon:
@@ -761,13 +768,15 @@ class SmilesDataset(abc.Sized):
             bad_idxs = {frag_smi.idx for frag_smi in frag}
             bad_idxs = bad_idxs.union(inv_smi.idx for inv_smi in invalid)
             if verbose:
-                print("Cleaning up dataset in place:")
-                print(f"- Removing {len(bad_idxs)} invalid or fragmented smiles")
-                print(f"- Replacing {len(non_canon)} non-canonical smiles")
+                console.print(
+                    "Cleaning up dataset in place:"
+                    f"- Removing {len(bad_idxs)} invalid or fragmented smiles"
+                    f"- Replacing {len(non_canon)} non-canonical smiles"
+                )
             # Drop bad idxs
             self._df.drop(labels=bad_idxs, axis=0, inplace=True)
             if verbose:
-                print("Done!")
+                console.print("Done!")
         # Re-enable logging
         RDLogger.EnableLog("rdApp.*")  # type: ignore
         return self

@@ -307,9 +307,9 @@ def mut(
         mut_smis = mutator.generate_supermutant_smiles(
             smi, num=samples, muts_num=muts_num
         )
-        print(f"{smi}:")
+        console.print(f"{smi}:")
         for m in mut_smis:
-            print(f"    {m}")
+            console.print(f"    {m}")
         if visualize:
             fig, _axs = plt.subplots(1, (samples + 1))
             axs = np.atleast_1d(_axs)
@@ -354,7 +354,7 @@ def autoenc(
             # Greedy reconstruction from the latent vector
             tkns_re = model.decode(z)
             smi_re = tokenizer.detokenize_one(tkns_re)
-            print(f"{smi} {smi_re}")
+            console.print(f"{smi} {smi_re}")
 
 
 @app.command("midpoint-groups")
@@ -419,9 +419,9 @@ def midpoint(
         model, smiles, discard_invalid_midpoints=False
     )
     for t in triples:
-        print(t.left, t.mid if t.mid else "(not found)", t.right)
-        print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)
-        print()
+        console.print(t.left, t.mid if t.mid else "(not found)", t.right)
+        console.print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)
+        console.print()
 
 
 @app.command()
@@ -724,7 +724,7 @@ def train(
         ds_id = "chembl-mini"
 
     if ds_path is not None and ds_id:
-        print("--ds-path and --ds-id are mutually exclusive")
+        console.print("--ds-path and --ds-id are mutually exclusive")
         raise Abort()
     if forcing_percent is None:
         forcing_percent = 1.0 if model_kind == "transformer" else 0.5
@@ -775,7 +775,7 @@ def train(
         try:
             result = run_training(config)
         except KeyboardInterrupt as e:
-            print("Training interrupted, saving model and exiting")
+            console.print("Training interrupted, saving model and exiting")
             # NOTE: This is an ugly hack for rapid iteration
             # Get previous frame
             _vars = e.__traceback__.tb_next.tb_frame.f_locals  # type: ignore

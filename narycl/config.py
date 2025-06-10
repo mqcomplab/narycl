@@ -7,6 +7,7 @@ from pathlib import Path
 from narycl.loss import ReconKind, ContrastKind
 
 
+# TODO: Maybe implement clamp the logits for training on mixed precision
 @dataclasses.dataclass
 class TrainConfig:
     out_path: str
