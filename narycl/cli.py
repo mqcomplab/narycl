@@ -307,9 +307,9 @@ def mut(
         mut_smis = mutator.generate_supermutant_smiles(
             smi, num=samples, muts_num=muts_num
         )
-        print(f"{smi}:")
+        console.print(f"{smi}:")
         for m in mut_smis:
-            print(f"    {m}")
+            console.print(f"    {m}")
         if visualize:
             fig, _axs = plt.subplots(1, (samples + 1))
             axs = np.atleast_1d(_axs)
@@ -354,7 +354,7 @@ def autoenc(
             # Greedy reconstruction from the latent vector
             tkns_re = model.decode(z)
             smi_re = tokenizer.detokenize_one(tkns_re)
-            print(f"{smi} {smi_re}")
+            console.print(f"{smi} {smi_re}")
 
 
 @app.command("midpoint-groups")
@@ -419,9 +419,9 @@ def midpoint(
         model, smiles, discard_invalid_midpoints=False
     )
     for t in triples:
-        print(t.left, t.mid if t.mid else "(not found)", t.right)
-        print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)
-        print()
+        console.print(t.left, t.mid if t.mid else "(not found)", t.right)
+        console.print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)
+        console.print()
 
 
 @app.command()
@@ -482,13 +482,13 @@ def train(
     clip_grad_norm: tpx.Annotated[
         tp.Optional[bool],
         Option("--clip/--no-clip", help="Clip norm of grads to 1.0"),
-    ] = False,
+    ] = None,
     detect_anomaly: tpx.Annotated[
         bool,
         Option("--detect-anomaly/--no-detect-anomaly"),
     ] = False,
     use_auto_mixed_precision: tpx.Annotated[
-        tp.Optional[bool],
+        bool,
         Option(
             "-a/-A",
             "--amp/--no-amp",
@@ -499,7 +499,7 @@ def train(
             ),
             show_default=False,
         ),
-    ] = None,
+    ] = False,
     dist_ged_smiles_num: tpx.Annotated[
         int,
         Option("--dist-ged-smiles-num"),
@@ -685,12 +685,12 @@ def train(
         sys.exit(0)
 
     # Lightning already prints a useful message if this is enabled in the Trainer
-    if use_auto_mixed_precision is None:
-        if torch.cuda.is_available():
-            has_tensor_cores = torch.cuda.get_device_capability()[0] >= 7
-            use_auto_mixed_precision = has_tensor_cores
-        else:
-            use_auto_mixed_precision = False
+    if use_auto_mixed_precision:
+        if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] < 7:
+            raise ValueError(
+                "Can't train with mixed precision on device"
+                f" with cuda capability {torch.cuda.get_device_capability()}"
+            )
 
     if clip_grad_norm is None:
         # Gradient clipping may avoid exploding gradients when training with mixed prec
@@ -699,7 +699,9 @@ def train(
         # Larger eps may be required in LayerNorm when training with mixed prec, to
         # avoid division by 0 (not fully checked, however detect_anomaly does produce
         # NaN values after LayerNorm bw sometimes)
-        layer_norm_eps = 1.0e-3 if use_auto_mixed_precision else 1.0e-5
+        # We may need to set
+        # layer_norm_eps = 1.0e-4|3 if use_auto_mixed_precision else 1.0e-5 (?)
+        layer_norm_eps = 1.0e-5
 
     if f32_precision is not None:
         torch.set_float32_matmul_precision(f32_precision)
@@ -724,7 +726,7 @@ def train(
         ds_id = "chembl-mini"
 
     if ds_path is not None and ds_id:
-        print("--ds-path and --ds-id are mutually exclusive")
+        console.print("--ds-path and --ds-id are mutually exclusive")
         raise Abort()
     if forcing_percent is None:
         forcing_percent = 1.0 if model_kind == "transformer" else 0.5
@@ -775,7 +777,7 @@ def train(
         try:
             result = run_training(config)
         except KeyboardInterrupt as e:
-            print("Training interrupted, saving model and exiting")
+            console.print("Training interrupted, saving model and exiting")
             # NOTE: This is an ugly hack for rapid iteration
             # Get previous frame
             _vars = e.__traceback__.tb_next.tb_frame.f_locals  # type: ignore

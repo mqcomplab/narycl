@@ -34,6 +34,7 @@ from narycl.loss import (
     ContrastKind,
     ReconKind,
 )
+from narycl.console import console
 from narycl.dist_ged_corr import calc_dist_ged_corr
 from narycl.dist_prop_corr import calc_dist_prop_corr
 from narycl.interpol import calc_group_midpoint_tanimoto_distances
@@ -325,8 +326,19 @@ class LitAutoenc(LightningModule):
         batch: tp.Tuple[Tensor, Tensor],
         batch_idx: int,
     ) -> Tensor:
-        logits, latent = self.eval_on_batch(batch, batch_idx)
-        # TODO: Maybe clamp the logits for training on mixed precision
+        # Setup teacher forcing
+        forcing_percent = torch.tensor(self._forcing_percent)
+        self.model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
+
+        tokens, labels = batch
+        if self.recon_loss is None:
+            # Encoder only
+            latent = self.model.encode(tokens)
+            logits = torch.empty(0)
+        else:
+            # Encoder-Decoder
+            logits, latent = self.model(tokens)
+
         loss = self.loss(logits, latent, batch)
         if torch.isnan(loss["total_loss"]):
             if wandb.run is not None:
@@ -335,21 +347,14 @@ class LitAutoenc(LightningModule):
                     text=f"Loss became NaN at step {self.global_step}",
                     level=wandb.AlertLevel.ERROR,  # type: ignore
                 )
+            for name, p in self.model.named_parameters():
+                nans = torch.isnan(p)
+                if nans.any():
+                    console.print(f"{name} has NaN in idxs {nans.nonzero().view(-1)}")
             self.log_dict(loss)
             raise RuntimeError("Stopping training, Loss is NaN")
         self.log_dict(loss)
         return loss["total_loss"]
-
-    def eval_on_batch(
-        self,
-        batch: tp.Tuple[Tensor, Tensor],
-        batch_idx: int,
-    ) -> tp.Tuple[Tensor, Tensor]:
-        tokens, labels = batch
-        forcing_percent = torch.tensor(self._forcing_percent)
-        self.model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
-        logits, latent = self.model(tokens)
-        return logits, latent
 
     def loss(
         self, logits: Tensor, latent: Tensor, batch: tp.Tuple[Tensor, Tensor]
@@ -528,7 +533,6 @@ def run_lit_training(
     save_config = SaveConfig(config)
     log_step_and_epoch_time = LogStepAndEpochTime()
     wandb_log_first_batch = LogFirstBatch()
-    wandb_log_interpol = LogInterpol(samples=config.interpol_samples_num)
     wandb_log_dist_ged_corr = LogDistGedCorr(config.dist_ged_smiles_num, ged_num=5)
     wandb_log_dist_prop_corr = LogDistPropCorr(config.dist_prop_smiles_num, repeats=10)
     callbacks: tp.List[Callback] = [
@@ -539,8 +543,11 @@ def run_lit_training(
         wandb_log_first_batch,
         wandb_log_dist_ged_corr,
         wandb_log_dist_prop_corr,
-        wandb_log_interpol,
     ]
+    if config.recon_kind is not None:
+        # Only meaningful if there is reconstruction
+        wandb_log_interpol = LogInterpol(samples=config.interpol_samples_num)
+        callbacks.append(wandb_log_interpol)
     trainer = Trainer(
         default_root_dir=config.out_path,
         devices=1,
@@ -554,7 +561,7 @@ def run_lit_training(
         gradient_clip_val=1.0 if config.clip_grad_norm else 0,
         precision="32-true" if not config.amp else "16-mixed",
     )
-    print(lit_model.model)
+    console.print(lit_model.model)
     with warnings.catch_warnings():
         warnings.filterwarnings(
             action="ignore", message="Checkpoint directory.*", category=UserWarning
