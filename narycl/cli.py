@@ -482,13 +482,13 @@ def train(
     clip_grad_norm: tpx.Annotated[
         tp.Optional[bool],
         Option("--clip/--no-clip", help="Clip norm of grads to 1.0"),
-    ] = False,
+    ] = None,
     detect_anomaly: tpx.Annotated[
         bool,
         Option("--detect-anomaly/--no-detect-anomaly"),
     ] = False,
     use_auto_mixed_precision: tpx.Annotated[
-        tp.Optional[bool],
+        bool,
         Option(
             "-a/-A",
             "--amp/--no-amp",
@@ -499,7 +499,7 @@ def train(
             ),
             show_default=False,
         ),
-    ] = None,
+    ] = False,
     dist_ged_smiles_num: tpx.Annotated[
         int,
         Option("--dist-ged-smiles-num"),
@@ -685,12 +685,12 @@ def train(
         sys.exit(0)
 
     # Lightning already prints a useful message if this is enabled in the Trainer
-    if use_auto_mixed_precision is None:
-        if torch.cuda.is_available():
-            has_tensor_cores = torch.cuda.get_device_capability()[0] >= 7
-            use_auto_mixed_precision = has_tensor_cores
-        else:
-            use_auto_mixed_precision = False
+    if use_auto_mixed_precision:
+        if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] < 7:
+            raise ValueError(
+                "Can't train with mixed precision on device"
+                f" with cuda capability {torch.cuda.get_device_capability()}"
+            )
 
     if clip_grad_norm is None:
         # Gradient clipping may avoid exploding gradients when training with mixed prec
@@ -699,7 +699,9 @@ def train(
         # Larger eps may be required in LayerNorm when training with mixed prec, to
         # avoid division by 0 (not fully checked, however detect_anomaly does produce
         # NaN values after LayerNorm bw sometimes)
-        layer_norm_eps = 1.0e-3 if use_auto_mixed_precision else 1.0e-5
+        # We may need to set
+        # layer_norm_eps = 1.0e-4|3 if use_auto_mixed_precision else 1.0e-5 (?)
+        layer_norm_eps = 1.0e-5
 
     if f32_precision is not None:
         torch.set_float32_matmul_precision(f32_precision)
