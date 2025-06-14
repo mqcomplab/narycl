@@ -34,9 +34,15 @@ class ReconKind(Enum):
 # SALSA uses temperature 0.7 (possibly a typo, likely to be 0.07)
 # SimCLR uses 0.07
 class SupConLoss(torch.nn.Module):
-    def __init__(self, tau: float = 0.1, sim: tp.Union[str, Sim] = "cos") -> None:
+    def __init__(
+        self,
+        tau: float = 0.1,
+        sim: tp.Union[str, Sim] = "cos",
+        cast_to_float32: bool = True,
+    ) -> None:
         super().__init__()
         self._tau = tau
+        self._cast_to_float32 = cast_to_float32
 
         _sim: Sim
         if sim == "cos":
@@ -51,6 +57,8 @@ class SupConLoss(torch.nn.Module):
     # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
     # z is the latent embedding, of shape (N, F)
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
+        if self._cast_to_float32:
+            return supcon_loss(self.sim(z.to(torch.float32)), labels).to(z.dtype)
         return supcon_loss(self.sim(z), labels)
 
 
@@ -71,11 +79,10 @@ def supcon_loss(sim: Tensor, labels: Tensor) -> Tensor:
     # Fill diagonal with -inf so logsumexp returns 0 for self-comparisons
     # otherwise the logsumexp has to be performed manually
     # since we require exp(z[i, i]) = 0
-    sim.fill_diagonal_(float("-inf"))
-    log_probs = sim - torch.logsumexp(sim, dim=1)
-    # Diagonal will be set to 0 by masked_fill_ after, so this fill should be redundant
-    log_probs.fill_diagonal_(0.0)
-
+    sim = sim.masked_fill(
+        torch.eye(sim.size(0), dtype=torch.bool, device=sim.device), float("-inf")
+    )
+    log_probs = torch.log_softmax(sim, dim=0)
     # Perform mean of the log probabilities, only over positive samples
     # We consider positive samples to be those that have the same label
     same_label = labels.unsqueeze(0) == labels.unsqueeze(1)
@@ -84,7 +91,8 @@ def supcon_loss(sim: Tensor, labels: Tensor) -> Tensor:
     # Technically, in the SupCon paper there must be at least one positive sample for
     # each anchor, which means the final "clamp" is redundant, but in different
     # settings we can allow no positive examples for some classes
-    log_probs.masked_fill_(~same_label, 0.0)
+    # This masked fill also sets the -inf diagonal to 0
+    log_probs = log_probs.masked_fill(~same_label, 0.0)
     num_positives = same_label.sum(1).clamp(min=1)
     return -(log_probs.sum(1) / num_positives).mean()
 
