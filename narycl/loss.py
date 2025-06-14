@@ -75,14 +75,11 @@ def supcon_cos_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
 def supcon_loss(sim: Tensor, labels: Tensor) -> Tensor:
     # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
     # sim is a similarity matrix of shape (N N)
-    # The denomminator is calculated by subtraction from cossim
-    # Fill diagonal with -inf so logsumexp returns 0 for self-comparisons
-    # otherwise the logsumexp has to be performed manually
-    # since we require exp(z[i, i]) = 0
+    # Fill diagonal with -inf so log_softmax denominator is 0 for self-comparisons
     sim = sim.masked_fill(
         torch.eye(sim.size(0), dtype=torch.bool, device=sim.device), float("-inf")
     )
-    log_probs = torch.log_softmax(sim, dim=0)
+    log_probs = torch.log_softmax(sim, dim=1)
     # Perform mean of the log probabilities, only over positive samples
     # We consider positive samples to be those that have the same label
     same_label = labels.unsqueeze(0) == labels.unsqueeze(1)
