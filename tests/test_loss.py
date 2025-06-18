@@ -3,7 +3,8 @@ import pytorch_lightning
 
 from narycl.loss import (
     supcon_cos_loss,
-    RefSupConLoss,
+    _RefSupConLoss,
+    _AltRefSupConLoss,
     simple_nary_msd_loss,
     parallel_nary_msd_loss,
     precalc_nary_msd_loss,
@@ -11,10 +12,11 @@ from narycl.loss import (
 
 
 # Test supcon implementation against the reference implementation from google's
-# StableRep repo
+# StableRep repo and SupCon repo
 def test_reference_supcon() -> None:
     pytorch_lightning.seed_everything(1234, verbose=False)
-    ref = RefSupConLoss()
+    ref = _RefSupConLoss()
+    alt_ref = _AltRefSupConLoss()
     for i in range(40):
         x = torch.randn((6, 3))
         m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
@@ -23,7 +25,7 @@ def test_reference_supcon() -> None:
         if i % 4 == 0:
             labels = torch.tensor([0, 0, 0, 1, 1, 1])
         elif i % 4 == 1:
-            labels = torch.tensor([0, 2, 0, 2, 2, 2])
+            labels = torch.tensor([0, 2, 0, 2, 0, 2])
         elif i % 4 == 2:
             labels = torch.tensor([0, 0, 0, 0, 0, 0])
         else:
@@ -37,6 +39,21 @@ def test_reference_supcon() -> None:
         m1 = m.detach().clone().requires_grad_(True)
         z1 = x1 * m1
         loss_expect = ref(z1, labels)
+        loss_expect.backward()
+        grad_expect = m1.grad
+        torch.testing.assert_close(loss, loss_expect)
+        torch.testing.assert_close(grad, grad_expect)
+
+        # Alt Reference
+        x1 = x.detach().clone()
+        m1 = m.detach().clone().requires_grad_(True)
+        z1 = x1 * m1
+        vals, idxs = torch.sort(labels, stable=True)
+        unique_labels, cnts = torch.unique_consecutive(labels[idxs], return_counts=True)
+        if torch.unique(cnts).size(0) > 1:
+            assert False, "Only fixed number of positives per label is allowd"
+        sorted_z1 = z1[idxs].view(unique_labels.size(0), cnts[0].item(), -1)
+        loss_expect = alt_ref(sorted_z1, unique_labels)
         loss_expect.backward()
         grad_expect = m1.grad
         torch.testing.assert_close(loss, loss_expect)
