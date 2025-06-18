@@ -30,7 +30,6 @@ from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, colla
 from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
-    NaryMsdNormLoss,
     ContrastKind,
     ReconKind,
 )
@@ -467,9 +466,6 @@ def run_lit_training(
         contrast_loss = NaryMsdLoss(
             tau=config.contrast_tau, strat=config.nary_contrast_strategy
         )
-        tags.append("narymsd-contrast")
-    elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
-        contrast_loss = NaryMsdNormLoss(tau=config.contrast_tau)
         tags.append("narymsd-contrast")
     else:
         contrast_loss = None

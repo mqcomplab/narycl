@@ -16,7 +16,7 @@ from narycl.console import console
 from narycl.rnn_autoenc import RnnAutoenc, Autoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
-from narycl.loss import SupConLoss, NaryMsdLoss, NaryMsdNormLoss, ContrastKind
+from narycl.loss import SupConLoss, NaryMsdLoss, ContrastKind
 from narycl.config import TrainConfig
 
 
@@ -86,8 +86,6 @@ def run_training(
         contrast_loss_fn = NaryMsdLoss(
             tau=config.contrast_tau, strat=config.nary_contrast_strategy
         )
-    elif config.contrast_kind is ContrastKind.NARYMSD_NORM:
-        contrast_loss_fn = NaryMsdNormLoss(tau=config.contrast_tau)
 
     forcing_percent = torch.tensor(config.forcing_percent)
 
