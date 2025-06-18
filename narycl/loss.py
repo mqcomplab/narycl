@@ -58,7 +58,8 @@ class SupConLoss(torch.nn.Module):
     # z is the latent embedding, of shape (N, F)
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
         if self._cast_to_float32:
-            return supcon_loss(self.sim(z.to(torch.float32)), labels).to(z.dtype)
+            dtype = z.dtype
+            return supcon_loss(self.sim(z.to(torch.float32)), labels).to(dtype)
         return supcon_loss(self.sim(z), labels)
 
 
@@ -312,3 +313,62 @@ def parallel_nary_msd_norm_loss(
     )
     loss = norm_msds - logsumexp
     return -loss.sum() / num_labels
+
+
+# Reference implementation from
+# https://github.com/google-research/syn-rep-learn/blob/main/StableRep/models/losses.py
+class RefSupConLoss(torch.nn.Module):
+    """
+    Multi-Positive Contrastive Loss: https://arxiv.org/pdf/2306.00984.pdf
+    """
+
+    def __init__(self, temperature: float = 0.1):
+        super().__init__()
+        self.temperature = temperature
+
+    @staticmethod
+    def stablize_logits(logits: Tensor) -> Tensor:
+        logits_max, _ = torch.max(logits, dim=-1, keepdim=True)
+        logits = logits - logits_max.detach()
+        return logits
+
+    @staticmethod
+    def compute_cross_entropy(p: Tensor, q: Tensor) -> Tensor:
+        q = torch.log_softmax(q, dim=-1)
+        loss = torch.sum(p * q, dim=-1)
+        return -loss.mean()
+
+    @staticmethod
+    def get_rank() -> int:
+        return 0
+
+    def forward(self, feats: Tensor, labels: Tensor) -> Tensor:
+        # feats shape: [B, D]
+        # labels shape: [B]
+        # compute the mask based on labels
+        mask = (
+            torch.eq(labels.view(-1, 1), labels.contiguous().view(1, -1))
+            .float()
+            .to(feats.device)
+        )
+        logits_mask = torch.scatter(
+            torch.ones_like(mask),
+            1,
+            torch.arange(mask.shape[0]).view(-1, 1).to(feats.device),
+            0,
+        )
+
+        mask = mask * logits_mask
+
+        # compute logits
+        feats = torch_normalize(feats, dim=-1, p=2)
+        logits = torch.matmul(feats, feats.T) / self.temperature
+        logits = logits - (1 - logits_mask) * 1e9
+
+        # optional: minus the largest logit to stablize logits
+        logits = self.stablize_logits(logits)
+
+        # compute ground-truth distribution
+        p = mask / mask.sum(1, keepdim=True).clamp(min=1.0)
+        loss = self.compute_cross_entropy(p, logits)
+        return loss
