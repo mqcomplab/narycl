@@ -76,9 +76,8 @@ def supcon_loss(sim: Tensor, labels: Tensor) -> Tensor:
     # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
     # sim is a similarity matrix of shape (N N)
     # Fill diagonal with -inf so log_softmax denominator is 0 for self-comparisons
-    sim = sim.masked_fill(
-        torch.eye(sim.size(0), dtype=torch.bool, device=sim.device), float("-inf")
-    )
+    self_sim = torch.eye(sim.size(0), dtype=torch.bool, device=sim.device)
+    sim = sim.masked_fill(self_sim, float("-inf"))
     log_probs = torch.log_softmax(sim, dim=1)
     # Perform mean of the log probabilities, only over positive samples
     # We consider positive samples to be those that have the same label
