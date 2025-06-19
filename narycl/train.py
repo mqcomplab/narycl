@@ -82,7 +82,9 @@ def run_training(
         contrast_loss_fn: torch.nn.Module = SupConLoss(tau=config.contrast_tau)
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss_fn = NaryMsdLoss(
-            tau=config.contrast_tau, strat=config.nary_contrast_strategy
+            tau=config.contrast_tau,
+            strat=config.nary_contrast_strategy,
+            **config.nary_loss_options,
         )
 
     forcing_percent = torch.tensor(config.forcing_percent)

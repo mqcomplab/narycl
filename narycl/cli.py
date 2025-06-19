@@ -579,6 +579,16 @@ def train(
             help="N-ary contrast strat, only if --contrast='narymsd' (advanced)",
         ),
     ] = "parallel",
+    nary_loss_options: tpx.Annotated[
+        str,
+        Option(
+            "--nary-opts",
+            help=(
+                ";-separated list of flags. Flags can be:"
+                " self-term, half-inter, zero-norm, out-weight, norm-labels, fast-path"
+            ),
+        ),
+    ] = "half-inter;norm-labels;self-term;fast-path",
     xent: tp.Annotated[
         bool,
         Option("--xent/--no-xent", help="Toggle cross-entropy (reconstruction) loss"),
@@ -746,7 +756,7 @@ def train(
         raise Abort()
     if forcing_percent is None:
         forcing_percent = 1.0 if model_kind == "transformer" else 0.5
-
+    nary_loss_dict = TrainConfig.parse_nary_loss_options(nary_loss_options)
     config = TrainConfig(
         out_path=str(out_path),
         ds_path=str(ds_path) if ds_path is not None else "",
@@ -787,6 +797,7 @@ def train(
         contrast_factor=contrast_factor,
         forcing_percent=forcing_percent,
         clip_grad_norm=clip_grad_norm,
+        **nary_loss_dict,  # type: ignore
     )
     if use_lightning:
         run_lit_training(config, log_wandb=log_wandb, log_tb=log_tb)

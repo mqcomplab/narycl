@@ -55,6 +55,48 @@ class TrainConfig:
     contrast_factor: tp.Optional[float] = None
     # Probability of applying teacher forcing (only for autoreg autoencoders)
     forcing_percent: float = 1.0
+    # Nary loss options
+    nary_out_weighted: bool = False
+    nary_add_self_term: bool = True
+    nary_make_singletons_zero_norm: bool = False
+    nary_normalize_by_num_labels: bool = False
+    nary_half_inter_msd: bool = True
+    nary_allow_fast_path: bool = False
+
+    @staticmethod
+    def parse_nary_loss_options(opts: str) -> tp.Dict[str, bool]:
+        if not opts:
+            return dict()
+        parts = opts.split(";")
+        supported_parts = {
+            "self-term",
+            "out-weight",
+            "half-inter",
+            "fast-path",
+            "norm-labels",
+            "zero-norm",
+        }
+        if any(p not in supported_parts for p in parts):
+            raise ValueError(f"Unsupported option in {parts}")
+        return {
+            "nary_add_self_term": "self-term" in parts,
+            "nary_out_weighted": "out-weight" in parts,
+            "nary_half_inter_msd": "half-inter" in parts,
+            "nary_allow_fast_path": "fast-path" in parts,
+            "nary_normalize_by_num_labels": "norm-labels" in parts,
+            "nary_make_singletons_zero_norm": "zero-norm" in parts,
+        }
+
+    @property
+    def nary_loss_options(self) -> tp.Dict[str, tp.Any]:
+        return {
+            "make_singletons_zero_norm": self.nary_make_singletons_zero_norm,
+            "add_self_term": self.nary_add_self_term,
+            "normalize_by_num_labels": self.nary_normalize_by_num_labels,
+            "out_weighted": self.nary_out_weighted,
+            "half_inter_msd": self.nary_half_inter_msd,
+            "allow_fast_path": self.nary_allow_fast_path,
+        }
 
     @property
     def precision_dtype(self) -> torch.dtype:
