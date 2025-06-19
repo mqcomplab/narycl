@@ -1,3 +1,4 @@
+import torch
 import dataclasses
 import typing as tp
 import json
@@ -34,6 +35,7 @@ class TrainConfig:
     batch_size: int = 64
     detect_anomaly: bool = False
     amp: bool = False
+    bamp: bool = False
     lr: float = 1e-3
     lr_step: int = 100
     zerofill_mem: bool = True
@@ -53,6 +55,30 @@ class TrainConfig:
     contrast_factor: tp.Optional[float] = None
     # Probability of applying teacher forcing (only for autoreg autoencoders)
     forcing_percent: float = 1.0
+
+    @property
+    def precision_dtype(self) -> torch.dtype:
+        if self.amp and self.bamp:
+            raise ValueError("amp and bamp can't be simultaneously specified")
+        if self.bamp:
+            return torch.bfloat16
+        elif self.amp:
+            return torch.float16
+        return torch.float32
+
+    @property
+    def use_mixed_precision(self) -> bool:
+        return self.bamp or self.amp
+
+    @property
+    def precision(self) -> tp.Literal["16-mixed", "bf16-mixed", "32-true"]:
+        if self.amp and self.bamp:
+            raise ValueError("amp and bamp can't be simultaneously specified")
+        if self.amp:
+            return "16-mixed"
+        elif self.bamp:
+            return "bf16-mixed"
+        return "32-true"
 
     def to_json_file(self, path: Path) -> None:
         dict_ = dataclasses.asdict(self)

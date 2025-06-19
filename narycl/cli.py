@@ -56,7 +56,7 @@ def load_model(
     kind: str = "best",
 ) -> Autoenc:
     if kind not in ("best", "latest"):
-        raise ValueError("Kind musrt be one of best|latest")
+        raise ValueError("Kind must be one of best|latest")
 
     path = Path(path)
     if device is None:
@@ -147,7 +147,8 @@ def zplot(
     elif kind == "isomap":
         reducer = Isomap(n_components=2, n_neighbors=5)
     else:
-        raise ValueError(f"Kind {kind} unknown")
+        console.print(f"Kind {kind} unknown", style="red")
+        raise Abort()
     reduced = reducer.fit_transform(latents.cpu().numpy())
     fig, ax = plt.subplots()
     ax.scatter(
@@ -411,7 +412,8 @@ def midpoint(
     if smiles is None:
         # Default smiles
         smiles = ["CCO", "CCC"]
-        raise ValueError("At least one smile must be passed")
+        console.print("At least one smile must be passed", style="red")
+        raise Abort()
 
     model = load_model(path, device)
     calc = Ecfp4TanimotoCalculator()
@@ -487,16 +489,19 @@ def train(
         bool,
         Option("--detect-anomaly/--no-detect-anomaly"),
     ] = False,
-    use_auto_mixed_precision: tpx.Annotated[
+    use_mixed_f16: tpx.Annotated[
         bool,
         Option(
-            "-a/-A",
             "--amp/--no-amp",
-            help=(
-                "Train with automatic mixed precision."
-                " Default is True if compute capability > 7"
-                " (which implies Tensor Cores are present)"
-            ),
+            help=("Train with mixed f16 precision."),
+            show_default=False,
+        ),
+    ] = False,
+    use_mixed_bf16: tpx.Annotated[
+        bool,
+        Option(
+            "--bamp/--no-bamp",
+            help=("Train with mixed bf16 precision."),
             show_default=False,
         ),
     ] = False,
@@ -685,22 +690,31 @@ def train(
         sys.exit(0)
 
     # Lightning already prints a useful message if this is enabled in the Trainer
-    if use_auto_mixed_precision:
+    if use_mixed_f16:
         if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] < 7:
-            raise ValueError(
-                "Can't train with mixed precision on device"
-                f" with cuda capability {torch.cuda.get_device_capability()}"
+            console.print(
+                "Can't train with mixed f16 on device"
+                f" with cuda capability {torch.cuda.get_device_capability()}",
+                style="red",
             )
+            raise Abort()
+    if use_mixed_bf16:
+        if torch.cuda.is_available() and not torch.cuda.is_bf16_supported():
+            console.print("Device does not support bf16", style="red")
+            raise Abort()
+    if use_mixed_f16 and use_mixed_bf16:
+        console.print("Only one of --amp and --bamp can be specified", style="red")
+        raise Abort()
 
     if clip_grad_norm is None:
         # Gradient clipping may avoid exploding gradients when training with mixed prec
-        clip_grad_norm = use_auto_mixed_precision
+        clip_grad_norm = use_mixed_f16 or use_mixed_bf16
     if layer_norm_eps is None:
         # Larger eps may be required in LayerNorm when training with mixed prec, to
         # avoid division by 0 (not fully checked, however detect_anomaly does produce
         # NaN values after LayerNorm bw sometimes)
         # We may need to set
-        # layer_norm_eps = 1.0e-4|3 if use_auto_mixed_precision else 1.0e-5 (?)
+        # layer_norm_eps = 1.0e-4|3 if use_mixed_* else 1.0e-5 (?)
         layer_norm_eps = 1.0e-5
 
     if f32_precision is not None:
@@ -739,7 +753,8 @@ def train(
         device=device,
         init_kind=init_kind,
         log_step_interval=log_step_interval,
-        amp=use_auto_mixed_precision,
+        amp=use_mixed_f16,
+        bamp=use_mixed_bf16,
         contrast_tau=contrast_tau,
         memory_reduction=memory_reduction,
         layer_num=layer_num,
