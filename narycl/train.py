@@ -71,19 +71,25 @@ def run_training(
     else:
         dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})
     dl = DataLoader(dataset=ds.get_tokens_dataset(), **dl_kwargs)
-    opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
+    eps = 1e-8 if not config.amp else 1e-5
+    opt = torch.optim.AdamW(model.parameters(), lr=config.lr, eps=eps)
     sched = StepLR(opt, step_size=config.lr_step, gamma=config.lr_factor)
     # For automatic mixed precision
     scaler = torch.GradScaler(config.device, enabled=config.use_mixed_precision)
 
     # Loss functions
     recon_loss_fn = CrossEntropyFlatLoss(pad_tkn=model._pad_tkn)
+    # NOTE: Latent is already normalized inside the model, so normalize=False
+    # prevents a second, redundant normalization pre-sim calculation
     if config.contrast_kind is ContrastKind.SUPCON:
-        contrast_loss_fn: torch.nn.Module = SupConLoss(tau=config.contrast_tau)
+        contrast_loss_fn: torch.nn.Module = SupConLoss(
+            tau=config.contrast_tau, normalize=False
+        )
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss_fn = NaryMsdLoss(
             tau=config.contrast_tau,
             strat=config.nary_contrast_strategy,
+            normalize=False,
             **config.nary_loss_options,
         )
 

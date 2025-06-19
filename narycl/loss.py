@@ -11,7 +11,6 @@ from enum import Enum
 import torch
 from torch import Tensor
 from torch.nn import CrossEntropyLoss
-from torch.nn.functional import normalize as torch_normalize
 
 from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
 
@@ -55,17 +54,19 @@ class SupConLoss(torch.nn.Module):
         self,
         tau: float = 0.1,
         sim: tp.Union[str, Sim] = "cos",
+        normalize: bool = True,
     ) -> None:
         super().__init__()
         self._tau = tau
 
         _sim: Sim
         if sim == "cos":
-            _sim = CosSim(tau)
+            _sim = CosSim(tau, normalize)
         elif sim == "msd":
-            _sim = MsdSim(tau)
+            _sim = MsdSim(tau, normalize)
         else:
             assert isinstance(sim, Sim)
+            assert normalize == sim._normalize
             _sim = sim
         self.sim = _sim
 
@@ -113,10 +114,11 @@ class NaryMsdLoss(torch.nn.Module):
         strat: str = "simple",
         make_singletons_zero_norm: bool = True,
         add_self_term: bool = False,
-        normalize_by_num_labels: bool = False,
+        divide_by_num_labels: bool = False,
         out_weighted: bool = True,
         half_inter_msd: bool = True,
         allow_fast_path: bool = False,
+        normalize: bool = True,
     ) -> None:
         super().__init__()
         self._tau = tau
@@ -124,9 +126,10 @@ class NaryMsdLoss(torch.nn.Module):
         self._make_singletons_zero_norm = make_singletons_zero_norm
         self._add_self_term = add_self_term
         self._out_weighted = out_weighted
-        self._normalize_by_num_labels = normalize_by_num_labels
+        self._divide_by_num_labels = divide_by_num_labels
         self._half_inter_msd = half_inter_msd
         self._allow_fast_path = allow_fast_path
+        self._normalize = normalize
 
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
@@ -137,9 +140,10 @@ class NaryMsdLoss(torch.nn.Module):
                     self._tau,
                     self._make_singletons_zero_norm,
                     self._add_self_term,
-                    self._normalize_by_num_labels,
+                    self._divide_by_num_labels,
                     self._out_weighted,
                     self._half_inter_msd,
+                    self._normalize,
                 ).to(z.dtype)
             elif self._strat == "parallel":
                 return parallel_nary_msd_loss(
@@ -148,10 +152,11 @@ class NaryMsdLoss(torch.nn.Module):
                     self._tau,
                     self._make_singletons_zero_norm,
                     self._add_self_term,
-                    self._normalize_by_num_labels,
+                    self._divide_by_num_labels,
                     self._out_weighted,
                     self._half_inter_msd,
                     self._allow_fast_path,
+                    self._normalize,
                 ).to(z.dtype)
             raise ValueError("Unknown Startegy, must be one of 'simple|parallel'")
 
@@ -168,11 +173,13 @@ def simple_nary_msd_loss(
     tau: float = 0.1,
     make_singletons_zero_norm: bool = True,
     add_self_term: bool = False,
-    normalize_by_num_labels: bool = False,
+    divide_by_num_labels: bool = False,
     out_weighted: bool = True,
     half_inter_msd: bool = True,
+    normalize: bool = True,
 ) -> Tensor:
-    z = torch_normalize(z, dim=1)
+    if normalize:
+        z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
     unique_labels = torch.unique(labels)
     loss = torch.tensor(0.0, device=z.device, dtype=z.dtype)
     if unique_labels.size(0) <= 1:
@@ -198,7 +205,7 @@ def simple_nary_msd_loss(
         if out_weighted:
             raw_loss_term = raw_loss_term / za.size(0)
         loss += raw_loss_term
-    if normalize_by_num_labels:
+    if divide_by_num_labels:
         num_labels = len(unique_labels)
         loss = loss / num_labels
     return -loss
@@ -258,10 +265,11 @@ def parallel_nary_msd_loss(
     tau: float = 0.1,
     make_singletons_zero_norm: bool = True,
     add_self_term: bool = False,
-    normalize_by_num_labels: bool = False,
+    divide_by_num_labels: bool = False,
     out_weighted: bool = True,
     half_inter_msd: bool = True,
     allow_fast_path: bool = False,
+    normalize: bool = True,
 ) -> Tensor:
     # make_singletons_zero_norm=False (=1 for singletons) works better it seems
     all_labels = torch.unique(labels)
@@ -269,7 +277,10 @@ def parallel_nary_msd_loss(
     if num_labels <= 1:
         return torch.tensor(0.0, device=z.device, dtype=z.dtype)
 
-    z = torch_normalize(z, dim=1).unsqueeze(1)
+    z = z.unsqueeze(1)
+    if normalize:
+        z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
+
     label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
     cnts = label_mask.sum(0)
     z = z * label_mask.unsqueeze(-1)
@@ -307,6 +318,6 @@ def parallel_nary_msd_loss(
     if out_weighted:
         loss = loss / cnts.clamp(min=1)
     loss = loss.sum()
-    if normalize_by_num_labels:
+    if divide_by_num_labels:
         loss = loss / num_labels
     return -loss

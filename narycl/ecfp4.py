@@ -4,7 +4,6 @@ import typing as tp
 
 from narycl.autoenc import Autoenc
 from torch import Tensor
-from torch.nn.functional import normalize as torch_normalize
 from rdkit import Chem
 from rdkit.Chem import rdFingerprintGenerator, DataStructs
 
@@ -13,12 +12,17 @@ from rdkit.Chem import rdFingerprintGenerator, DataStructs
 # NOTE: Not torchscriptable
 class Ecfp4Encoder(Autoenc):
     def __init__(
-        self, vocab: tp.Sequence[str], normalize: bool = True, fp_size: int = 2048
+        self,
+        vocab: tp.Sequence[str],
+        normalize: bool = True,
+        fp_size: int = 2048,
+        normalize_eps: float = 1.0e-12,
     ) -> None:
         super().__init__(vocab)
         self._tokenizer = self.get_tokenizer()
         self.register_buffer("_dummy", torch.tensor(1.0))
         self._normalize = normalize
+        self._normalize_eps = normalize_eps
         self._fp_size = fp_size
         self._ecfp4_gen = rdFingerprintGenerator.GetMorganGenerator(
             radius=2, fpSize=fp_size
@@ -51,5 +55,7 @@ class Ecfp4Encoder(Autoenc):
             fps[i, :] = torch.from_numpy(fp_arr).to(self.device)
 
         if self._normalize:
-            return torch_normalize(fps)
+            return torch.nn.functional.normalize(
+                fps, p=2.0, dim=-1, eps=self._normalize_eps
+            )
         return fps

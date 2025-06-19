@@ -555,6 +555,10 @@ def train(
         tp.Optional[float],
         Option("--layer-norm-eps"),
     ] = None,
+    normalize_eps: tpx.Annotated[
+        tp.Optional[float],
+        Option("--normalize-eps"),
+    ] = None,
     # TODO: Investigate LR warmup regimes to train transformer better (may not be
     # necessary with the default pre-LN transformer)
     lr: tp.Annotated[float, Option("-l", "--lr", help="Learning rate")] = 1e-3,
@@ -585,10 +589,10 @@ def train(
             "--nary-opts",
             help=(
                 ";-separated list of flags. Flags can be:"
-                " self-term, half-inter, zero-norm, out-weight, norm-labels, fast-path"
+                " self-term, half-inter, zero-norm, out-weight, div-labels, fast-path"
             ),
         ),
-    ] = "half-inter;norm-labels;self-term;fast-path",
+    ] = "half-inter;div-labels;self-term;fast-path",
     xent: tp.Annotated[
         bool,
         Option("--xent/--no-xent", help="Toggle cross-entropy (reconstruction) loss"),
@@ -673,7 +677,6 @@ def train(
         upsample_dim = 128
         activation = "relu"
         ff_dim = 2048
-        layer_norm_eps = 1e-3
 
     if debug:
         if not name:
@@ -728,6 +731,8 @@ def train(
         # We may need to set
         # layer_norm_eps = 1.0e-4|3 if use_mixed_* else 1.0e-5 (?)
         layer_norm_eps = 1.0e-5
+    if normalize_eps is None:
+        normalize_eps = 1.0e-5 if use_mixed_f16 else 1.0e-12
 
     if f32_precision is not None:
         torch.set_float32_matmul_precision(f32_precision)
@@ -778,6 +783,7 @@ def train(
         ff_dim=ff_dim,
         dropout=dropout,
         layer_norm_eps=layer_norm_eps,
+        normalize_eps=normalize_eps,
         detect_anomaly=detect_anomaly,
         dist_ged_smiles_num=dist_ged_smiles_num,
         dist_prop_smiles_num=dist_prop_smiles_num,

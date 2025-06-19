@@ -6,7 +6,6 @@ import typing_extensions as tpx
 
 import torch
 from torch import Tensor
-from torch.nn.functional import normalize as torch_normalize
 
 from narycl.autoenc import Autoenc
 from narycl.embedding import Embedding
@@ -29,6 +28,7 @@ class TransformerAutoenc(Autoenc):
         position: str = "learnable-v2",
         zerofill_mem: bool = True,
         memory_reduction: str = "mean",
+        normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
     ) -> None:
         super().__init__(vocab)
@@ -76,6 +76,7 @@ class TransformerAutoenc(Autoenc):
         self._memory_from_latent = torch.nn.Linear(latent_dim, model_dim * upsample_dim)
         self._to_logits = torch.nn.Linear(model_dim, self.vocab_len)
         self._normalize = normalize
+        self._normalize_eps = normalize_eps
         self._upsample_dim = upsample_dim
         self._model_dim = model_dim
         self._memory_reduction = memory_reduction
@@ -96,6 +97,7 @@ class TransformerAutoenc(Autoenc):
             ff_dim=config.ff_dim,
             position=config.position_embed,
             layer_norm_eps=config.layer_norm_eps,
+            normalize_eps=config.normalize_eps,
             memory_reduction=config.memory_reduction,
         )
 
@@ -104,7 +106,12 @@ class TransformerAutoenc(Autoenc):
         return self._project_to_latent.out_features
 
     @classmethod
-    def like_salsa(cls, vocab: tp.List[str]) -> tpx.Self:
+    def like_salsa(
+        cls,
+        vocab: tp.List[str],
+        normalize_eps: float = 1.0e-12,
+        layer_norm_eps: float = 1.0e-5,
+    ) -> tpx.Self:
         # NOTE: This is "similar" to the SALSA paper, but not exactly equal, since
         # - Unclear how they perform positional embedding, here it is learned
         #   (SmallSA is sinusoidal, I keep it different)
@@ -134,8 +141,9 @@ class TransformerAutoenc(Autoenc):
             ff_dim=2048,
             model_dim=512,
             normalize=True,
-            layer_norm_eps=1.0e-3,
             dropout=0.0,
+            normalize_eps=normalize_eps,
+            layer_norm_eps=layer_norm_eps,
         )
 
     def embed_tokens(self, tkns: Tensor) -> Tensor:
@@ -164,7 +172,7 @@ class TransformerAutoenc(Autoenc):
         z = self._project_to_latent(memory_reduced)
         if not self._normalize:
             return z
-        return torch_normalize(z, dim=-1)
+        return torch.nn.functional.normalize(z, p=2.0, dim=-1, eps=self._normalize_eps)
 
     def _shift_right(self, tkns: Tensor) -> Tensor:
         shifted = torch.full_like(tkns, fill_value=self._bos_tkn)
