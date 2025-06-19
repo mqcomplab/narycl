@@ -8,8 +8,9 @@ from rdkit import Chem
 from rdkit.Chem import rdFingerprintGenerator, DataStructs
 
 
-# NOTE: Can only encode to latent, decoding should raise
+# NOTE: Can only encode to latent, decoding should raise, so it is not implemented
 # NOTE: Not torchscriptable
+# NOTE: Padding may be wrong here
 class Ecfp4Encoder(Autoenc):
     def __init__(
         self,
@@ -39,10 +40,14 @@ class Ecfp4Encoder(Autoenc):
     def embed_tokens(self, tkns: Tensor) -> Tensor:
         return tkns.unsqueeze(-1).to(self._dummy.dtype)
 
-    def encode_embeddings_to_memory(self, x: Tensor) -> Tensor:
+    def encode_embeddings_to_memory(
+        self, x: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
         return x
 
-    def bottleneck(self, memory: Tensor) -> Tensor:
+    def bottleneck(
+        self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
         smiles = self._tokenizer.detokenize(
             [mem for mem in memory.squeeze(-1).long().cpu()]
         )
