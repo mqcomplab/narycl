@@ -797,7 +797,7 @@ def train(
         contrast_factor=contrast_factor,
         forcing_percent=forcing_percent,
         clip_grad_norm=clip_grad_norm,
-        **nary_loss_dict  # type: ignore
+        **nary_loss_dict,  # type: ignore
     )
     if use_lightning:
         run_lit_training(config, log_wandb=log_wandb, log_tb=log_tb)
