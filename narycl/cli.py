@@ -699,6 +699,8 @@ def train(
             )
             raise Abort()
     if use_mixed_bf16:
+        # torch.cuda.is_bf16_supported() "may return" True also under bf16 emulation,
+        # which "may" be slow
         if torch.cuda.is_available() and not torch.cuda.is_bf16_supported():
             console.print("Device does not support bf16", style="red")
             raise Abort()
