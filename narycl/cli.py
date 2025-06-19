@@ -670,7 +670,7 @@ def train(
 
     if like_salsa:
         # Override defaults and make a salsa model with no dropout
-        model_kind == "transformer"
+        model_kind = "transformer"
         layer_num = 8
         model_dim = 512
         head_num = 8
