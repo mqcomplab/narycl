@@ -75,7 +75,7 @@ def run_training(
     opt = torch.optim.AdamW(model.parameters(), lr=config.lr)
     sched = StepLR(opt, step_size=config.lr_step, gamma=config.lr_factor)
     # For automatic mixed precision
-    scaler = GradScaler("cuda", enabled=config.amp)
+    scaler = GradScaler(config.device, enabled=config.use_mixed_precision)
 
     # Loss functions
     recon_loss_fn = CrossEntropyFlatLoss(pad_tkn=model._pad_tkn)
@@ -120,7 +120,11 @@ def run_training(
             # otherwise its hard to train them
             # LSTM / GRU may or may not use it
             model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
-            with autocast(tokens.device.type, enabled=config.amp):
+            with autocast(
+                tokens.device.type,
+                enabled=config.use_mixed_precision,
+                dtype=config.precision_dtype,
+            ):
                 logits, latent = model(tokens)
 
                 # Reconstruction loss
