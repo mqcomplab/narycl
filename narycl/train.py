@@ -120,7 +120,7 @@ def run_training(
             # otherwise its hard to train them
             # LSTM / GRU may or may not use it
             model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
-            with autocast("cuda", enabled=config.amp):
+            with autocast(tokens.device.type, enabled=config.amp):
                 logits, latent = model(tokens)
 
                 # Reconstruction loss
