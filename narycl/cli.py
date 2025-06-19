@@ -305,7 +305,7 @@ def mut(
         # Only choose a specific kind
         mutator = SmilesMutator(sampling_specs=specs, mut_weights={kind: 1.0})
     for smi in smiles:
-        mut_smis = mutator.generate_supermutant_smiles(
+        mut_smis = mutator.generate_many_supermutant_smiles(
             smi, num=samples, muts_num=muts_num
         )
         console.print(f"{smi}:")

@@ -44,15 +44,13 @@ def calc_dist_ged_corr(
         for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
             tkns = tokenizer.tokenize_one(smi).to(device)
             latent = model.encode(tkns)
-            for j in range(ged_num):
-                # NOTE: May be better to save the history here
-                mut_smi = mutator.generate_supermutant_smiles(
-                    smi, num=1, muts_num=j + 1
-                )[0]
-                tkns = tokenizer.tokenize_one(mut_smi).to(device)
+            supermuts = mutator.generate_supermutant_history(smi, muts_num=ged_num)
+            for j, supermut in enumerate(supermuts):
+                tkns = tokenizer.tokenize_one(supermut).to(device)
                 if dist_kind == "euclidean":
                     dists[i, j] = torch.linalg.norm(latent - model.encode(tkns))
-
+                else:
+                    raise ValueError(f"Unknown distance king {dist_kind}")
             geds = np.arange(1, ged_num + 1)
             # TODO: Do we want statistic or pval here?
             rho = spearmanr(geds, dists[i, :].cpu().detach().numpy()).statistic
