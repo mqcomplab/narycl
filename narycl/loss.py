@@ -120,6 +120,7 @@ class NaryMsdLoss(torch.nn.Module):
         out_weighted: bool = True,
         half_inter_msd: bool = True,
         allow_fast_path: bool = False,
+        cast_to_float32: bool = True,
     ) -> None:
         super().__init__()
         self._tau = tau
@@ -130,8 +131,11 @@ class NaryMsdLoss(torch.nn.Module):
         self._normalize_by_num_labels = normalize_by_num_labels
         self._half_inter_msd = half_inter_msd
         self._allow_fast_path = allow_fast_path
+        self._cast_to_float32 = cast_to_float32
 
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
+        if self._cast_to_float32:
+            z = z.to(torch.float32)
         if self._strat == "simple":
             return simple_nary_msd_loss(
                 z,
