@@ -6,7 +6,6 @@ from pathlib import Path
 
 import torch
 from torch.utils.data import DataLoader
-from torch.nn import CrossEntropyLoss
 from torch.optim.lr_scheduler import StepLR
 from torch.amp import autocast, GradScaler
 import wandb
@@ -16,7 +15,7 @@ from narycl.console import console
 from narycl.rnn_autoenc import RnnAutoenc, Autoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
-from narycl.loss import SupConLoss, NaryMsdLoss, ContrastKind
+from narycl.loss import SupConLoss, NaryMsdLoss, ContrastKind, CrossEntropyFlatLoss
 from narycl.config import TrainConfig
 
 
@@ -79,7 +78,7 @@ def run_training(
     scaler = GradScaler("cuda", enabled=config.amp)
 
     # Loss functions
-    recon_loss_fn = CrossEntropyLoss(ignore_index=0)
+    recon_loss_fn = CrossEntropyFlatLoss(pad_tkn=model._pad_tkn)
     if config.contrast_kind is ContrastKind.SUPCON:
         contrast_loss_fn: torch.nn.Module = SupConLoss(tau=config.contrast_tau)
     elif config.contrast_kind is ContrastKind.NARYMSD:
@@ -127,9 +126,7 @@ def run_training(
                 # Reconstruction loss
                 recon_loss = torch.tensor(0.0, device=config.device)
                 if config.recon_kind is not None:
-                    recon_loss = recon_loss_fn(
-                        logits.flatten(0, 1), target=tokens.view(-1)
-                    )
+                    recon_loss = recon_loss_fn(logits, target=tokens)
 
                 # Contrast loss
                 contrast_loss = torch.tensor(0.0, device=config.device)

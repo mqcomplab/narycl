@@ -10,6 +10,7 @@ from enum import Enum
 
 import torch
 from torch import Tensor
+from torch.nn import CrossEntropyLoss
 from torch.nn.functional import normalize as torch_normalize
 
 from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
@@ -22,6 +23,25 @@ class ContrastKind(Enum):
 
 class ReconKind(Enum):
     CROSS_ENTROPY = "xent"
+
+
+# Automatically casts to float32, and handles flattening of logits
+class CrossEntropyFlatLoss(torch.nn.Module):
+    def __init__(self, pad_tkn: int = 0, cast_to_float32: bool = True) -> None:
+        super().__init__()
+        self._module = CrossEntropyLoss(ignore_index=pad_tkn)
+        self._cast_to_float32 = cast_to_float32
+
+    def forward(self, logits: Tensor, tokens: Tensor) -> Tensor:
+        # Check correctness of input shapes
+        assert logits.dim() == 3
+        assert tokens.dim() == 2
+        assert logits.shape[:2] == tokens.shape[:2]
+        if self._cast_to_float32:
+            dtype = logits.dtype
+            logits = logits.float()
+            return self._module(logits.flatten(0, 1), target=tokens.view(-1)).to(dtype)
+        return self._module(logits.flatten(0, 1), target=tokens.view(-1))
 
 
 # The loss used in SimCLR is actually the same as the SupCon loss,
