@@ -101,6 +101,8 @@ class NaryMsdLoss(torch.nn.Module):
         add_self_term: bool = False,
         normalize_by_num_labels: bool = False,
         out_weighted: bool = True,
+        half_inter_msd: bool = True,
+        allow_fast_path: bool = False,
     ) -> None:
         super().__init__()
         self._tau = tau
@@ -109,6 +111,8 @@ class NaryMsdLoss(torch.nn.Module):
         self._add_self_term = add_self_term
         self._out_weighted = out_weighted
         self._normalize_by_num_labels = normalize_by_num_labels
+        self._half_inter_msd = half_inter_msd
+        self._allow_fast_path = allow_fast_path
 
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
         if self._strat == "simple":
@@ -120,6 +124,7 @@ class NaryMsdLoss(torch.nn.Module):
                 self._add_self_term,
                 self._normalize_by_num_labels,
                 self._out_weighted,
+                self._half_inter_msd,
             )
         elif self._strat == "parallel":
             return parallel_nary_msd_loss(
@@ -130,6 +135,8 @@ class NaryMsdLoss(torch.nn.Module):
                 self._add_self_term,
                 self._normalize_by_num_labels,
                 self._out_weighted,
+                self._half_inter_msd,
+                self._allow_fast_path,
             )
         raise ValueError("Unknown Startegy, must be one of 'simple|parallel'")
 
@@ -148,6 +155,7 @@ def simple_nary_msd_loss(
     add_self_term: bool = False,
     normalize_by_num_labels: bool = False,
     out_weighted: bool = True,
+    half_inter_msd: bool = True,
 ) -> Tensor:
     z = torch_normalize(z, dim=1)
     unique_labels = torch.unique(labels)
@@ -168,6 +176,8 @@ def simple_nary_msd_loss(
             zb = z[labels_b]
             z_ab = z[labels_a | labels_b]
             denom = za.size(0) * zb.size(0) * tau
+            if half_inter_msd:
+                denom = denom / 2
             terms[j] = inter_msd(z_ab, za, zb, make_singletons_zero_norm) / denom
         raw_loss_term = _msd - torch.logsumexp(terms, dim=0)
         if out_weighted:
@@ -224,8 +234,7 @@ def parallel_msd(
 # Parallelized impl of the msd-contrastive loss
 # Loss vectorization should act on "batches of groups", so that the input shape
 # is (B G F), where G is a padded "max number of elements" in each group
-
-
+#
 # Variation with different normalization, includes msd as last term and does *not* use
 # weights
 def parallel_nary_msd_loss(
@@ -236,12 +245,14 @@ def parallel_nary_msd_loss(
     add_self_term: bool = False,
     normalize_by_num_labels: bool = False,
     out_weighted: bool = True,
+    half_inter_msd: bool = True,
+    allow_fast_path: bool = False,
 ) -> Tensor:
     # make_singletons_zero_norm=False (=1 for singletons) works better it seems
     all_labels = torch.unique(labels)
     num_labels = len(all_labels)
     if num_labels <= 1:
-        return z.new_zeros((1,))
+        return torch.tensor(0.0, device=z.device, dtype=z.dtype)
 
     z = torch_normalize(z, dim=1).unsqueeze(1)
     label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
@@ -251,13 +262,24 @@ def parallel_nary_msd_loss(
     # MSD has shape (L,) since there is one per label, all calculated in parallel
     msds = parallel_msd(z, cnts, make_singletons_zero_norm)
     label_pairs = torch.triu_indices(num_labels, num_labels, device=z.device, offset=1)
-    cnt_a = cnts[label_pairs[0]]
-    cnt_b = cnts[label_pairs[1]]
-    z_ab = z[:, label_pairs[0], :] + z[:, label_pairs[1], :]
-    msd_ab = parallel_msd(z_ab, cnt_a + cnt_b, make_singletons_zero_norm)
+    cnts_a = cnts[label_pairs[0]]
+    cnts_b = cnts[label_pairs[1]]
+    if (not make_singletons_zero_norm) and allow_fast_path:
+        # TODO: Untested
+        # This alternate path is faster, but it gives different results if
+        # make_singletons_zero_norm=True
+        total_za = z[:, label_pairs[0], :].sum(0)
+        total_zb = z[:, label_pairs[1], :].sum(0)
+        inter = 2 * (total_za * total_zb).sum(-1)
+    else:
+        z_ab = z[:, label_pairs[0], :] + z[:, label_pairs[1], :]
+        msd_ab = parallel_msd(z_ab, cnts_a + cnts_b, make_singletons_zero_norm)
+        inter = msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]
+    norm_inter = inter / cnts_a / cnts_b / tau
+
     # Divide by 2 to correct normalization
-    inter = (msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]) / 2
-    norm_inter = inter / cnt_a / cnt_b / tau
+    if half_inter_msd:
+        norm_inter = norm_inter / 2
     pairs_mask = (
         all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
     ).all(dim=1)
