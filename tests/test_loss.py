@@ -1,3 +1,4 @@
+import functools
 import torch
 import pytorch_lightning
 
@@ -7,7 +8,23 @@ from narycl.loss import (
     _AltRefSupConLoss,
     simple_nary_msd_loss,
     parallel_nary_msd_loss,
-    precalc_nary_msd_loss,
+)
+
+_simple_nary_msd_loss = functools.partial(
+    simple_nary_msd_loss,
+    half_inter_msd=False,
+    out_weighted=True,
+    add_self_term=False,
+    normalize_by_num_labels=False,
+    make_singletons_zero_norm=True,
+)
+_parallel_nary_msd_loss = functools.partial(
+    parallel_nary_msd_loss,
+    half_inter_msd=False,
+    out_weighted=True,
+    add_self_term=False,
+    normalize_by_num_labels=False,
+    make_singletons_zero_norm=True,
 )
 
 
@@ -90,7 +107,7 @@ def test_simple_msd() -> None:
     m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
     z = x * m
     labels = torch.tensor([0, 1, 0, 1, 2, 2])
-    loss = simple_nary_msd_loss(z, labels)
+    loss = _simple_nary_msd_loss(z, labels)
     loss.backward()
 
     # Acceptance test for the loss
@@ -106,11 +123,9 @@ def test_equal_msd_impl() -> None:
     m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
     z = x * m
     labels = torch.tensor([0, 1, 0, 1, 2, 2])
-    loss1 = simple_nary_msd_loss(z, labels)
-    loss2 = precalc_nary_msd_loss(z, labels)
-    loss3 = parallel_nary_msd_loss(z, labels)
+    loss1 = _simple_nary_msd_loss(z, labels)
+    loss2 = _parallel_nary_msd_loss(z, labels)
     torch.testing.assert_close(loss1, loss2)
-    torch.testing.assert_close(loss1, loss3)
 
 
 def test_msd_single_member_label() -> None:
@@ -119,12 +134,10 @@ def test_msd_single_member_label() -> None:
     m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
     z = x * m
     labels = torch.tensor([1])
-    loss1 = simple_nary_msd_loss(z, labels)
+    loss1 = _simple_nary_msd_loss(z, labels)
     assert loss1.item() == 0.0
-    loss2 = precalc_nary_msd_loss(z, labels)
-    loss3 = parallel_nary_msd_loss(z, labels)
+    loss2 = _parallel_nary_msd_loss(z, labels)
     torch.testing.assert_close(loss1, loss2)
-    torch.testing.assert_close(loss1, loss3)
 
 
 def test_msd_two_member_labels() -> None:
@@ -133,11 +146,9 @@ def test_msd_two_member_labels() -> None:
     m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
     z = x * m
     labels = torch.tensor([1, 2])
-    loss1 = simple_nary_msd_loss(z, labels)
-    loss2 = precalc_nary_msd_loss(z, labels)
-    loss3 = parallel_nary_msd_loss(z, labels)
+    loss1 = _simple_nary_msd_loss(z, labels)
+    loss2 = _parallel_nary_msd_loss(z, labels)
     torch.testing.assert_close(loss1, loss2)
-    torch.testing.assert_close(loss1, loss3)
 
 
 def test_msd_handwritten() -> None:
@@ -147,12 +158,10 @@ def test_msd_handwritten() -> None:
     # = (16 - 8) / 4 - 4 / 4 = 1
     z = torch.tensor([[1], [1], [1], [1]], dtype=torch.float)
     labels = torch.tensor([0, 0, 1, 1])
-    loss1 = simple_nary_msd_loss(z, labels, tau=1.0)
-    loss2 = precalc_nary_msd_loss(z, labels, tau=1.0)
-    loss3 = parallel_nary_msd_loss(z, labels, tau=1.0)
+    loss1 = _simple_nary_msd_loss(z, labels, tau=1.0)
+    loss2 = _parallel_nary_msd_loss(z, labels, tau=1.0)
     torch.testing.assert_close(loss1.item(), 1.0)
     torch.testing.assert_close(loss1, loss2)
-    torch.testing.assert_close(loss1, loss3)
 
     # This loss should be:
     # 0.4 -log(exp(msd(1 1 1 1 1) / 25) / exp(msd(1 1 1 ...) - 2 msd(1 1 1 1 1)) / 25)
@@ -160,12 +169,10 @@ def test_msd_handwritten() -> None:
     # = 0.4
     z = torch.ones((10, 1), dtype=torch.float)
     labels = torch.tensor([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
-    loss1 = simple_nary_msd_loss(z, labels, tau=1.0)
-    loss2 = precalc_nary_msd_loss(z, labels, tau=1.0)
-    loss3 = parallel_nary_msd_loss(z, labels, tau=1.0)
+    loss1 = _simple_nary_msd_loss(z, labels, tau=1.0)
+    loss2 = _parallel_nary_msd_loss(z, labels, tau=1.0)
     torch.testing.assert_close(loss1.item(), 0.4)
     torch.testing.assert_close(loss1, loss2)
-    torch.testing.assert_close(loss1, loss3)
 
 
 # TODO: Test a handwritten case with 3 classes
