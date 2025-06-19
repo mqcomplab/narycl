@@ -78,7 +78,7 @@ def run_training(
     scaler = torch.GradScaler(config.device, enabled=config.use_mixed_precision)
 
     # Loss functions
-    recon_loss_fn = CrossEntropyFlatLoss(pad_tkn=model._pad_tkn)
+    recon_loss_fn = CrossEntropyFlatLoss(pad_tkn=model.pad_tkn)
     # NOTE: Latent is already normalized inside the model, so normalize=False
     # prevents a second, redundant normalization pre-sim calculation
     if config.contrast_kind is ContrastKind.SUPCON:

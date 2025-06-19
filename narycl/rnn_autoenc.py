@@ -86,10 +86,15 @@ class RnnAutoenc(Autoenc):
     def embed_tokens(self, tkns: Tensor) -> Tensor:
         return self._embedder(tkns)
 
-    def encode_embeddings_to_memory(self, x: Tensor) -> Tensor:
+    # TODO: Padding is incorrectly handled here
+    def encode_embeddings_to_memory(
+        self, x: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
         return self._encoder(x)[0]
 
-    def bottleneck(self, memory: Tensor) -> Tensor:
+    def bottleneck(
+        self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
         return self._project_to_latent(memory[:, -1, :])
 
     def decode_latent_to_logits(self, z: Tensor, tkns: Tensor) -> Tensor:

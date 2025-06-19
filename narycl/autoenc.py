@@ -44,6 +44,10 @@ class Autoenc(Module):
         else:
             self._logits_clamp_range = 0.0
 
+    @property
+    def pad_tkn(self) -> int:
+        return self._pad_tkn
+
     @classmethod
     def minimal(cls, *args: tp.Any, **kwargs: tp.Any) -> tpx.Self:
         minimal_vocab = ["[PAD]", "[BOS]", "[EOS]", "[UNK]", "A", "B"]
@@ -128,8 +132,9 @@ class Autoenc(Module):
         if tkns.dim() == 1:
             squeeze = True
             tkns = tkns.unsqueeze(0)
-        memory = self.encode_embeddings_to_memory(self.embed_tokens(tkns))
-        z = self.bottleneck(memory)
+        pad_mask = tkns == self._pad_tkn
+        memory = self.encode_embeddings_to_memory(self.embed_tokens(tkns), pad_mask)
+        z = self.bottleneck(memory, pad_mask)
         if squeeze:
             return z.squeeze(0)
         return z
@@ -155,11 +160,15 @@ class Autoenc(Module):
         # Embed a sequence of tokens (N L) into (N L E)
         raise NotImplementedError("Must be implemented by subclasses")
 
-    def encode_embeddings_to_memory(self, x: Tensor) -> Tensor:
+    def encode_embeddings_to_memory(
+        self, x: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
         # Embed a tensor of embeddings (N L E) into memory (N L M)
         raise NotImplementedError("Must be implemented by subclasses")
 
-    def bottleneck(self, memory: Tensor) -> Tensor:
+    def bottleneck(
+        self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
         # Memory is the output from the encoder, it has to be reduced
         # to a latent vector, from (N L M) -> (N Z)
         raise NotImplementedError("Must be implemented by subclasses")
