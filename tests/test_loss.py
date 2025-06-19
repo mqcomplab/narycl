@@ -14,7 +14,7 @@ _simple_nary_msd_loss = functools.partial(
     half_inter_msd=False,
     out_weighted=True,
     add_self_term=False,
-    normalize_by_num_labels=False,
+    divide_by_num_labels=False,
     make_singletons_zero_norm=True,
 )
 _parallel_nary_msd_loss = functools.partial(
@@ -22,7 +22,7 @@ _parallel_nary_msd_loss = functools.partial(
     half_inter_msd=False,
     out_weighted=True,
     add_self_term=False,
-    normalize_by_num_labels=False,
+    divide_by_num_labels=False,
     make_singletons_zero_norm=True,
 )
 

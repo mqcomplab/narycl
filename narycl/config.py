@@ -24,6 +24,7 @@ class TrainConfig:
     head_num: int = 4  # Only for transformers
     dropout: float = 0.0  # Only for transformers
     layer_norm_eps: float = 1e-5  # Only for transformers
+    normalize_eps: float = 1e-12  # Only for transformers
     upsample_dim: int = 4  # Only for transformers
     ff_dim: tp.Optional[int] = None  # Only for transformers
     position_embed: str = "learnable-v2"  # Only for transformers
@@ -59,7 +60,7 @@ class TrainConfig:
     nary_out_weighted: bool = False
     nary_add_self_term: bool = True
     nary_make_singletons_zero_norm: bool = False
-    nary_normalize_by_num_labels: bool = False
+    nary_divide_by_num_labels: bool = False
     nary_half_inter_msd: bool = True
     nary_allow_fast_path: bool = False
 
@@ -73,7 +74,7 @@ class TrainConfig:
             "out-weight",
             "half-inter",
             "fast-path",
-            "norm-labels",
+            "div-labels",
             "zero-norm",
         }
         if any(p not in supported_parts for p in parts):
@@ -83,7 +84,7 @@ class TrainConfig:
             "nary_out_weighted": "out-weight" in parts,
             "nary_half_inter_msd": "half-inter" in parts,
             "nary_allow_fast_path": "fast-path" in parts,
-            "nary_normalize_by_num_labels": "norm-labels" in parts,
+            "nary_divide_by_num_labels": "div-labels" in parts,
             "nary_make_singletons_zero_norm": "zero-norm" in parts,
         }
 
@@ -92,7 +93,7 @@ class TrainConfig:
         return {
             "make_singletons_zero_norm": self.nary_make_singletons_zero_norm,
             "add_self_term": self.nary_add_self_term,
-            "normalize_by_num_labels": self.nary_normalize_by_num_labels,
+            "divide_by_num_labels": self.nary_divide_by_num_labels,
             "out_weighted": self.nary_out_weighted,
             "half_inter_msd": self.nary_half_inter_msd,
             "allow_fast_path": self.nary_allow_fast_path,

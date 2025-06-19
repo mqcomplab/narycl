@@ -457,15 +457,19 @@ def run_lit_training(
     tags.append(model_kind)
 
     # Loss functions
+    # NOTE: Latent is already normalized inside the model, so normalize=False
+    # prevents a second, redundant normalization pre-sim calculation
     if config.contrast_kind is ContrastKind.SUPCON:
         contrast_loss: tp.Optional[torch.nn.Module] = SupConLoss(
-            tau=config.contrast_tau
+            tau=config.contrast_tau,
+            normalize=False,
         )
         tags.append("supcon-contrast")
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss = NaryMsdLoss(
             tau=config.contrast_tau,
             strat=config.nary_contrast_strategy,
+            normalize=False,
             **config.nary_loss_options,
         )
         tags.append("narymsd-contrast")
@@ -482,7 +486,7 @@ def run_lit_training(
     lit_model = LitAutoenc(
         model=model,
         lrsched_opts={"step_size": config.lr_step, "gamma": config.lr_factor},
-        optim_opts={"lr": config.lr},
+        optim_opts={"lr": config.lr, "eps": 1e-8 if not config.amp else 1e-5},
         forcing_percent=config.forcing_percent,
         recon_factor=recon_factor,
         contrast_factor=contrast_factor,
