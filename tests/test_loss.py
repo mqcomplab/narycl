@@ -4,11 +4,10 @@ import pytorch_lightning
 
 from narycl.loss import (
     supcon_cos_loss,
-    _RefSupConLoss,
-    _AltRefSupConLoss,
     simple_nary_msd_loss,
     parallel_nary_msd_loss,
 )
+from reference_losses import _RefSupConLoss, _AltRefSupConLoss
 
 _simple_nary_msd_loss = functools.partial(
     simple_nary_msd_loss,

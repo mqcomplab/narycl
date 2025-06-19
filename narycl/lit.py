@@ -11,7 +11,6 @@ from pathlib import Path
 
 import torch
 from torch import Tensor
-from torch.nn import CrossEntropyLoss
 from torch.utils.data import DataLoader
 from lightning.pytorch.utilities.types import OptimizerLRScheduler, STEP_OUTPUT
 from lightning.pytorch.loggers import TensorBoardLogger, CSVLogger, WandbLogger, Logger
@@ -30,6 +29,7 @@ from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, colla
 from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
+    CrossEntropyFlatLoss,
     ContrastKind,
     ReconKind,
 )
@@ -363,7 +363,7 @@ class LitAutoenc(LightningModule):
         tokens, labels = batch
         recon = torch.tensor(0.0)
         if self.recon_loss is not None:
-            recon = self.recon_loss(logits.flatten(0, 1), target=tokens.view(-1))
+            recon = self.recon_loss(logits, tokens)
         contrast = torch.tensor(0.0)
         if self.contrast_loss is not None:
             contrast = self.contrast_loss(latent, labels)
@@ -470,7 +470,9 @@ def run_lit_training(
     else:
         contrast_loss = None
     if config.recon_kind is ReconKind.CROSS_ENTROPY:
-        recon_loss: tp.Optional[torch.nn.Module] = CrossEntropyLoss(ignore_index=0)
+        recon_loss: tp.Optional[torch.nn.Module] = CrossEntropyFlatLoss(
+            pad_tkn=model._pad_tkn
+        )
         tags.append("xent-recon")
     else:
         recon_loss = None
