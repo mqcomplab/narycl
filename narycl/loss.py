@@ -27,19 +27,19 @@ class ReconKind(Enum):
 
 # Automatically casts to float32, and handles flattening of logits
 class CrossEntropyFlatLoss(torch.nn.Module):
-    def __init__(self, pad_tkn: int = 0, cast_to_float32: bool = True) -> None:
+    def __init__(self, pad_tkn: int = 0) -> None:
         super().__init__()
-        self._module = CrossEntropyLoss(ignore_index=pad_tkn)
-        self._cast_to_float32 = cast_to_float32
+        self._fn = CrossEntropyLoss(ignore_index=pad_tkn)
 
     def forward(self, logits: Tensor, tokens: Tensor) -> Tensor:
         # Check correctness of input shapes
         assert logits.dim() == 3
         assert tokens.dim() == 2
         assert logits.shape[:2] == tokens.shape[:2]
-        if self._cast_to_float32:
-            logits = logits.to(torch.float32)
-        return self._module(logits.flatten(0, 1), target=tokens.view(-1))
+        tokens = tokens.view(-1)
+        logits = logits.flatten(0, 1)
+        with torch.amp.autocast(logits.device.type, enabled=False):
+            return self._fn(logits.float(), target=tokens).to(logits.dtype)
 
 
 # The loss used in SimCLR is actually the same as the SupCon loss,
@@ -55,11 +55,9 @@ class SupConLoss(torch.nn.Module):
         self,
         tau: float = 0.1,
         sim: tp.Union[str, Sim] = "cos",
-        cast_to_float32: bool = True,
     ) -> None:
         super().__init__()
         self._tau = tau
-        self._cast_to_float32 = cast_to_float32
 
         _sim: Sim
         if sim == "cos":
@@ -74,9 +72,8 @@ class SupConLoss(torch.nn.Module):
     # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
     # z is the latent embedding, of shape (N, F)
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
-        if self._cast_to_float32:
-            z = z.to(torch.float32)
-        return supcon_loss(self.sim(z), labels)
+        with torch.amp.autocast(z.device.type, enabled=False):
+            return supcon_loss(self.sim(z.float()), labels).to(z.dtype)
 
 
 # A version of the supcon loss that uses the MSD similarity
@@ -120,7 +117,6 @@ class NaryMsdLoss(torch.nn.Module):
         out_weighted: bool = True,
         half_inter_msd: bool = True,
         allow_fast_path: bool = False,
-        cast_to_float32: bool = True,
     ) -> None:
         super().__init__()
         self._tau = tau
@@ -131,35 +127,33 @@ class NaryMsdLoss(torch.nn.Module):
         self._normalize_by_num_labels = normalize_by_num_labels
         self._half_inter_msd = half_inter_msd
         self._allow_fast_path = allow_fast_path
-        self._cast_to_float32 = cast_to_float32
 
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
-        if self._cast_to_float32:
-            z = z.to(torch.float32)
-        if self._strat == "simple":
-            return simple_nary_msd_loss(
-                z,
-                labels,
-                self._tau,
-                self._make_singletons_zero_norm,
-                self._add_self_term,
-                self._normalize_by_num_labels,
-                self._out_weighted,
-                self._half_inter_msd,
-            )
-        elif self._strat == "parallel":
-            return parallel_nary_msd_loss(
-                z,
-                labels,
-                self._tau,
-                self._make_singletons_zero_norm,
-                self._add_self_term,
-                self._normalize_by_num_labels,
-                self._out_weighted,
-                self._half_inter_msd,
-                self._allow_fast_path,
-            )
-        raise ValueError("Unknown Startegy, must be one of 'simple|parallel'")
+        with torch.amp.autocast(z.device.type, enabled=False):
+            if self._strat == "simple":
+                return simple_nary_msd_loss(
+                    z.float(),
+                    labels,
+                    self._tau,
+                    self._make_singletons_zero_norm,
+                    self._add_self_term,
+                    self._normalize_by_num_labels,
+                    self._out_weighted,
+                    self._half_inter_msd,
+                ).to(z.dtype)
+            elif self._strat == "parallel":
+                return parallel_nary_msd_loss(
+                    z.float(),
+                    labels,
+                    self._tau,
+                    self._make_singletons_zero_norm,
+                    self._add_self_term,
+                    self._normalize_by_num_labels,
+                    self._out_weighted,
+                    self._half_inter_msd,
+                    self._allow_fast_path,
+                ).to(z.dtype)
+            raise ValueError("Unknown Startegy, must be one of 'simple|parallel'")
 
 
 # Unoptimized impl of the nary-msd contrastive loss
