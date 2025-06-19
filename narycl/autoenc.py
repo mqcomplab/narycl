@@ -44,6 +44,10 @@ class Autoenc(Module):
         else:
             self._logits_clamp_range = 0.0
 
+    @property
+    def pad_tkn(self) -> int:
+        return self._pad_tkn
+
     @classmethod
     def minimal(cls, *args: tp.Any, **kwargs: tp.Any) -> tpx.Self:
         minimal_vocab = ["[PAD]", "[BOS]", "[EOS]", "[UNK]", "A", "B"]

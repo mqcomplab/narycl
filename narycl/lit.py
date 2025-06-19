@@ -476,7 +476,7 @@ def run_lit_training(
         contrast_loss = None
     if config.recon_kind is ReconKind.CROSS_ENTROPY:
         recon_loss: tp.Optional[torch.nn.Module] = CrossEntropyFlatLoss(
-            pad_tkn=model._pad_tkn
+            pad_tkn=model.pad_tkn
         )
         tags.append("xent-recon")
     else:
