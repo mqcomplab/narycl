@@ -464,7 +464,9 @@ def run_lit_training(
         tags.append("supcon-contrast")
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss = NaryMsdLoss(
-            tau=config.contrast_tau, strat=config.nary_contrast_strategy
+            tau=config.contrast_tau,
+            strat=config.nary_contrast_strategy,
+            **config.nary_loss_options,
         )
         tags.append("narymsd-contrast")
     else:
