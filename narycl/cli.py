@@ -493,9 +493,7 @@ def train(
         bool,
         Option(
             "--amp/--no-amp",
-            help=(
-                "Train with mixed f16 precision."
-            ),
+            help=("Train with mixed f16 precision."),
             show_default=False,
         ),
     ] = False,
@@ -503,9 +501,7 @@ def train(
         bool,
         Option(
             "--bamp/--no-bamp",
-            help=(
-                "Train with mixed bf16 precision."
-            ),
+            help=("Train with mixed bf16 precision."),
             show_default=False,
         ),
     ] = False,

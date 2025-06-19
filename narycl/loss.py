@@ -38,7 +38,7 @@ class CrossEntropyFlatLoss(torch.nn.Module):
         assert logits.shape[:2] == tokens.shape[:2]
         tokens = tokens.view(-1)
         logits = logits.flatten(0, 1)
-        with torch.amp.autocast(logits.device.type, enabled=False):
+        with torch.autocast(logits.device.type, enabled=False):
             return self._fn(logits.float(), target=tokens).to(logits.dtype)
 
 
@@ -72,7 +72,7 @@ class SupConLoss(torch.nn.Module):
     # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
     # z is the latent embedding, of shape (N, F)
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
-        with torch.amp.autocast(z.device.type, enabled=False):
+        with torch.autocast(z.device.type, enabled=False):
             return supcon_loss(self.sim(z.float()), labels).to(z.dtype)
 
 
@@ -129,7 +129,7 @@ class NaryMsdLoss(torch.nn.Module):
         self._allow_fast_path = allow_fast_path
 
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
-        with torch.amp.autocast(z.device.type, enabled=False):
+        with torch.autocast(z.device.type, enabled=False):
             if self._strat == "simple":
                 return simple_nary_msd_loss(
                     z.float(),
