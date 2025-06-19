@@ -338,7 +338,7 @@ class LitAutoenc(LightningModule):
             # Encoder-Decoder
             logits, latent = self.model(tokens)
 
-        loss = self.loss(logits, latent, batch)
+        loss = self.loss(logits, latent, tokens, labels)
         if torch.isnan(loss["total_loss"]):
             if wandb.run is not None:
                 wandb.alert(  # type: ignore
@@ -356,11 +356,10 @@ class LitAutoenc(LightningModule):
         return loss["total_loss"]
 
     def loss(
-        self, logits: Tensor, latent: Tensor, batch: tp.Tuple[Tensor, Tensor]
+        self, logits: Tensor, latent: Tensor, tokens: Tensor, labels: Tensor
     ) -> tp.Dict[str, Tensor]:
         # Tensors are auto-created on the correct device by lightning
         # using torch's context managers
-        tokens, labels = batch
         recon = torch.tensor(0.0)
         if self.recon_loss is not None:
             recon = self.recon_loss(logits, tokens)

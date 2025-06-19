@@ -149,19 +149,25 @@ class TransformerAutoenc(Autoenc):
     def embed_tokens(self, tkns: Tensor) -> Tensor:
         return self._embedder(tkns)
 
-    def encode_embeddings_to_memory(self, x: Tensor) -> Tensor:
-        pad_mask = (x == 0.0).all(-1)
+    def encode_embeddings_to_memory(
+        self, x: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
+        if pad_mask is None:
+            pad_mask = x.new_zeros((x.size(0), x.size(1)), dtype=torch.bool)
         memory = self._encoder(x, src_key_padding_mask=pad_mask)
         # Padding positions are zeroed for correct averaging
         if self._zerofill_mem:
             memory.masked_fill_(pad_mask.unsqueeze(-1), 0.0)
         return memory
 
-    def bottleneck(self, memory: Tensor) -> Tensor:
+    def bottleneck(
+        self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
+    ) -> Tensor:
+        if pad_mask is None:
+            pad_mask = memory.new_zeros(
+                (memory.size(0), memory.size(1)), dtype=torch.bool
+            )
         # Average pooling of projection
-        # TODO: Instead of detecting padding like this, it is much better to pass an
-        # explicit padding mask
-        pad_mask = (memory == 0.0).all(-1)
         if self._memory_reduction == "mean":
             memory_reduced = memory.sum(dim=1) / (~pad_mask).sum(-1).view(-1, 1)
         elif self._memory_reduction == "max":
