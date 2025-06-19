@@ -38,9 +38,7 @@ class CrossEntropyFlatLoss(torch.nn.Module):
         assert tokens.dim() == 2
         assert logits.shape[:2] == tokens.shape[:2]
         if self._cast_to_float32:
-            dtype = logits.dtype
-            logits = logits.float()
-            return self._module(logits.flatten(0, 1), target=tokens.view(-1)).to(dtype)
+            logits = logits.to(torch.float32)
         return self._module(logits.flatten(0, 1), target=tokens.view(-1))
 
 
@@ -77,8 +75,7 @@ class SupConLoss(torch.nn.Module):
     # z is the latent embedding, of shape (N, F)
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
         if self._cast_to_float32:
-            dtype = z.dtype
-            return supcon_loss(self.sim(z.to(torch.float32)), labels).to(dtype)
+            z = z.to(torch.float32)
         return supcon_loss(self.sim(z), labels)
 
 
@@ -123,6 +120,7 @@ class NaryMsdLoss(torch.nn.Module):
         out_weighted: bool = True,
         half_inter_msd: bool = True,
         allow_fast_path: bool = False,
+        cast_to_float32: bool = True,
     ) -> None:
         super().__init__()
         self._tau = tau
@@ -133,8 +131,11 @@ class NaryMsdLoss(torch.nn.Module):
         self._normalize_by_num_labels = normalize_by_num_labels
         self._half_inter_msd = half_inter_msd
         self._allow_fast_path = allow_fast_path
+        self._cast_to_float32 = cast_to_float32
 
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
+        if self._cast_to_float32:
+            z = z.to(torch.float32)
         if self._strat == "simple":
             return simple_nary_msd_loss(
                 z,
