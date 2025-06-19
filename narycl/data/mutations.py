@@ -90,7 +90,7 @@ class SmilesMutator:
     # full "supermutant history", or do they start with the anchor molecule from scratch
     # each time? probably not super relevant. It would be more efficient to keep the
     # history, but then the supermutants would be correlated.
-    def generate_supermutant_smiles(
+    def generate_many_supermutant_smiles(
         self,
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
@@ -114,6 +114,36 @@ class SmilesMutator:
                 continue
             supermuts.append(supermut)
         return sorted(supermuts)
+
+    # Keep the whole history of the generated supermutants
+    # This still doesn't prevent mutations from going "backwards" in terms of GED.
+    # It does prevent directly undoing previous mutations
+    def generate_supermutant_history(
+        self,
+        smi_or_molec: tp.Union[str, Mol],
+        muts_num: int = 5,
+        allow_bailout: bool = False,
+    ) -> tp.List[str]:
+        if isinstance(smi_or_molec, Mol):
+            smi = Chem.MolToSmiles(smi_or_molec)
+        else:
+            smi = smi_or_molec
+        supermuts: tp.List[str] = [smi]
+        retry = 0
+        while len(supermuts) < muts_num + 1:
+            if retry > self._max_retries:
+                if allow_bailout:
+                    break
+                raise MutError("Maximum number of retries reached")
+            for _ in range(muts_num):
+                supermut = self.generate_smiles(supermuts[-1], 1)[0]
+            assert isinstance(supermut, str)  # mypy
+            if supermut in supermuts:
+                retry += 1
+                continue
+            supermuts.append(supermut)
+        # Don't return the original smile, only return the mutants
+        return supermuts[1:]
 
     def generate_smiles(
         self,
@@ -217,19 +247,20 @@ class SmilesMutator:
                     atom.GetBonds()[0].GetBondType() == Chem.rdchem.BondType.SINGLE
                 )
                 if bond_is_single:
-                    # If the neighbor is an aromatic nitrogen, removing the bond
-                    # requires an explicit [nH] in the smiles, otherwise the
+                    # If the neighbor is an aromatic nitrogen or p, removing the bond
+                    # requires an explicit [nH] or [pH] in the smiles, otherwise the
                     # aromaticity is broken. Don't handle this special case,
                     # avoid removing the atom for simplicity
                     neighbor = atom.GetNeighbors()[0]
-                    neighbor_is_aromatic_nitrogen = (
+                    neighbor_is_aromatic_group15 = (
                         neighbor.GetIsAromatic()
-                        and neighbor.GetAtomicNum() == ATOMIC_NUMBER["N"]
+                        and neighbor.GetAtomicNum()
+                        in (ATOMIC_NUMBER["N"], ATOMIC_NUMBER["P"])
                     )
                     # If the formal charge of the neighbor is nonzero, breaking
                     # the bond is not straightforward
                     neighbor_is_charged = neighbor.GetFormalCharge() != 0
-                    if not (neighbor_is_aromatic_nitrogen or neighbor_is_charged):
+                    if not (neighbor_is_aromatic_group15 or neighbor_is_charged):
                         avail_idxs[Mut.REMOVE].append(idx)
 
             # Check if the atom can be replaced with "some other atom", to do this
