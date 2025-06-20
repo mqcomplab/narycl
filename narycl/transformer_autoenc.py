@@ -92,6 +92,7 @@ class TransformerAutoenc(Autoenc):
             upsample_dim=config.upsample_dim,
             head_num=config.head_num,
             dropout=config.dropout,
+            latent_dim=config.latent_dim,
             zerofill_mem=config.zerofill_mem,
             activation=config.activation,
             ff_dim=config.ff_dim,

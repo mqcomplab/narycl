@@ -535,6 +535,7 @@ def train(
     ] = "transformer",
     layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 2,
     model_dim: tp.Annotated[int, Option(help="Hidden dimension size")] = 256,
+    latent_dim: tpx.Annotated[int, Option("--latent-dim"),] = 32,
     upsample_dim: tp.Annotated[int, Option(help="Upsample dim (for transformers)")] = 4,
     head_num: tp.Annotated[
         int, Option(help="Num. heads in model (for transformers)")
@@ -775,6 +776,7 @@ def train(
         contrast_tau=contrast_tau,
         memory_reduction=memory_reduction,
         layer_num=layer_num,
+        latent_dim=latent_dim,
         model_dim=model_dim,
         upsample_dim=upsample_dim,
         workers=workers,

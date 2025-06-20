@@ -18,6 +18,7 @@ class TrainConfig:
     init_kind: str = "default"
     device: str = "cuda"
     layer_num: int = 3
+    latent_dim: int = 32
     log_step_interval: int = 100
     clip_grad_norm: bool = False
     workers: tp.Optional[int] = None
