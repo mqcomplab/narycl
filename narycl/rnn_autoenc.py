@@ -74,6 +74,7 @@ class RnnAutoenc(Autoenc):
         return cls(
             vocab=config.ds_vocab,
             layer_num=config.layer_num,
+            latent_dim=config.latent_dim,
             embed_dim=config.model_dim,
             hidden_dim=config.model_dim,
             kind=config.model_kind,
