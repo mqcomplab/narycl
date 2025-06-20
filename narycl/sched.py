@@ -2,13 +2,14 @@ import subprocess
 from copy import deepcopy
 from pathlib import Path
 import sys
+from uuid import uuid4
+import shutil
+import typing as tp
 
-from rich.console import Console
 import jinja2
 from typer import Abort
 
-
-console = Console()
+from narycl.console import console
 
 
 # For now only supports slurm scheduler
@@ -54,4 +55,165 @@ def send_to_scheduler(cluster: str, gpu: str, name: str, unique_id: str) -> None
     input_fpath.write_text(tmpl)
     console.print("Launching batch script ...")
     subprocess.run(["sbatch", str(input_fpath)], cwd=input_dir, check=True)
+    sys.exit(0)
+
+
+class Renderer:
+    def __init__(
+        self,
+        unique_id: tp.Optional[str] = None,
+        out_ds_dir: tp.Optional[Path] = None,
+        scripts_dir: tp.Optional[Path] = None,
+        tmp_dir: tp.Optional[Path] = None,
+        out_ds_name: str = "dsmut",
+    ) -> None:
+        if unique_id is None:
+            unique_id = str(uuid4()).split("-")[-1]
+        self._env = jinja2.Environment(
+            loader=jinja2.FileSystemLoader(Path(__file__).parent / "templates"),
+            undefined=jinja2.StrictUndefined,
+            autoescape=jinja2.select_autoescape(),
+            trim_blocks=True,
+            lstrip_blocks=True,
+        )
+        if scripts_dir is None:
+            scripts_dir = Path(
+                Path.home(), ".local", "share", "narycl", "sched-scripts"
+            )
+        if out_ds_dir is None:
+            out_ds_dir = Path(Path.home(), ".local", "share", "narycl", "created-ds")
+        if tmp_dir is None:
+            tmp_dir = Path(Path.home(), ".local", "share", "narycl", "tmp-ds-parts")
+
+        self._suffix = f"{out_ds_name}-{unique_id}"
+        scripts_dir = scripts_dir / self._suffix
+        scripts_dir.mkdir(exist_ok=False, parents=True)
+        self._scripts_dir = scripts_dir
+
+        out_ds_dir = out_ds_dir / self._suffix
+        out_ds_dir.mkdir(exist_ok=False, parents=True)
+        self._out_ds_dir = out_ds_dir
+
+        tmp_dir = tmp_dir / self._suffix
+        tmp_dir.mkdir(exist_ok=False, parents=True)
+        self._tmp_dir = tmp_dir
+
+    def cleanup(self) -> None:
+        shutil.rmtree(self._tmp_dir)
+        # Remove the output dir if it is empty
+        try:
+            self._out_ds_dir.rmdir()
+        except OSError:
+            pass
+
+    def render_dssplit(self, in_ds_path: Path, splits_num: int) -> Path:
+        return self._render(
+            "dssplit",
+            in_ds_path=str(in_ds_path),
+            splits_num=splits_num,
+            splits_dir=str(self._tmp_dir),
+        )
+
+    def render_dsmut(
+        self,
+        descriptors_cov_path: Path,
+        maha_threshold: float,
+        muts_num: int,
+        mut_workers_num: int,
+    ) -> Path:
+        return self._render(
+            "dsmut",
+            splits_dir=str(self._tmp_dir),
+            muts_num=muts_num,
+            mut_workers_num=mut_workers_num,
+            maha_threshold=maha_threshold,
+            descriptors_cov_path=str(descriptors_cov_path),
+        )
+
+    def render_dsmerge(self) -> Path:
+        return self._render(
+            "dsmerge", splits_dir=str(self._tmp_dir), out_ds_dir=str(self._out_ds_dir)
+        )
+
+    def _render(self, script_name: str, **kwargs: tp.Any) -> Path:
+        text = self._env.get_template(f"{script_name}.jinja").render(
+            name=f"{script_name}-{self._suffix}",
+            **kwargs,
+        )
+        path = self._scripts_dir / script_name
+        path.write_text(text)
+        return path
+
+
+def send_ds_creation_jobs(
+    splits_num: int,
+    mut_workers_num: int,
+    muts_num: int,
+    maha_threshold: float,
+    descriptors_cov_path: Path,
+    out_ds_name: str,
+    in_ds_path: Path,
+) -> None:
+    renderer = Renderer(out_ds_name=out_ds_name)
+    start_script_path = renderer.render_dssplit(in_ds_path, splits_num)
+    mut_script_path = renderer.render_dsmut(
+        descriptors_cov_path,
+        maha_threshold=maha_threshold,
+        muts_num=muts_num,
+        mut_workers_num=mut_workers_num,
+    )
+    merge_script_path = renderer.render_dsmerge()
+
+    job_ids: tp.List[str] = []
+
+    try:
+        out = subprocess.run(
+            ["sbatch", start_script_path.name],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=start_script_path.parent,
+        )
+        job_ids.append(out.stdout.split()[-1])
+
+        for i in range(splits_num):
+            out = subprocess.run(
+                [
+                    "sbatch",
+                    f"--dependency=afterok:{job_ids[0]}",
+                    mut_script_path.name,
+                    str(i),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                cwd=mut_script_path.parent,
+            )
+            job_ids.append(out.stdout.split()[-1])
+
+        colon_sep_mut_job_ids: str = ":".join(job_ids[1:])
+        out = subprocess.run(
+            [
+                "sbatch",
+                f"--dependency=afterok:{colon_sep_mut_job_ids}",
+                merge_script_path.name,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=merge_script_path.parent,
+        )
+        job_ids.append(out.stdout.split()[-1])
+    except subprocess.SubprocessError:
+        console.print("Output of failed jobs:", style="red")
+        console.print(out.stderr)
+        console.print(out.stdout)
+        console.print(f"Cancelling all jobs {job_ids}", style="red")
+        out = subprocess.run(["scancel"] + job_ids, capture_output=True, text=True)
+        console.print(out.stderr)
+        console.print(out.stdout)
+        console.print("Cleanup", style="red")
+        renderer.cleanup()
+        raise Abort()
+    console.print("Done!")
     sys.exit(0)

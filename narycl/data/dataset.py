@@ -37,7 +37,7 @@ from narycl.data.descriptors import (
     FRAG_DESCRIPTORS,
     CHI_DESCRIPTORS,
 )
-from narycl.data.mutations import SmilesMutator
+from narycl.data.mutations import SmilesMutator, MutError
 from narycl.data.hfhub import fetch_file, DatasetKind
 from narycl.data.descriptors import make_descriptor_array
 from narycl.console import console
@@ -76,43 +76,71 @@ def make_1ged_muts(
     anchor_and_vec: tp.Tuple[str, tp.Optional[NDArray[np.float32]]],
     num_muts: int,
     maha_filter: tp.Optional[MahalanobisFilter],
-    allow_bailout: bool,
     mutator: SmilesMutator,
+    failure_action: str = "discard",
+    max_retries: int = 100,
 ) -> tp.Tuple[str, tp.List[str], int, int, tp.List[float]]:
+    assert failure_action in ["discard", "raise", "allow"]
     anchor, anchor_vec = anchor_and_vec
-    mut_smiles = mutator.generate_smiles(anchor, num_muts, allow_bailout=allow_bailout)
-    gen_num = len(mut_smiles)
-    if maha_filter is None:
-        # mutant_smiles, removed, maha_distances
-        return anchor, mut_smiles, 0, gen_num, []
+    all_mut_filtered: tp.List[str] = []
+    all_mut_maha_dists: tp.List[float] = []
+    gen_num: int = 0
+    retries: int = 0
+    while len(all_mut_filtered) < num_muts:
+        if retries > max_retries:
+            if failure_action == "discard":
+                return "", [], 0, 0, []
+            elif failure_action == "allow":
+                return (
+                    anchor,
+                    all_mut_filtered,
+                    gen_num - len(all_mut_filtered),
+                    gen_num,
+                    all_mut_maha_dists,
+                )
+            else:
+                raise MutError("Maximum number of retries reached")
+        retries += 1
+        num_needed = num_muts - len(all_mut_filtered)
+        mut_smiles = mutator.generate_smiles(anchor, num_needed, allow_bailout=True)
+        mut_smiles = [m for m in mut_smiles if m not in all_mut_filtered]
+        gen_num += len(mut_smiles)
+        if maha_filter is None:
+            all_mut_filtered.extend(mut_smiles)
+            # No filter, just continue to next round
+            continue
 
-    mut_filtered: tp.List[str] = []
-    mut_maha_dists: tp.List[float] = []
-    fns = [getattr(Descriptors, d) for d in maha_filter.descriptors]
-    _molec = Chem.MolFromSmiles(anchor)
-    if anchor_vec is None:
-        anchor_vec = np.array([f(_molec) for f in fns], dtype=np.float32)
-    for mut_smi in mut_smiles:
-        mut_molec = Chem.MolFromSmiles(mut_smi)
-        mut_molec.UpdatePropertyCache()
-        vec = np.array([f(_molec) for f in fns], dtype=np.float32)
-        # Remove vector entries that are NaN, +inf, -inf
-        diff_vec = vec - anchor_vec
-        valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
-        vec = vec[valid]
-        _anchor_vec = anchor_vec[valid]
-        inv_cov = maha_filter.inv_cov[valid, :][:, valid]
-        # NOTE If the cov array is ill-conditioned (which is the case in
-        # since descriptors are highly correlated) there is a small chance
-        # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
-        # and the value is removed. Probably the best strategy is to use
-        # shrunk variance with OAS or LedoitWolf
-        maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
-        # Only add the mutations that are below the threshold
-        if maha <= maha_filter.max_distance:
-            mut_maha_dists.append(maha.item())
-            mut_filtered.append(mut_smi)
-    return anchor, mut_filtered, gen_num - len(mut_filtered), gen_num, mut_maha_dists
+        fns = [getattr(Descriptors, d) for d in maha_filter.descriptors]
+        _molec = Chem.MolFromSmiles(anchor)
+        if anchor_vec is None:
+            anchor_vec = np.array([f(_molec) for f in fns], dtype=np.float32)
+        for mut_smi in mut_smiles:
+            mut_molec = Chem.MolFromSmiles(mut_smi)
+            mut_molec.UpdatePropertyCache()
+            vec = np.array([f(_molec) for f in fns], dtype=np.float32)
+            # Remove vector entries that are NaN, +inf, -inf
+            diff_vec = vec - anchor_vec
+            valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
+            vec = vec[valid]
+            _anchor_vec = anchor_vec[valid]
+            inv_cov = maha_filter.inv_cov[valid, :][:, valid]
+            # NOTE If the cov array is ill-conditioned (which is the case in
+            # since descriptors are highly correlated) there is a small chance
+            # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
+            # and the value is removed. Probably the best strategy is to use
+            # shrunk variance with OAS or LedoitWolf
+            maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
+            # Only add the mutations that are below the threshold
+            if maha <= maha_filter.max_distance:
+                all_mut_maha_dists.append(maha.item())
+                all_mut_filtered.append(mut_smi)
+    return (
+        anchor,
+        all_mut_filtered,
+        gen_num - len(all_mut_filtered),
+        gen_num,
+        all_mut_maha_dists,
+    )
 
 
 class ReplSmiles(tp.NamedTuple):
@@ -618,10 +646,12 @@ class SmilesDataset(abc.Sized):
         num_muts: int = 10,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         allow_bailout: bool = True,
+        failure_action: str = "discard",
         num_workers: tp.Optional[int] = 2,
-        start_idx: int = 0,
+        max_retries: int = 100,
         verbose: bool = True,
     ) -> tpx.Self:
+        assert failure_action in ["discard", "raise", "allow"]
         # If allow_bailout is True, less than num_muts can be generated
         #
         # For 1.2 M molecules this may take up to 10 GB space, so since we don't
@@ -650,8 +680,9 @@ class SmilesDataset(abc.Sized):
                 make_1ged_muts,
                 num_muts=num_muts,
                 maha_filter=maha_filter,
-                allow_bailout=allow_bailout,
+                failure_action=failure_action,
                 mutator=mutator,
+                max_retries=max_retries,
             )
             futures = []
             for i, s in enumerate(self.smiles):
@@ -664,11 +695,14 @@ class SmilesDataset(abc.Sized):
                 futures.append(ex.submit(fn, (s, anchor_vec)))
 
             for i, fut in tqdm(
-                enumerate(as_completed(futures), start=start_idx),
+                enumerate(as_completed(futures)),
                 total=len(futures),
                 desc="Creating mutants",
             ):
                 anchor, mutants, rm_num, gen_num, maha_dists = fut.result()
+                # If this failed move on to the next smiles
+                if not anchor:
+                    continue
                 removed_num += rm_num
                 generated_num += gen_num
                 if maha_filter is not None:

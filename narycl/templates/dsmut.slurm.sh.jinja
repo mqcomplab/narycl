@@ -1,0 +1,27 @@
+#!/bin/bash
+#SBATCH --job-name={{ name }}
+#SBATCH --output={{ name }}.out
+#SBATCH --qos=rmirandaquintana
+#SBATCH --account=rmirandaquintana
+#SBATCH --time=48:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --ntasks-per-node={{ mut_workers_num }}
+#SBATCH --cpus-per-task=1
+#SBATCH --mem-per-cpu=20GB
+
+module purge
+if [ "$USER" = ipickering ]; then
+    source /home/ipickering/Conda/etc/profile.d/conda.sh
+    source /home/ipickering/Conda/etc/profile.d/mamba.sh
+    mamba activate narycl
+else
+    module load conda
+    conda activate narycl
+fi
+narycl dsmut \
+    --splits-dir {{ splits_dir }} \
+    --muts-num {{ muts_num }} \
+    --maha-threshold {{ maha_threshold }} \
+    --descriptors-cov-path {{ descriptors_cov_path }} \
+    --idx "${1}"

@@ -1,5 +1,6 @@
 r"""Command line interface entrypoints"""
 
+import pandas as pd
 import re
 import socket
 import sys
@@ -22,12 +23,12 @@ from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.console import console
-from narycl.sched import send_to_scheduler
+from narycl.sched import send_to_scheduler, send_ds_creation_jobs
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import run_training, save_training_result
 from narycl.config import TrainConfig
 from narycl.lit import run_lit_training
-from narycl.data import SmilesDataset
+from narycl.data import SmilesDataset, MahalanobisFilter
 from narycl.data.mutations import (
     SmilesMutator,
     Mut,
@@ -424,6 +425,154 @@ def midpoint(
         console.print(t.left, t.mid if t.mid else "(not found)", t.right)
         console.print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)
         console.print()
+
+
+# TODO: Make asserts in the next four functions make sense
+@app.command("create-ds-sched")
+def create_ds_sched(
+    splits_num: tpx.Annotated[
+        int,
+        Option("--splits-num"),
+    ] = 20,
+    mut_workers_num: tpx.Annotated[
+        int,
+        Option("--mut-workers-num"),
+    ] = 2,
+    muts_num: tpx.Annotated[
+        int,
+        Option("--muts-num"),
+    ] = 10,
+    maha_threshold: tpx.Annotated[
+        float,
+        Option("--maha-threshold"),
+    ] = 10.0,
+    descriptors_cov_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--cov-path", show_default=False),
+    ] = None,
+    in_ds_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--in-ds-path", show_default=False),
+    ] = None,
+    out_ds_name: tpx.Annotated[
+        str,
+        Option("--out-ds-name"),
+    ] = "dsmut",
+) -> None:
+    assert in_ds_path is not None
+    assert descriptors_cov_path is not None
+    send_ds_creation_jobs(
+        splits_num,
+        mut_workers_num,
+        muts_num,
+        maha_threshold,
+        descriptors_cov_path,
+        out_ds_name,
+        in_ds_path,
+    )
+
+
+@app.command()
+def dsmerge(
+    out_ds_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--out-ds-dir", show_default=False),
+    ] = None,
+    splits_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--splits-dir", show_default=False),
+    ] = None,
+) -> None:
+    assert splits_dir is not None
+    assert out_ds_dir is not None
+    dfs = []
+    size = 0
+    for f in sorted(splits_dir.glob("*.pq")):
+        df = SmilesDataset.from_smiles_file(f).dataframe
+        df["labels"] = df["labels"] + size
+        size += len(np.unique(df.labels))
+        dfs.append(df)
+    df = pd.concat(dfs)
+    ds = SmilesDataset(dataframe=df)
+    ds.to_smiles_file(out_ds_dir / "merged-ds.pq")
+
+
+@app.command()
+def dsmut(
+    splits_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--splits-dir", show_default=False),
+    ] = None,
+    idx: tpx.Annotated[
+        int,
+        Option("--idx"),
+    ] = 0,
+    muts_num: tpx.Annotated[
+        int,
+        Option("--muts-num"),
+    ] = 0,
+    num_workers: tpx.Annotated[
+        int,
+        Option("--num-workers"),
+    ] = 2,
+    maha_threshold: tpx.Annotated[
+        float,
+        Option("--maha-threshold"),
+    ] = 10.0,
+    max_retries: tpx.Annotated[
+        int,
+        Option("-m", "--max-retries"),
+    ] = 100,
+    failure_action: tpx.Annotated[
+        str,
+        Option("-f", "--failure-action"),
+    ] = "discard",
+    descriptors_cov_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--descriptors-cov-path", show_default=False),
+    ] = None,
+) -> None:
+    assert splits_dir is not None
+    assert descriptors_cov_path is not None
+    in_ds_path = splits_dir / f"{str(idx).zfill(3)}.pq"
+    ds = SmilesDataset.from_smiles_file(in_ds_path)
+    ds.create_1ged_smiles_and_label(
+        num_muts=muts_num,
+        num_workers=num_workers,
+        maha_filter=MahalanobisFilter.from_parquet(
+            descriptors_cov_path, max_distance=maha_threshold
+        ),
+        max_retries=max_retries,
+        failure_action=failure_action,
+    )
+    # Overwrite input file
+    in_ds_path.unlink()
+    ds.to_smiles_file(in_ds_path)
+
+
+@app.command()
+def dssplit(
+    in_ds_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--in-ds-path", show_default=False),
+    ] = None,
+    splits_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--splits-dir", show_default=False),
+    ] = None,
+    splits_num: tpx.Annotated[
+        int,
+        Option("--splits-num"),
+    ] = 20,
+) -> None:
+    assert in_ds_path is not None
+    assert splits_dir is not None
+    ds = SmilesDataset.from_smiles_file(in_ds_path)
+    parts = np.array_split(ds.dataframe, splits_num)
+    for j, df in enumerate(parts):
+        assert isinstance(df, pd.DataFrame)  # mypy
+        df.reset_index(drop=True, inplace=True)
+        df.to_parquet(splits_dir / f"{str(j).zfill(3)}.pq")
 
 
 @app.command()
