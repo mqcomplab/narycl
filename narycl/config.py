@@ -156,12 +156,12 @@ class TrainConfig:
                     "Lambda can't be specified"
                     " if only contrastive or recon loss is present"
                 )
-            if self.recon_factor is not None or self.contrast_factor is not None:
-                raise RuntimeError(
-                    "recon / contrast factors can't be specified"
-                    " if only contrastive or recon loss is present"
-                )
-            return (0.0, 1.0) if self.recon_kind is None else (1.0, 0.0)
+            recon = 1.0 if self.recon_factor is None else self.recon_factor
+            contrast = 1.0 if self.contrast_factor is None else self.contrast_factor
+            if self.recon_kind is None:
+                return (0.0, contrast)
+            return (recon, 0.0)
+
         if self.recon_factor is not None and self.contrast_factor is not None:
             if self.lambda_factor is not None:
                 raise RuntimeError(
