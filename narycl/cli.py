@@ -439,11 +439,11 @@ def dscreate(
     splits_num: tpx.Annotated[
         int,
         Option("--splits-num"),
-    ] = 20,
+    ] = 40,
     mut_workers_num: tpx.Annotated[
         int,
         Option("--workers"),
-    ] = 1,
+    ] = 2,
     muts_num: tpx.Annotated[
         int,
         Option("--muts-num"),

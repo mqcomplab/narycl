@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from narycl.data.hfhub import fetch_file, DatasetKind
 
-MAX_MAHA_DISTANCE = 10.0
+MAX_MAHA_DISTANCE = 7.0
 
 
 @dataclasses.dataclass
