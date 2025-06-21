@@ -55,10 +55,9 @@ def send_to_scheduler(cluster: str, gpu: str, name: str, unique_id: str) -> None
     input_fpath.write_text(tmpl)
     console.print("Launching batch script ...")
     subprocess.run(["sbatch", str(input_fpath)], cwd=input_dir, check=True)
-    sys.exit(0)
 
 
-class Renderer:
+class ScriptRenderer:
     def __init__(
         self,
         unique_id: tp.Optional[str] = None,
@@ -154,7 +153,7 @@ def send_ds_creation_jobs(
     out_ds_name: str,
     in_ds_path: Path,
 ) -> None:
-    renderer = Renderer(out_ds_name=out_ds_name)
+    renderer = ScriptRenderer(out_ds_name=out_ds_name)
     start_script_path = renderer.render_dssplit(in_ds_path, splits_num)
     mut_script_path = renderer.render_dsmut(
         descriptors_cov_path,
@@ -216,4 +215,3 @@ def send_ds_creation_jobs(
         renderer.cleanup()
         raise Abort()
     console.print("Done!")
-    sys.exit(0)
