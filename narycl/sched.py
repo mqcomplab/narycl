@@ -140,11 +140,12 @@ class ScriptRenderer:
         )
 
     def _render(self, script_name: str, **kwargs: tp.Any) -> Path:
-        text = self._env.get_template(f"{script_name}.jinja").render(
+        fname = f"{script_name}.slurm.sh"
+        text = self._env.get_template(f"{fname}.jinja").render(
             name=f"{script_name}-{self._suffix}",
             **kwargs,
         )
-        path = self._scripts_dir / script_name
+        path = self._scripts_dir / fname
         path.write_text(text)
         return path
 
