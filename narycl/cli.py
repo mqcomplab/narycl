@@ -903,6 +903,9 @@ def train(
         Option("-g/-G", "--debug/--no-debug"),
     ] = False,
 ) -> None:
+    if contrast_kind is ContrastKind.NONE:
+        contrast_kind = None
+
     if not unique_id:
         unique_id = str(uuid4()).split("-")[-1]
 
