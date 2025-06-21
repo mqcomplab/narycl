@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from narycl.data import SmilesDataset
 from narycl.data.mutations import SmilesMutator, MutError
 from narycl.autoenc import Autoenc
+from narycl.console import console
 
 
 @dataclasses.dataclass
@@ -28,13 +29,15 @@ def calc_dist_ged_corr(
     ged_num: int = 5,
     dist_kind: str = "euclidean",
     test_samples_num: int = 5000,
+    max_retries: int = 100,
     permissive: bool = True,
+    verbose: bool = True,
 ) -> DistGedCorr:
     device = model.device
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled").sample_num(
         test_samples_num
     )
-    mutator = SmilesMutator()
+    mutator = SmilesMutator(max_retries=max_retries)
     dists = torch.zeros((len(ds), ged_num), device=device)
     tokenizer = model.get_tokenizer()
     rhos = []
@@ -47,7 +50,9 @@ def calc_dist_ged_corr(
             tkns = tokenizer.tokenize_one(smi).to(device)
             latent = model.encode(tkns)
             try:
-                supermuts = mutator.generate_supermutant_history(smi, muts_num=ged_num)
+                supermuts = mutator.generate_supermutant_history(
+                    smi, muts_num=ged_num, allow_bailout=False
+                )
             except MutError:
                 if not permissive:
                     raise
@@ -69,6 +74,8 @@ def calc_dist_ged_corr(
     dists_arr = dists.cpu().numpy()
     if skipped:
         dists_arr = np.delete(dists_arr, np.array(skipped), axis=0)
+        if verbose:
+            console.print(f"Skipped {len(skipped)} smiles due to mutation errors")
     # Calculate average correlations over all smiles
     # Corr of things that are "all equal" is nan, so use nanmean and nanstd to avoid
     # running into trouble in those edge cases
