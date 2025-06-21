@@ -242,13 +242,17 @@ def dist_ged_corr(
         str,
         Option("-d", "--dist-kind"),
     ] = "euclidean",
+    permissive: tpx.Annotated[
+        bool,
+        Option("--permissive/--no-permissive"),
+    ] = False,
 ) -> None:
     model = load_model(path, device)
     if ecfp4:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
-    data = calc_dist_ged_corr(model, ged_num, dist_kind)
+    data = calc_dist_ged_corr(model, ged_num, dist_kind, permissive=permissive)
     console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
     console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
     _, _ = make_dist_hists(data.dists, dist_kind)
