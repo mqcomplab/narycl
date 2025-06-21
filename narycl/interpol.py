@@ -80,6 +80,7 @@ class SmilesTriple:
     right: str
     left_mid_tanimoto_dist: float
     right_mid_tanimoto_dist: float
+    is_invalid: bool = False
 
 
 class Ecfp4TanimotoCalculator:
@@ -104,7 +105,7 @@ class Ecfp4TanimotoCalculator:
         temperature: float = 1.0,
         discard_invalid_midpoints: bool = True,
         group_name: str = "SMILES",
-        allow_auto_interpolant: bool = False,
+        auto_interpolant_is_invalid: bool = True,
         verbose: bool = True,
     ) -> tp.Tuple[tp.List[SmilesTriple], int]:
         # NOTE: This raises if the midpoint smiles decodes to a non-molecule
@@ -131,18 +132,28 @@ class Ecfp4TanimotoCalculator:
                 temperature=temperature,
                 discard_invalid_smiles=True,
             )
-            if len({smi0, smi1, smi_mid}) != 3 and not allow_auto_interpolant:
-                raise RuntimeError("Midpoint between {smi0} and {smi1} is {smi_mid}")
-            if smi_mid:
+            if len({smi0, smi1, smi_mid}) != 3 and auto_interpolant_is_invalid:
+                invalid_num += 1
+                if discard_invalid_midpoints:
+                    continue
                 dist_0_mid = self.distance(smi0, smi_mid)
                 dist_1_mid = self.distance(smi1, smi_mid)
-            else:
+                is_invalid = True
+            if not smi_mid:
                 invalid_num += 1
                 if discard_invalid_midpoints:
                     continue
                 dist_0_mid = 1.0
                 dist_1_mid = 1.0
-            triples.append(SmilesTriple(smi0, smi_mid, smi1, dist_0_mid, dist_1_mid))
+                is_invalid = True
+            else:
+                dist_0_mid = self.distance(smi0, smi_mid)
+                dist_1_mid = self.distance(smi1, smi_mid)
+            triples.append(
+                SmilesTriple(
+                    smi0, smi_mid, smi1, dist_0_mid, dist_1_mid, is_invalid=is_invalid
+                )
+            )
         return triples, invalid_num
 
 

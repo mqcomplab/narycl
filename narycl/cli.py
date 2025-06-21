@@ -1,5 +1,7 @@
 r"""Command line interface entrypoints"""
 
+import shutil
+import pandas as pd
 import re
 import socket
 import sys
@@ -22,12 +24,13 @@ from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.console import console
-from narycl.sched import send_to_scheduler
+from narycl.sched import send_to_scheduler, send_ds_creation_jobs
 from narycl.loss import ContrastKind, ReconKind
 from narycl.train import run_training, save_training_result
 from narycl.config import TrainConfig
 from narycl.lit import run_lit_training
 from narycl.data import SmilesDataset
+from narycl.data.mahalanobis import MahalanobisFilter, MAX_MAHA_DISTANCE
 from narycl.data.mutations import (
     SmilesMutator,
     Mut,
@@ -239,13 +242,17 @@ def dist_ged_corr(
         str,
         Option("-d", "--dist-kind"),
     ] = "euclidean",
+    permissive: tpx.Annotated[
+        bool,
+        Option("--permissive/--no-permissive"),
+    ] = False,
 ) -> None:
     model = load_model(path, device)
     if ecfp4:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
-    data = calc_dist_ged_corr(model, ged_num, dist_kind)
+    data = calc_dist_ged_corr(model, ged_num, dist_kind, permissive=permissive)
     console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
     console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
     _, _ = make_dist_hists(data.dists, dist_kind)
@@ -424,6 +431,229 @@ def midpoint(
         console.print(t.left, t.mid if t.mid else "(not found)", t.right)
         console.print(t.left_mid_tanimoto_dist, t.right_mid_tanimoto_dist)
         console.print()
+
+
+# TODO: Make asserts in the next four functions make sense
+@app.command("dscreate")
+def dscreate(
+    splits_num: tpx.Annotated[
+        int,
+        Option("--splits-num"),
+    ] = 40,
+    mut_workers_num: tpx.Annotated[
+        int,
+        Option("--workers"),
+    ] = 2,
+    muts_num: tpx.Annotated[
+        int,
+        Option("--muts-num"),
+    ] = 10,
+    maha_threshold: tpx.Annotated[
+        float,
+        Option("--maha-threshold"),
+    ] = MAX_MAHA_DISTANCE,
+    cov_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--cov-path", show_default=False),
+    ] = None,
+    cov_id: tpx.Annotated[
+        str,
+        Option("--cov-id"),
+    ] = "",
+    in_ds_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--ds-path", show_default=False),
+    ] = None,
+    in_ds_id: tpx.Annotated[
+        str,
+        Option("--ds-id"),
+    ] = "",
+    hpg: tpx.Annotated[
+        bool,
+        Option("--hpg/--no-hpg"),
+    ] = False,
+    out_ds_name: tpx.Annotated[
+        str,
+        Option("--out-ds-name"),
+    ] = "dsmut",
+) -> None:
+    if hpg:
+        send_ds_creation_jobs(
+            cluster="hpg",
+            splits_num=splits_num,
+            mut_workers_num=mut_workers_num,
+            muts_num=muts_num,
+            maha_threshold=maha_threshold,
+            cov_path=cov_path,
+            cov_id=cov_id,
+            out_ds_name=out_ds_name,
+            in_ds_path=in_ds_path,
+            in_ds_id=in_ds_id,
+        )
+        sys.exit(0)
+    unique_id = str(uuid4()).split("-")[-1]
+    suffix = f"{out_ds_name}-{unique_id}"
+    out_ds_dir = Path(Path.home(), ".local", "share", "narycl", "created-ds", suffix)
+    out_ds_dir.mkdir(exist_ok=False, parents=True)
+    splits_dir = Path(Path.home(), ".local", "share", "narycl", "tmp-ds-parts", suffix)
+    splits_dir.mkdir(exist_ok=False, parents=True)
+    dssplit(
+        in_ds_path=in_ds_path,
+        in_ds_id=in_ds_id,
+        splits_dir=splits_dir,
+        splits_num=splits_num,
+    )
+    # Sequential execution of all parts
+    for i in range(splits_num):
+        dsmut(
+            splits_dir=splits_dir,
+            idx=i,
+            muts_num=muts_num,
+            num_workers=mut_workers_num,
+            maha_threshold=maha_threshold,
+            cov_path=cov_path,
+            cov_id=cov_id,
+        )
+    dsmerge(out_ds_dir=out_ds_dir, splits_dir=splits_dir)
+    shutil.rmtree(splits_dir)
+    console.print("Done!")
+
+
+@app.command()
+def dsmerge(
+    out_ds_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--out-ds-dir", show_default=False),
+    ] = None,
+    splits_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--splits-dir", show_default=False),
+    ] = None,
+) -> None:
+    assert splits_dir is not None
+    assert out_ds_dir is not None
+    dfs = []
+    size = 0
+    for f in sorted(splits_dir.glob("*.pq")):
+        df = SmilesDataset.from_smiles_file(f).dataframe
+        df["labels"] = df["labels"] + size
+        size += len(np.unique(df.labels))
+        dfs.append(df)
+    df = pd.concat(dfs)
+    ds = SmilesDataset(dataframe=df)
+    ds.to_smiles_file(out_ds_dir / "merged-ds.pq")
+
+
+@app.command()
+def dsmut(
+    splits_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--splits-dir", show_default=False),
+    ] = None,
+    idx: tpx.Annotated[
+        int,
+        Option("--idx"),
+    ] = 0,
+    muts_num: tpx.Annotated[
+        int,
+        Option("--muts-num"),
+    ] = 0,
+    num_workers: tpx.Annotated[
+        int,
+        Option("--workers"),
+    ] = 2,
+    maha_threshold: tpx.Annotated[
+        float,
+        Option("--maha-threshold"),
+    ] = MAX_MAHA_DISTANCE,
+    max_retries: tpx.Annotated[
+        int,
+        Option("-m", "--max-retries"),
+    ] = 100,
+    failure_action: tpx.Annotated[
+        str,
+        Option("-f", "--failure-action"),
+    ] = "discard",
+    cov_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--cov-path", show_default=False),
+    ] = None,
+    cov_id: tpx.Annotated[
+        str,
+        Option("--cov-id"),
+    ] = "",
+) -> None:
+    assert splits_dir is not None
+    if cov_path is not None and cov_id:
+        console.print("--cov-path and --cov-id are mutually exclusive")
+        raise Abort()
+    if cov_path is None and not cov_id:
+        cov_id = "chembl-salsa"
+
+    if cov_path is None:
+        maha_filter = MahalanobisFilter.from_hf(cov_id, max_distance=maha_threshold)
+    else:
+        maha_filter = MahalanobisFilter.from_parquet(
+            cov_path, max_distance=maha_threshold
+        )
+    in_ds_path = splits_dir / f"{str(idx).zfill(3)}.pq"
+    ds = SmilesDataset.from_smiles_file(in_ds_path)
+    ds.create_1ged_smiles_and_label(
+        num_muts=muts_num,
+        num_workers=num_workers,
+        maha_filter=maha_filter,
+        max_retries=max_retries,
+        failure_action=failure_action,
+    )
+    # Overwrite input file
+    in_ds_path.unlink()
+    ds.to_smiles_file(in_ds_path)
+
+
+@app.command()
+def dssplit(
+    in_ds_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--in-ds-path", show_default=False),
+    ] = None,
+    in_ds_id: tpx.Annotated[
+        str,
+        Option("--in-ds-id"),
+    ] = "",
+    splits_dir: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--splits-dir", show_default=False),
+    ] = None,
+    splits_num: tpx.Annotated[
+        int,
+        Option("--splits-num"),
+    ] = 20,
+) -> None:
+    assert splits_dir is not None
+    if in_ds_path is not None and in_ds_id:
+        console.print("--ds-path and --ds-id are mutually exclusive")
+        raise Abort()
+
+    if in_ds_path is None and not in_ds_id:
+        in_ds_id = "chembl-mini"
+
+    if in_ds_path is not None:
+        ds = SmilesDataset.from_smiles_file(in_ds_path)
+    else:
+        if in_ds_id == "chembl-salsa":
+            ds = SmilesDataset.from_hf(
+                ds_id=in_ds_id,
+                subset="less110",
+                labels="unlabeled",
+                vocab=[],
+            )
+        else:
+            ds = SmilesDataset.from_hf(ds_id=in_ds_id, labels="unlabeled", vocab=[])
+    parts = np.array_split(ds.dataframe, splits_num)
+    for j, df in enumerate(parts):
+        assert isinstance(df, pd.DataFrame)  # mypy
+        df.reset_index(drop=True, inplace=True)
+        df.to_parquet(splits_dir / f"{str(j).zfill(3)}.pq")
 
 
 @app.command()

@@ -224,7 +224,9 @@ class LogDistGedCorr(Callback):
         if wandb.run is None:
             return
         model = pl_module.model
-        data = calc_dist_ged_corr(model, self._ged_num, "euclidean", self._smiles_num)
+        data = calc_dist_ged_corr(
+            model, self._ged_num, "euclidean", self._smiles_num, permissive=True
+        )
         for j in range(self._ged_num):
             dists = data.dists[:, j]
             name = "dists"

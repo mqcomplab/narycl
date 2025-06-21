@@ -1,0 +1,29 @@
+#!/bin/bash
+#SBATCH --job-name={{ name }}
+#SBATCH --output={{ name }}.out
+#SBATCH --qos=rmirandaquintana
+#SBATCH --account=rmirandaquintana
+#SBATCH --time=1:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem-per-cpu=20GB
+
+module purge
+if [ "$USER" = ipickering ]; then
+    source /home/ipickering/Conda/etc/profile.d/conda.sh
+    source /home/ipickering/Conda/etc/profile.d/mamba.sh
+    mamba activate narycl
+else
+    module load conda
+    conda activate narycl
+fi
+narycl dssplit \
+{% if in_ds_path %}
+    --in-ds-path '{{ in_ds_path }}' \
+{% else %}
+    --in-ds-id {{ in_ds_id }} \
+{% endif %}
+    --splits-num {{ splits_num }} \
+    --splits-dir '{{ splits_dir }}'

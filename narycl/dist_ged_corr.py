@@ -9,8 +9,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from narycl.data import SmilesDataset
-from narycl.data.mutations import SmilesMutator
+from narycl.data.mutations import SmilesMutator, MutError
 from narycl.autoenc import Autoenc
+from narycl.console import console
 
 
 @dataclasses.dataclass
@@ -28,29 +29,41 @@ def calc_dist_ged_corr(
     ged_num: int = 5,
     dist_kind: str = "euclidean",
     test_samples_num: int = 5000,
+    max_retries: int = 100,
+    permissive: bool = True,
+    verbose: bool = True,
 ) -> DistGedCorr:
     device = model.device
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled").sample_num(
         test_samples_num
     )
-    mutator = SmilesMutator()
+    mutator = SmilesMutator(max_retries=max_retries)
     dists = torch.zeros((len(ds), ged_num), device=device)
     tokenizer = model.get_tokenizer()
     rhos = []
     taus = []
     # TODO: Probably unk tkn (or better tknization strat) is required, cause mutations
     # sometimes generate strange tokens
+    skipped = []
     with torch.inference_mode():
         for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
             tkns = tokenizer.tokenize_one(smi).to(device)
             latent = model.encode(tkns)
-            supermuts = mutator.generate_supermutant_history(smi, muts_num=ged_num)
+            try:
+                supermuts = mutator.generate_supermutant_history(
+                    smi, muts_num=ged_num, allow_bailout=False
+                )
+            except MutError:
+                if not permissive:
+                    raise
+                skipped.append(i)
+                continue
             for j, supermut in enumerate(supermuts):
                 tkns = tokenizer.tokenize_one(supermut).to(device)
                 if dist_kind == "euclidean":
                     dists[i, j] = torch.linalg.norm(latent - model.encode(tkns))
                 else:
-                    raise ValueError(f"Unknown distance king {dist_kind}")
+                    raise ValueError(f"Unknown distance kind {dist_kind}")
             geds = np.arange(1, ged_num + 1)
             # TODO: Do we want statistic or pval here?
             rho = spearmanr(geds, dists[i, :].cpu().detach().numpy()).statistic
@@ -59,6 +72,10 @@ def calc_dist_ged_corr(
             taus.append(tau)
 
     dists_arr = dists.cpu().numpy()
+    if skipped:
+        dists_arr = np.delete(dists_arr, np.array(skipped), axis=0)
+        if verbose:
+            console.print(f"Skipped {len(skipped)} smiles due to mutation errors")
     # Calculate average correlations over all smiles
     # Corr of things that are "all equal" is nan, so use nanmean and nanstd to avoid
     # running into trouble in those edge cases
