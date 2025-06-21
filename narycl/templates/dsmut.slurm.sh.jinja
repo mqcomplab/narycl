@@ -6,9 +6,9 @@
 #SBATCH --time=48:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --ntasks-per-node={{ mut_workers_num }}
-#SBATCH --cpus-per-task=1
-#SBATCH --mem-per-cpu=20GB
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task={{ mut_workers_num }}
+#SBATCH --mem-per-cpu=10GB
 
 module purge
 if [ "$USER" = ipickering ]; then
