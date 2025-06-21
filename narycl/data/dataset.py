@@ -215,7 +215,9 @@ class FixedSampleNumPerLabelBatchSampler:
                     selected_list.append(anchor)
                     all_idxs_perm_ls = all_idxs_perm.tolist()
                     all_idxs_perm_ls.remove(anchor)
-                    selected_list.extend(all_idxs_perm_ls[:self._samples_per_label - 1])
+                    selected_list.extend(
+                        all_idxs_perm_ls[: self._samples_per_label - 1]
+                    )
                 else:
                     selected_list = all_idxs_perm[: self._samples_per_label].tolist()
                 idxs.extend(selected_list)
