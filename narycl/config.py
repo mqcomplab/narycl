@@ -46,6 +46,7 @@ class TrainConfig:
     interpol_samples_num: int = 100
     lr_factor: float = 0.5
     samples_per_label: tp.Optional[int] = None
+    always_include_anchor_first: bool = False
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
     contrast_kind: tp.Optional[ContrastKind] = None
     contrast_tau: float = 0.1

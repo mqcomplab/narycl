@@ -757,6 +757,10 @@ def train(
             help="If defined, fix a given number of samples per label for each batch",
         ),
     ] = None,
+    always_include_anchor_first: tpx.Annotated[
+        bool,
+        Option("--always-include-anchor-first/--no-always-include-anchor-first"),
+    ] = False,
     batch_size: tp.Annotated[
         int, Option("-b", "--batch-size", help="Batch size for training")
     ] = 64,
@@ -1027,6 +1031,7 @@ def train(
         max_epochs=max_epochs,
         batch_size=batch_size,
         samples_per_label=samples_per_label,
+        always_include_anchor_first=always_include_anchor_first,
         lr=lr,
         lr_step=lr_step,
         lr_factor=lr_factor,

@@ -145,24 +145,28 @@ class InvalidSmiles(tp.NamedTuple):
 
 
 # This batch sampler *not* run over the entire dataset in one epoch
+# Note that if "always_include_anchor_first" is False, then the anchor may not
+# be included in the yielded batch
 class FixedSampleNumPerLabelBatchSampler:
     def __init__(
         self,
         labels: tp.Union[tp.Sequence[int], NDArray[np.int64]],
+        anchor_flags: tp.Union[tp.Sequence[bool], NDArray[np.bool_]],
         distinct_labels_per_batch: int = 2,
         samples_per_label: int = 3,
-        always_include_anchor: bool = False,
+        always_include_anchor_first: bool = False,
         # NOTE: discard_small_classes is required since the Malahanobis filter may
         # discard most 1-GED mutants for a given anchor, and this means
         # there won't be enough to put in a batch
         discard_small_classes: bool = True,
         seed: tp.Optional[int] = None,
     ) -> None:
-        _labels = torch.tensor(labels, dtype=torch.long)
-        if always_include_anchor:
-            raise ValueError("Not implemented yet")
+        self._anchor_flags = torch.tensor(anchor_flags, dtype=torch.bool)
+        self._labels = torch.tensor(labels, dtype=torch.long)
+        if always_include_anchor_first:
+            self._always_include_anchor_first = always_include_anchor_first
         unique, inv, cnts = torch.unique(
-            _labels, return_inverse=True, return_counts=True
+            self._labels, return_inverse=True, return_counts=True
         )
         idxs = torch.tensor_split(torch.argsort(inv), cnts.cumsum(0)[:-1])
         self._label_to_idxs_map = {u.item(): idxs[j] for j, u in enumerate(unique)}
@@ -205,8 +209,22 @@ class FixedSampleNumPerLabelBatchSampler:
                 all_idxs_perm = all_idxs[
                     torch.randperm(len(all_idxs), generator=self._rng)
                 ]
-                selected_idxs = all_idxs_perm[: self._samples_per_label]
-                idxs.extend(selected_idxs.tolist())
+                selected_list: tp.List[int] = []
+                if self._always_include_anchor_first:
+                    anchor_idx = int(
+                        all_idxs_perm[
+                            self._anchor_flags[all_idxs_perm].nonzero()[0]
+                        ].item()
+                    )
+                    selected_list.append(anchor_idx)
+                    all_idxs_perm_ls = all_idxs_perm.tolist()
+                    all_idxs_perm_ls.remove(anchor_idx)
+                    selected_list.extend(
+                        all_idxs_perm_ls[: self._samples_per_label - 1]
+                    )
+                else:
+                    selected_list = all_idxs_perm[: self._samples_per_label].tolist()
+                idxs.extend(selected_list)
             yield idxs
 
 
