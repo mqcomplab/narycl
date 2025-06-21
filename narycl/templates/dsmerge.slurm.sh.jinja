@@ -20,6 +20,6 @@ else
     conda activate narycl
 fi
 narycl dsmerge \
-    --out-ds-dir {{ output_dir }} \
-    --splits-dir {{ splits_dir }}
-rm -rf {{ splits_dir }}
+    --out-ds-dir '{{ output_dir }}' \
+    --splits-dir '{{ splits_dir }}'
+rm -rf '{{ splits_dir }}'

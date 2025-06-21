@@ -6,7 +6,6 @@ from numpy.typing import NDArray
 import warnings
 import numpy as np
 from collections import Counter
-import dataclasses
 from pathlib import Path
 import typing as tp
 import typing_extensions as tpx
@@ -40,6 +39,7 @@ from narycl.data.descriptors import (
 from narycl.data.mutations import SmilesMutator, MutError
 from narycl.data.hfhub import fetch_file, DatasetKind
 from narycl.data.descriptors import make_descriptor_array
+from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.console import console
 
 
@@ -52,26 +52,6 @@ def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor
     return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(labels)
 
 
-@dataclasses.dataclass
-class MahalanobisFilter:
-    inv_cov: NDArray[np.float32]
-    descriptors: tp.List[str]
-    max_distance: float = 10.0
-
-    def __post_init__(self) -> None:
-        if not len(self.inv_cov) == len(self.descriptors):
-            raise ValueError("Descriptors must have the same length as inv_cov")
-
-    @classmethod
-    def from_parquet(
-        cls, path: tp.Union[str, Path], max_distance: float = 10.0
-    ) -> tpx.Self:
-        df = pd.read_parquet(path)
-        # NOTE: Covariance matrix for these datasets is ill-conditioned, using shrunk
-        # covariance improves numerical stability of inversion
-        return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
-
-
 def make_1ged_muts(
     anchor_and_vec: tp.Tuple[str, tp.Optional[NDArray[np.float32]]],
     num_muts: int,
@@ -80,6 +60,9 @@ def make_1ged_muts(
     failure_action: str = "discard",
     max_retries: int = 100,
 ) -> tp.Tuple[str, tp.List[str], int, int, tp.List[float]]:
+    # Num muts are guaranteed to be generated, if this does not happen then
+    # failure_action is taken. "discard" discards this smile,
+    # "raise" raises an error. "allow" returns less than num_muts smiles
     assert failure_action in ["discard", "raise", "allow"]
     anchor, anchor_vec = anchor_and_vec
     all_mut_filtered: tp.List[str] = []
@@ -645,15 +628,12 @@ class SmilesDataset(abc.Sized):
         self,
         num_muts: int = 10,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
-        allow_bailout: bool = True,
         failure_action: str = "discard",
         num_workers: tp.Optional[int] = 2,
         max_retries: int = 100,
         verbose: bool = True,
     ) -> tpx.Self:
         assert failure_action in ["discard", "raise", "allow"]
-        # If allow_bailout is True, less than num_muts can be generated
-        #
         # For 1.2 M molecules this may take up to 10 GB space, so since we don't
         # really need the descriptors for the 1-GED modifications, it is better to just
         # drop them for now. If they are really needed we can re-run this procedure

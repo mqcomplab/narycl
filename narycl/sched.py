@@ -105,17 +105,21 @@ class ScriptRenderer:
         except OSError:
             pass
 
-    def render_dssplit(self, in_ds_path: Path, splits_num: int) -> Path:
+    def render_dssplit(
+        self, in_ds_path: tp.Optional[Path], in_ds_id: str, splits_num: int
+    ) -> Path:
         return self._render(
             "dssplit",
-            in_ds_path=str(in_ds_path),
+            in_ds_path=str(in_ds_path) if in_ds_path is not None else None,
+            in_ds_id=in_ds_id,
             splits_num=splits_num,
             splits_dir=str(self._tmp_dir),
         )
 
     def render_dsmut(
         self,
-        descriptors_cov_path: Path,
+        cov_path: tp.Optional[Path],
+        cov_id: str,
         maha_threshold: float,
         muts_num: int,
         mut_workers_num: int,
@@ -126,7 +130,8 @@ class ScriptRenderer:
             muts_num=muts_num,
             mut_workers_num=mut_workers_num,
             maha_threshold=maha_threshold,
-            descriptors_cov_path=str(descriptors_cov_path),
+            cov_path=str(cov_path) if cov_path is not None else None,
+            cov_id=cov_id,
         )
 
     def render_dsmerge(self) -> Path:
@@ -145,18 +150,37 @@ class ScriptRenderer:
 
 
 def send_ds_creation_jobs(
+    cluster: str,
     splits_num: int,
     mut_workers_num: int,
     muts_num: int,
     maha_threshold: float,
-    descriptors_cov_path: Path,
+    cov_path: tp.Optional[Path],
+    cov_id: str,
     out_ds_name: str,
-    in_ds_path: Path,
+    in_ds_path: tp.Optional[Path],
+    in_ds_id: str,
 ) -> None:
+    if in_ds_path is not None and in_ds_id:
+        console.print("ds_path and ds_id are mutually exclusive")
+        raise Abort()
+    if in_ds_path is None and not in_ds_id:
+        in_ds_id = "chembl-mini"
+
+    if cov_path is not None and cov_id:
+        console.print("cov_path and cov_id are mutually exclusive")
+        raise Abort()
+    if cov_path is None and not cov_id:
+        cov_id = "chembl-salsa"
+
+    if cluster != "hpg":
+        console.print(f"Unknown cluster {cluster}", style="red")
+        raise Abort()
     renderer = ScriptRenderer(out_ds_name=out_ds_name)
-    start_script_path = renderer.render_dssplit(in_ds_path, splits_num)
+    start_script_path = renderer.render_dssplit(in_ds_path, in_ds_id, splits_num)
     mut_script_path = renderer.render_dsmut(
-        descriptors_cov_path,
+        cov_path=cov_path,
+        cov_id=cov_id,
         maha_threshold=maha_threshold,
         muts_num=muts_num,
         mut_workers_num=mut_workers_num,
@@ -214,4 +238,4 @@ def send_ds_creation_jobs(
         console.print("Cleanup", style="red")
         renderer.cleanup()
         raise Abort()
-    console.print("Done!")
+    console.print("Done sending jobs!")

@@ -20,6 +20,10 @@ else
     conda activate narycl
 fi
 narycl dssplit \
-    --in-ds-path {{ in_ds_path }} \
+{% if in_ds_path %}
+    --in-ds-path '{{ in_ds_path }}' \
+{% else %}
+    --in-ds-id {{ in_ds_id }} \
+{% endif %}
     --splits-num {{ splits_num }} \
-    --splits-dir {{ splits_dir }}
+    --splits-dir '{{ splits_dir }}'

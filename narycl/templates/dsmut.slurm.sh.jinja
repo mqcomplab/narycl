@@ -20,8 +20,13 @@ else
     conda activate narycl
 fi
 narycl dsmut \
-    --splits-dir {{ splits_dir }} \
+    --splits-dir '{{ splits_dir }}' \
     --muts-num {{ muts_num }} \
     --maha-threshold {{ maha_threshold }} \
-    --descriptors-cov-path {{ descriptors_cov_path }} \
-    --idx "${1}"
+    --workers {{ mut_workers_num }} \
+{% if cov_path %}
+    --cov-path '{{ cov_path }}' \
+{% else %}
+    --cov-id {{ cov_id }} \
+{% endif %}
+    --idx ${1}
