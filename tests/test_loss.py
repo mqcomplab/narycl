@@ -1,13 +1,16 @@
+import numpy as np
 import functools
 import torch
 import pytorch_lightning
 
 from narycl.loss import (
+    NaryMsdLoss,
     supcon_cos_loss,
     simple_nary_msd_loss,
     parallel_nary_msd_loss,
 )
 from reference_losses import _RefSupConLoss, _AltRefSupConLoss
+from rmq_reference_narymsd_loss import generate_normalized_array, msd_loss
 
 _simple_nary_msd_loss = functools.partial(
     simple_nary_msd_loss,
@@ -25,6 +28,42 @@ _parallel_nary_msd_loss = functools.partial(
     divide_by_num_labels=False,
     make_singletons_zero_norm=True,
 )
+
+
+def test_reference_narymsd() -> None:
+    nary_loss = NaryMsdLoss(
+        tau=1.0, make_singletons_zero_norm=True, out_weighted=True, half_inter_msd=False
+    )
+    seeds = list(range(10))
+    clusters = []
+    for s in seeds:
+        test = generate_normalized_array(100, 128, seed=s)
+        clusters.append(test)
+
+    _labels = []
+    for i, clust in enumerate(clusters):
+        _labels.extend([i] * len(clust))
+    latents = torch.cat([torch.from_numpy(c) for c in clusters])
+    labels = torch.tensor(_labels)
+    ref_out = torch.tensor(msd_loss(clusters, 1))
+    out = nary_loss(latents, labels)
+    torch.testing.assert_close(out, torch.tensor(0.21874587, dtype=torch.float64))
+    torch.testing.assert_close(ref_out, torch.tensor(0.21874587, dtype=torch.float64))
+    # Many seeds
+    seed_groups = np.arange(10, 100).reshape(10, 9)
+    for seeds in seed_groups:
+        for s in seeds:
+            test = generate_normalized_array(100, 128, seed=s)
+            clusters.append(test)
+        _labels = []
+        for i, clust in enumerate(clusters):
+            _labels.extend([i] * len(clust))
+        latents = torch.cat([torch.from_numpy(c) for c in clusters])
+        labels = torch.tensor(_labels)
+        ref_out = torch.tensor(msd_loss(clusters, 1))
+        out = nary_loss(latents, labels)
+        # NOTE: I believe this is close enough
+        torch.testing.assert_close(out, ref_out, atol=1e-6, rtol=1e-6)
 
 
 # Test supcon implementation against the reference implementation from google's
@@ -172,6 +211,3 @@ def test_msd_handwritten() -> None:
     loss2 = _parallel_nary_msd_loss(z, labels, tau=1.0)
     torch.testing.assert_close(loss1.item(), 0.4)
     torch.testing.assert_close(loss1, loss2)
-
-
-# TODO: Test a handwritten case with 3 classes
