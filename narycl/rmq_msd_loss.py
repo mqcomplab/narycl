@@ -1,5 +1,6 @@
-# type: ignore
 r"""Initial implementation of the loss by RMQ, here for reference"""
+
+import typing as tp
 import numpy as np
 from numpy.typing import NDArray
 
@@ -39,11 +40,10 @@ def inter_msd_norm(
         msd_norm(matrix_c) * Nc**2
         - (msd_norm(matrix_a) * Na**2 + msd_norm(matrix_b) * Nb**2)
     ) / (Na * Nb)
-
     return inter_msd
 
 
-def msd_loss(clusters: NDArray[np.float64], temp: float) -> np.float64:
+def msd_loss(clusters: tp.List[NDArray[np.float64]], temp: float) -> np.float64:
     """
     clusters: list, each element is a 2D np.array with the latent-space representations
     of the molecules that belong to one cluster temp: the temperature (tau)
@@ -68,27 +68,23 @@ def msd_loss(clusters: NDArray[np.float64], temp: float) -> np.float64:
     return -L
 
 
-def generate_normalized_array(n, m):
+def generate_normalized_array(n: int, m: int, seed: int = 1234) -> NDArray[np.float64]:
     # Generate a random array with values from a normal distribution
-    arr = np.random.randn(n, m)
+    rng = np.random.RandomState(seed)
+    arr = rng.randn(n, m)
 
     # Compute the L2 norm (Euclidean norm) of each row
     norms = np.linalg.norm(arr, axis=1, keepdims=True)
 
     # Normalize each row (avoid division by zero)
     arr = arr / np.where(norms == 0, 1, norms)
-
     return arr
 
 
+seeds = list(range(10))
 clusters = []
-for _ in range(10):
-    test = generate_normalized_array(100, 128)
-    # print(msd(test) - msd_norm(test))
+for s in seeds:
+    test = generate_normalized_array(100, 128, seed=s)
     clusters.append(test)
 
 print(msd_loss(clusters, 1))
-# a=np.array([[2,1,3,4,5],[1,2,3,4,5],[1,2,3,4,5]])
-# norms = np.linalg.norm(a, axis=1, keepdims=True)
-# an = a/norms
-# print(msd(an))
