@@ -389,8 +389,8 @@ class SmilesDataset(abc.Sized):
                 raise ValueError(f"Subset should be one of {subsets}")
             if labels == "1gedx4" and subset != "10pcent":
                 raise ValueError("Subset must be 10pcent for 1gedx4")
-            if labels == "1gedx10" and subset not in ["less110"]:
-                raise ValueError("Subset must be full|less110 for 1gedx10")
+            if labels in ["1gedx10", "true1gedx10"] and subset not in ["less110"]:
+                raise ValueError("Subset must be full|less110 for (true)1gedx10")
             if subset == "test5k":
                 label_dict = {"unlabeled": "chembl-salsa-test5k.pq"}
             else:
@@ -398,6 +398,7 @@ class SmilesDataset(abc.Sized):
                     "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
                     "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
                     "1gedx10": f"chembl-salsa-{subset}-1gedx10.pq",
+                    "true1gedx10": f"chembl-salsa-{subset}-true1gedx10.pq",
                 }
         if labels not in label_dict:
             raise ValueError(f"Labels should be one of {list(label_dict.keys())}")
