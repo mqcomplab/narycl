@@ -61,10 +61,9 @@ def run_training(
                 " then batch_size must be divisible by samples_per_label"
             )
         distinct_labels_per_batch = config.batch_size // samples_per_label
-        _labels = ds.labels
-        assert _labels is not None
         dl_kwargs["batch_sampler"] = FixedSampleNumPerLabelBatchSampler(
-            labels=_labels,
+            labels=ds.labels,
+            anchor_flags=ds.anchor_flags,
             distinct_labels_per_batch=distinct_labels_per_batch,
             samples_per_label=samples_per_label,
         )
