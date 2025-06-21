@@ -625,6 +625,7 @@ def dssplit(
         Option("--splits-num"),
     ] = 20,
 ) -> None:
+    assert splits_dir is not None
     if in_ds_path is not None and in_ds_id:
         console.print("--ds-path and --ds-id are mutually exclusive")
         raise Abort()
@@ -632,10 +633,18 @@ def dssplit(
     if in_ds_path is None and not in_ds_id:
         in_ds_id = "chembl-mini"
 
-    assert in_ds_path is not None
-    assert in_ds_path is not None
-    assert splits_dir is not None
-    ds = SmilesDataset.from_smiles_file(in_ds_path)
+    if in_ds_path is not None:
+        ds = SmilesDataset.from_smiles_file(in_ds_path)
+    else:
+        if in_ds_id == "chembl-salsa":
+            ds = SmilesDataset.from_hf(
+                ds_id=in_ds_id,
+                subset="less110",
+                labels="unlabeled",
+                vocab=[],
+            )
+        else:
+            ds = SmilesDataset.from_hf(ds_id=in_ds_id, labels="unlabeled", vocab=[])
     parts = np.array_split(ds.dataframe, splits_num)
     for j, df in enumerate(parts):
         assert isinstance(df, pd.DataFrame)  # mypy

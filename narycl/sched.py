@@ -190,6 +190,7 @@ def send_ds_creation_jobs(
     job_ids: tp.List[str] = []
 
     try:
+        console.print("Scheduling split job (0)")
         out = subprocess.run(
             ["sbatch", start_script_path.name],
             capture_output=True,
@@ -197,8 +198,11 @@ def send_ds_creation_jobs(
             check=True,
             cwd=start_script_path.parent,
         )
-        job_ids.append(out.stdout.split()[-1])
+        stdout = out.stdout
+        job_ids.append(stdout.split()[-1])
+        console.print(stdout)
 
+        console.print(f"Scheduling mutation jobs (1-{splits_num + 1})")
         for i in range(splits_num):
             out = subprocess.run(
                 [
@@ -212,8 +216,11 @@ def send_ds_creation_jobs(
                 check=True,
                 cwd=mut_script_path.parent,
             )
-            job_ids.append(out.stdout.split()[-1])
+            stdout = out.stdout
+            job_ids.append(stdout.split()[-1])
+            console.print(stdout)
 
+        console.print(f"Scheduling merge job ({splits_num + 2})")
         colon_sep_mut_job_ids: str = ":".join(job_ids[1:])
         out = subprocess.run(
             [
@@ -226,7 +233,9 @@ def send_ds_creation_jobs(
             check=True,
             cwd=merge_script_path.parent,
         )
-        job_ids.append(out.stdout.split()[-1])
+        stdout = out.stdout
+        job_ids.append(stdout.split()[-1])
+        console.print(stdout)
     except subprocess.SubprocessError:
         console.print("Output of failed jobs:", style="red")
         console.print(out.stderr)
@@ -235,7 +244,7 @@ def send_ds_creation_jobs(
         out = subprocess.run(["scancel"] + job_ids, capture_output=True, text=True)
         console.print(out.stderr)
         console.print(out.stdout)
-        console.print("Cleanup", style="red")
+        console.print("Cleaning up", style="red")
         renderer.cleanup()
         raise Abort()
-    console.print("Done sending jobs!")
+    console.print("Done scheduling jobs!")

@@ -100,7 +100,7 @@ def make_1ged_muts(
         for mut_smi in mut_smiles:
             mut_molec = Chem.MolFromSmiles(mut_smi)
             mut_molec.UpdatePropertyCache()
-            vec = np.array([f(_molec) for f in fns], dtype=np.float32)
+            vec = np.array([f(mut_molec) for f in fns], dtype=np.float32)
             # Remove vector entries that are NaN, +inf, -inf
             diff_vec = vec - anchor_vec
             valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
