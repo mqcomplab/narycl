@@ -97,6 +97,10 @@ class ScriptRenderer:
         tmp_dir.mkdir(exist_ok=False, parents=True)
         self._tmp_dir = tmp_dir
 
+    @property
+    def suffix(self) -> str:
+        return self._suffix
+
     def cleanup(self) -> None:
         shutil.rmtree(self._tmp_dir)
         # Remove the output dir if it is empty
@@ -209,6 +213,7 @@ def send_ds_creation_jobs(
                 [
                     "sbatch",
                     f"--dependency=afterok:{job_ids[0]}",
+                    f"--job-name={str(i).zfill(3)}-{renderer.suffix}",
                     mut_script_path.name,
                     str(i),
                 ],
