@@ -66,6 +66,7 @@ def run_training(
             anchor_flags=ds.anchor_flags,
             distinct_labels_per_batch=distinct_labels_per_batch,
             samples_per_label=samples_per_label,
+            always_include_anchor_first=config.always_include_anchor_first,
         )
     else:
         dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})

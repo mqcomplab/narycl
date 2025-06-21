@@ -162,11 +162,11 @@ class FixedSampleNumPerLabelBatchSampler:
         seed: tp.Optional[int] = None,
     ) -> None:
         self._anchor_flags = torch.tensor(anchor_flags, dtype=torch.bool)
-        _labels = torch.tensor(labels, dtype=torch.long)
+        self._labels = torch.tensor(labels, dtype=torch.long)
         if always_include_anchor_first:
             self._always_include_anchor_first = always_include_anchor_first
         unique, inv, cnts = torch.unique(
-            _labels, return_inverse=True, return_counts=True
+            self._labels, return_inverse=True, return_counts=True
         )
         idxs = torch.tensor_split(torch.argsort(inv), cnts.cumsum(0)[:-1])
         self._label_to_idxs_map = {u.item(): idxs[j] for j, u in enumerate(unique)}
@@ -211,10 +211,14 @@ class FixedSampleNumPerLabelBatchSampler:
                 ]
                 selected_list: tp.List[int] = []
                 if self._always_include_anchor_first:
-                    anchor = int(self._anchor_flags[all_idxs_perm].nonzero()[0].item())
-                    selected_list.append(anchor)
+                    anchor_idx = int(
+                        all_idxs_perm[
+                            self._anchor_flags[all_idxs_perm].nonzero()[0]
+                        ].item()
+                    )
+                    selected_list.append(anchor_idx)
                     all_idxs_perm_ls = all_idxs_perm.tolist()
-                    all_idxs_perm_ls.remove(anchor)
+                    all_idxs_perm_ls.remove(anchor_idx)
                     selected_list.extend(
                         all_idxs_perm_ls[: self._samples_per_label - 1]
                     )
