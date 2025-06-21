@@ -475,7 +475,7 @@ def dscreate(
     out_ds_name: tpx.Annotated[
         str,
         Option("--out-ds-name"),
-    ] = "dsmut",
+    ] = "mutated",
 ) -> None:
     if hpg:
         send_ds_creation_jobs(
