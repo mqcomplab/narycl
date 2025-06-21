@@ -163,8 +163,7 @@ class FixedSampleNumPerLabelBatchSampler:
     ) -> None:
         self._anchor_flags = torch.tensor(anchor_flags, dtype=torch.bool)
         self._labels = torch.tensor(labels, dtype=torch.long)
-        if always_include_anchor_first:
-            self._always_include_anchor_first = always_include_anchor_first
+        self._always_include_anchor_first = always_include_anchor_first
         unique, inv, cnts = torch.unique(
             self._labels, return_inverse=True, return_counts=True
         )
