@@ -32,7 +32,10 @@ def run_training(
             )
         elif config.ds_id == "big-salsa":
             ds = SmilesDataset.from_hf(
-                ds_id="chembl-salsa", subset="less110", labels="true1gedx10", vocab=vocab
+                ds_id="chembl-salsa",
+                subset="less110",
+                labels="true1gedx10",
+                vocab=vocab,
             )
         else:
             ds = SmilesDataset.from_hf(ds_id=config.ds_id, vocab=vocab)
