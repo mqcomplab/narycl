@@ -18,6 +18,7 @@ from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
 class ContrastKind(Enum):
     NARYMSD = "narymsd"
     SUPCON = "supcon"
+    NONE = "none"
 
 
 class ReconKind(Enum):
