@@ -20,6 +20,9 @@ class DummyEmbedding(torch.nn.Module):
 
 
 class SinPositionEmbedding(torch.nn.Module):
+
+    _pos_embed: Tensor
+
     def __init__(
         self, max_seq_len: int = 1000, embed_dim: int = 64, pad_tkn: int = 0
     ) -> None:

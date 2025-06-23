@@ -12,6 +12,9 @@ from rdkit.Chem import rdFingerprintGenerator, DataStructs
 # NOTE: Not torchscriptable
 # NOTE: Padding may be wrong here
 class Ecfp4Encoder(Autoenc):
+
+    _dummy: Tensor
+
     def __init__(
         self,
         vocab: tp.Sequence[str],

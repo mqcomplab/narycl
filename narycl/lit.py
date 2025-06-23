@@ -25,7 +25,12 @@ from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.config import TrainConfig
-from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
+from narycl.data import (
+    SmilesDataset,
+    FixedSampleNumPerLabelBatchSampler,
+    collate,
+    Tokenizer,
+)
 from narycl.loss import (
     SupConLoss,
     NaryMsdLoss,
@@ -69,7 +74,9 @@ class LogFirstBatch(Callback):
             return
         tokens, labels = batch
         if batch_idx == 0 and (trainer.current_epoch % self._every_n_epochs == 0):
-            smiles = np.array(pl_module.tokenizer.detokenize(remove_padding(tokens)))
+            tokenizer = pl_module.tokenizer
+            assert isinstance(tokenizer, Tokenizer)  # mypy
+            smiles = np.array(tokenizer.detokenize(remove_padding(tokens)))
             # batch_dict is of the form {label: [list-of-smiles], ...}
             _labels = labels.cpu().numpy()
             batch_dict = {t: smiles[_labels == t] for t in np.unique(_labels)}
@@ -139,6 +146,7 @@ class LogInterpol(Callback):
         if wandb.run is None:
             return
         model = pl_module.model
+        assert isinstance(model, Autoenc)  # mypy
         tani_dists, discarded = calc_group_midpoint_tanimoto_distances(
             model, self._samples, self._temperature
         )
@@ -186,6 +194,7 @@ class LogDistPropCorr(Callback):
         if wandb.run is None:
             return
         model = pl_module.model
+        assert isinstance(model, Autoenc)  # mypy
         corrs = calc_dist_prop_corr(
             model,
             smiles_num=self._smiles_num,
@@ -224,6 +233,7 @@ class LogDistGedCorr(Callback):
         if wandb.run is None:
             return
         model = pl_module.model
+        assert isinstance(model, Autoenc)  # mypy
         data = calc_dist_ged_corr(
             model, self._ged_num, "euclidean", self._smiles_num, permissive=True
         )
