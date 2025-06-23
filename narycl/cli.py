@@ -706,6 +706,14 @@ def train(
         str,
         Option("--gpu"),
     ] = "",
+    hours: tpx.Annotated[
+        int,
+        Option(
+            "-h",
+            "--hours",
+            help="Max hours the script will run, only if run in a scheduler",
+        ),
+    ] = 120,
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -940,7 +948,7 @@ def train(
         hpg = re.match(r"login\d*\.ufhpc", socket.gethostname()) is not None
 
     if hpg:
-        send_to_scheduler("hpg", gpu, name, unique_id)
+        send_to_scheduler("hpg", gpu, name, hours, unique_id)
         sys.exit(0)
 
     # Lightning already prints a useful message if this is enabled in the Trainer
