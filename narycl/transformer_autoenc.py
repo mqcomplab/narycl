@@ -113,25 +113,21 @@ class TransformerAutoenc(Autoenc):
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
     ) -> tpx.Self:
-        # NOTE: This is "similar" to the SALSA paper, but not exactly equal, since
-        # - Unclear how they perform positional embedding, here it is learned
-        #   (SmallSA is sinusoidal, I keep it different)
+        # NOTE activation, dim_ff and dropout are not mentioned but authors confirmed
+        # they are 'relu', 0.1 and 2048.
+        # NOTE: This is "similar" to the SALSA paper, but not exactly equal
+        # - Unclear how they perform positional embedding in paper, in code and SmallSA
+        #   it is sinusoidal, here it is learned (better)
         # - Their Token embedding is one-hot, here it is learned (better)
         # - "Upsample" operation is unclear, here I implement a 8-headed linear proj.
-        #    In SmallSA I believe their Upsample operation is broken
+        #   In SmallSA I believe their Upsample operation is "mostly broken"
         #   In order to "better emulate" the broken upsample operation in SALSA,
         #   I use 128 as the upsample dim
-        # - dim_feedforward is not mentioned (SmallSA is 2048)
-        # - dropout is not mentioned, here I use 0.0 (SmallSA is 0.1)
         # - The vocab is obtained from the dataset here, but it is fixed in SALSA
-        # - The activation is not specified, I use GELU by default, ReLU here (modern
-        #    tformers). This should not change much (SmallSA is ReLU)
-        # - SmallSA seems to use 6 layers, not 8
-        # - location / use of LayerNorm is unk. here I use norm_first=True,
-        #     Which is used in modern transformers like GPT (pre-LN transformer) vs the
-        #     original, post-LN, that requires lr-warmup and is less stable to train
-        #     (SmallSA is post-LN, SmallSA uses a strange eps=0.6, also 2048
-        #     feedforward_dim) I keep this different from SmallSA
+        # - SALSA is post-LN (not mentioned in paper but authors confirmed) here I use
+        #   norm_first=True, Which is used in modern transformers like GPT. Post-LN
+        #   requires lr-warmup and is less stable to train (SmallSA uses a strange
+        #   eps=0.6 but I avoid that)
         return cls(
             vocab=vocab,
             layer_num=8,
@@ -142,7 +138,7 @@ class TransformerAutoenc(Autoenc):
             ff_dim=2048,
             model_dim=512,
             normalize=True,
-            dropout=0.0,
+            dropout=0.1,
             normalize_eps=normalize_eps,
             layer_norm_eps=layer_norm_eps,
         )
