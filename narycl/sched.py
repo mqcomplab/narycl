@@ -15,10 +15,11 @@ from narycl.console import console
 # For now only supports slurm scheduler
 def send_to_scheduler(cluster: str, gpu: str, name: str, unique_id: str) -> None:
     if cluster == "hpg":
-        assert gpu in ["a100", "2080ti", ""]
+        assert gpu in ["a100", "2080ti", "b200", ""]
     else:
         console.print(f"Unknown cluster {cluster}", style="red")
         raise Abort()
+    partition = "gpu" if gpu != "b200" else "hpg-b200"
     gpu = f"{gpu}:1" if gpu else "1"
 
     env = jinja2.Environment(
@@ -42,6 +43,7 @@ def send_to_scheduler(cluster: str, gpu: str, name: str, unique_id: str) -> None
         gpu=gpu,
         args=args,
         unique_id=unique_id,
+        partition=partition,
     )
     j = 0
     input_root = Path(Path.home(), ".local", "share", "narycl", "sched-scripts")
