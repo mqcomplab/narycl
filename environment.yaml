@@ -1,8 +1,6 @@
 name: narycl
 channels:
   - nodefaults
-  - https://conda.anaconda.org/pytorch
-  - https://conda.anaconda.org/nvidia
   - https://conda.anaconda.org/conda-forge
 dependencies:
   # General
@@ -31,9 +29,6 @@ dependencies:
   - pandas  # Tabular datasets
   - pyarrow  # For parquet support in pandas
   - numpy  # Multidimensional array support
-  - pytorch::pytorch=2.5  # Deep learning and cuda accelerated matrix computation
-  - pytorch-cuda=12.4  # Deep learning and cuda accelerated matrix computation
-  - lightning  # Pytorch wrapper framework
   - matplotlib  # Plotting utilities
   # Logging
   - tensorboard
@@ -43,3 +38,10 @@ dependencies:
   # Jupyter integration
   - ipykernel  # For registering the env as a jupyter kernel
   - ipywidgets  # For tqdm compatibility
+  # Conda believes that torch 2.7.1+cu12.8 and lightning are incompatible
+  # They are not, so install them in 2 different sequential pip sections
+  - pip:
+    - --index-url https://download.pytorch.org/whl/cu128
+    - torch==2.7.1
+  - pip:
+    - lightning==2.5.2
