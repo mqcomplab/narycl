@@ -30,8 +30,16 @@ class TransformerAutoenc(Autoenc):
         memory_reduction: str = "mean",
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
+        _shift_decoder_inputs_right: bool = True,
     ) -> None:
         super().__init__(vocab)
+        if not _shift_decoder_inputs_right:
+            warnings.warn(
+                "Decoder inputs will not be shifted right"
+                " *THIS IS A FATAL ERROR* don't do this unless trying to reproduce"
+                " results from the original SALSA article"
+            )
+        self._shift_decoder_inputs_right = _shift_decoder_inputs_right
         if memory_reduction not in ["mean", "max", "first"]:
             raise ValueError(f"Unknown reduction {memory_reduction}")
         if not zerofill_mem:
@@ -100,6 +108,7 @@ class TransformerAutoenc(Autoenc):
             layer_norm_eps=config.layer_norm_eps,
             normalize_eps=config.normalize_eps,
             memory_reduction=config.memory_reduction,
+            _shift_decoder_inputs_right=config._shift_decoder_inputs_right,
         )
 
     @property
@@ -178,6 +187,8 @@ class TransformerAutoenc(Autoenc):
         return torch.nn.functional.normalize(z, p=2.0, dim=-1, eps=self._normalize_eps)
 
     def _shift_right(self, tkns: Tensor) -> Tensor:
+        if not self._shift_decoder_inputs_right:
+            return tkns.clone()
         shifted = torch.full_like(tkns, fill_value=self._bos_tkn)
         shifted[:, 1:] = tkns[:, :-1].clone()
         return shifted

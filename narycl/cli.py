@@ -719,6 +719,13 @@ def train(
     ] = None,
     # TODO: Separate arch options somehow, maybe pass a config json file for the model
     # similar to Huggingface PreTrainedConfig
+    _shift_decoder_inputs_right: tpx.Annotated[
+        bool,
+        Option(
+            "--shift-decoder-inputs-right/--no-shift-decoder-inputs-right",
+            help="Don't set this option to False, it is a fatal error to do so",
+        ),
+    ] = True,
     clip_grad_norm: tpx.Annotated[
         tp.Optional[bool],
         Option("--clip/--no-clip", help="Clip norm of grads to 1.0"),
@@ -1022,6 +1029,7 @@ def train(
         amp=use_mixed_f16,
         bamp=use_mixed_bf16,
         contrast_tau=contrast_tau,
+        _shift_decoder_inputs_right=_shift_decoder_inputs_right,
         memory_reduction=memory_reduction,
         layer_num=layer_num,
         latent_dim=latent_dim,
