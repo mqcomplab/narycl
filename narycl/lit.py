@@ -33,6 +33,7 @@ from narycl.data import (
 )
 from narycl.loss import (
     SupConLoss,
+    SupOneLoss,
     NaryMsdLoss,
     CrossEntropyFlatLoss,
     ContrastKind,
@@ -457,6 +458,7 @@ def run_lit_training(
             distinct_labels_per_batch=distinct_labels_per_batch,
             samples_per_label=samples_per_label,
             always_include_anchor_first=config.always_include_anchor_first,
+            randomize_sampled_labels=config.randomize_sampled_labels,
         )
     else:
         dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})
@@ -483,6 +485,12 @@ def run_lit_training(
             normalize=False,
         )
         tags.append("supcon-contrast")
+    elif config.contrast_kind is ContrastKind.SUPONE:
+        contrast_loss = SupOneLoss(
+            tau=config.contrast_tau,
+            normalize=False,
+        )
+        tags.append("supone-contrast")
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss = NaryMsdLoss(
             tau=config.contrast_tau,

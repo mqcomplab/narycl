@@ -18,6 +18,7 @@ from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
 class ContrastKind(Enum):
     NARYMSD = "narymsd"
     SUPCON = "supcon"
+    SUPONE = "supone"
     NONE = "none"
 
 
@@ -78,6 +79,17 @@ class SupConLoss(torch.nn.Module):
             return supcon_loss(self.sim(z.float()), labels).to(z.dtype)
 
 
+# This is a variation of the supcon loss that only contrasts with respect to the
+# first element of each label. It is implemented in
+# https://github.com/HobbitLong/SupContrast/blob/master/losses.py
+class SupOneLoss(SupConLoss):
+    def forward(self, z: Tensor, labels: Tensor) -> Tensor:
+        with torch.autocast(z.device.type, enabled=False):
+            return supcon_loss(self.sim(z.float()), labels, contrast_all=False).to(
+                z.dtype
+            )
+
+
 # A version of the supcon loss that uses the MSD similarity
 def supcon_msd_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
     return supcon_loss(pairwise_msd_sim(z, tau), labels)
@@ -88,7 +100,7 @@ def supcon_cos_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
     return supcon_loss(pairwise_cos_sim(z, tau), labels)
 
 
-def supcon_loss(sim: Tensor, labels: Tensor) -> Tensor:
+def supcon_loss(sim: Tensor, labels: Tensor, contrast_all: bool = True) -> Tensor:
     # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
     # sim is a similarity matrix of shape (N N)
     # Fill diagonal with -inf so log_softmax denominator is 0 for self-comparisons
@@ -105,7 +117,16 @@ def supcon_loss(sim: Tensor, labels: Tensor) -> Tensor:
     # This masked fill also sets the -inf diagonal to 0
     log_probs = log_probs.masked_fill(~same_label, 0.0)
     num_positives = same_label.sum(1).clamp(min=1)
-    return -(log_probs.sum(1) / num_positives).mean()
+    loss_terms = -(log_probs.sum(1) / num_positives)
+    if contrast_all:
+        return loss_terms.mean()
+    # The only difference should be here, the only log_probs that contribute to the
+    # loss are the *first ones* associated with each label
+    vals, idxs = torch.sort(labels, stable=True)
+    _, counts = torch.unique_consecutive(vals, return_counts=True)
+    selected_anchors = idxs.new_zeros(len(counts))
+    selected_anchors[1:] = torch.cumsum(counts, dim=0)[:-1]
+    return loss_terms[idxs[selected_anchors]].mean()
 
 
 class NaryMsdLoss(torch.nn.Module):
