@@ -767,8 +767,18 @@ def train(
     ] = None,
     always_include_anchor_first: tpx.Annotated[
         bool,
-        Option("--always-include-anchor-first/--no-always-include-anchor-first"),
+        Option(
+            "--always-include-anchor-first/--no-always-include-anchor-first",
+            help="True for exact repro of salsa",
+        ),
     ] = False,
+    randomize_sampled_labels: tpx.Annotated[
+        bool,
+        Option(
+            "--randomize-sampled-labels/--no-randomize-sampled-labels",
+            help="False for exact repro of SALSA",
+        ),
+    ] = True,
     batch_size: tp.Annotated[
         int, Option("-b", "--batch-size", help="Batch size for training")
     ] = 64,
@@ -814,7 +824,7 @@ def train(
         tp.Optional[ContrastKind],
         Option(
             "--contrast",
-            help="Type of contrastive loss",
+            help="Type of contrastive loss (supcon|supone|narymsd)",
             case_sensitive=False,
         ),
     ] = None,
@@ -822,6 +832,10 @@ def train(
         float,
         Option("--tau"),
     ] = 0.1,
+    position_embed: tpx.Annotated[
+        str,
+        Option("-p", "--position-embed"),
+    ] = "learnable-v2",
     nary_contrast_strategy: tp.Annotated[
         str,
         Option(
@@ -923,9 +937,14 @@ def train(
         layer_num = 8
         model_dim = 512
         head_num = 8
-        upsample_dim = 128
+        contrast_tau = 0.07
+        upsample_dim = 128  # Irrelevant for contra
         activation = "relu"
         ff_dim = 2048
+        dropout = 0.1
+        randomize_sampled_labels = False
+        always_include_anchor_first = True
+        position_embed = "sin"
 
     if debug:
         if not name:
@@ -1022,6 +1041,7 @@ def train(
         amp=use_mixed_f16,
         bamp=use_mixed_bf16,
         contrast_tau=contrast_tau,
+        position_embed=position_embed,
         memory_reduction=memory_reduction,
         layer_num=layer_num,
         latent_dim=latent_dim,
@@ -1043,6 +1063,7 @@ def train(
         batch_size=batch_size,
         samples_per_label=samples_per_label,
         always_include_anchor_first=always_include_anchor_first,
+        randomize_sampled_labels=randomize_sampled_labels,
         lr=lr,
         lr_step=lr_step,
         lr_factor=lr_factor,

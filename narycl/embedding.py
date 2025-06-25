@@ -48,7 +48,7 @@ class SinPositionEmbedding(torch.nn.Module):
         #
         # Each token in the sequence gets a different positional encoding
         # added, only dependent on its position in the seq
-        e = self._pos_embed[:, : tkns.size(1), :]
+        e = self._pos_embed[:, : tkns.size(1), :].repeat(tkns.size(0), 1, 1)
         e.masked_fill_((tkns == self._pad_tkn).unsqueeze(-1), 0.0)
         return e
 

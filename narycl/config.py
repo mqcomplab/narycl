@@ -47,6 +47,7 @@ class TrainConfig:
     lr_factor: float = 0.5
     samples_per_label: tp.Optional[int] = None
     always_include_anchor_first: bool = False
+    randomize_sampled_labels: bool = True
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
     contrast_kind: tp.Optional[ContrastKind] = None
     contrast_tau: float = 0.1

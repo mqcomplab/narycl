@@ -155,6 +155,7 @@ class FixedSampleNumPerLabelBatchSampler:
         distinct_labels_per_batch: int = 2,
         samples_per_label: int = 3,
         always_include_anchor_first: bool = False,
+        randomize_sampled_labels: bool = True,
         # NOTE: discard_small_classes is required since the Malahanobis filter may
         # discard most 1-GED mutants for a given anchor, and this means
         # there won't be enough to put in a batch
@@ -164,6 +165,7 @@ class FixedSampleNumPerLabelBatchSampler:
         self._anchor_flags = torch.tensor(anchor_flags, dtype=torch.bool)
         self._labels = torch.tensor(labels, dtype=torch.long)
         self._always_include_anchor_first = always_include_anchor_first
+        self._randomize_sampled_labels = randomize_sampled_labels
         unique, inv, cnts = torch.unique(
             self._labels, return_inverse=True, return_counts=True
         )
@@ -205,9 +207,12 @@ class FixedSampleNumPerLabelBatchSampler:
             idxs = []
             for label in batch:
                 all_idxs = self._label_to_idxs_map[label.item()]
-                all_idxs_perm = all_idxs[
-                    torch.randperm(len(all_idxs), generator=self._rng)
-                ]
+                if self._randomize_sampled_labels:
+                    all_idxs_perm = all_idxs[
+                        torch.randperm(len(all_idxs), generator=self._rng)
+                    ]
+                else:
+                    all_idxs_perm = all_idxs
                 selected_list: tp.List[int] = []
                 if self._always_include_anchor_first:
                     anchor_idx = int(

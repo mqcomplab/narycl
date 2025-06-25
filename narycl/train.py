@@ -14,7 +14,13 @@ from narycl.console import console
 from narycl.rnn_autoenc import RnnAutoenc, Autoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
-from narycl.loss import SupConLoss, NaryMsdLoss, ContrastKind, CrossEntropyFlatLoss
+from narycl.loss import (
+    SupConLoss,
+    SupOneLoss,
+    NaryMsdLoss,
+    ContrastKind,
+    CrossEntropyFlatLoss,
+)
 from narycl.config import TrainConfig
 
 
@@ -74,6 +80,7 @@ def run_training(
             distinct_labels_per_batch=distinct_labels_per_batch,
             samples_per_label=samples_per_label,
             always_include_anchor_first=config.always_include_anchor_first,
+            randomize_sampled_labels=config.randomize_sampled_labels,
         )
     else:
         dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})
@@ -92,6 +99,8 @@ def run_training(
         contrast_loss_fn: torch.nn.Module = SupConLoss(
             tau=config.contrast_tau, normalize=False
         )
+    elif config.contrast_kind is ContrastKind.SUPONE:
+        contrast_loss_fn = SupOneLoss(tau=config.contrast_tau, normalize=False)
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss_fn = NaryMsdLoss(
             tau=config.contrast_tau,
