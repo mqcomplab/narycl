@@ -698,6 +698,10 @@ def train(
         bool,
         Option("--tensorboard/--no-tensorboard"),
     ] = True,
+    norm_first: tpx.Annotated[
+        bool,
+        Option("--norm-first/--no-norm-first"),
+    ] = True,
     log_step_interval: tpx.Annotated[
         int,
         Option("--log-step-interval"),
@@ -933,6 +937,7 @@ def train(
 
     if like_salsa:
         # Override defaults and make a salsa model with no dropout
+        norm_first = False
         model_kind = "transformer"
         layer_num = 8
         model_dim = 512
@@ -1036,6 +1041,7 @@ def train(
         ds_id=ds_id,
         ds_vocab=ds_vocab,
         device=device,
+        norm_first=norm_first,
         init_kind=init_kind,
         log_step_interval=log_step_interval,
         amp=use_mixed_f16,

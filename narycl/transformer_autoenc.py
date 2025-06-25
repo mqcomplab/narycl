@@ -27,6 +27,7 @@ class TransformerAutoenc(Autoenc):
         upsample_dim: int = 4,
         position: str = "learnable-v2",
         zerofill_mem: bool = True,
+        norm_first: bool = True,
         memory_reduction: str = "mean",
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
@@ -52,7 +53,7 @@ class TransformerAutoenc(Autoenc):
             nhead=head_num,
             dropout=dropout,
             activation=activation,
-            norm_first=True,
+            norm_first=norm_first,
             batch_first=True,
             layer_norm_eps=layer_norm_eps,
         )
@@ -62,7 +63,7 @@ class TransformerAutoenc(Autoenc):
             nhead=head_num,
             dropout=dropout,
             activation=activation,
-            norm_first=True,
+            norm_first=norm_first,
             batch_first=True,
             layer_norm_eps=layer_norm_eps,
         )
@@ -90,6 +91,7 @@ class TransformerAutoenc(Autoenc):
             layer_num=config.layer_num,
             model_dim=config.model_dim,
             upsample_dim=config.upsample_dim,
+            norm_first=config.norm_first,
             head_num=config.head_num,
             dropout=config.dropout,
             latent_dim=config.latent_dim,
@@ -113,21 +115,21 @@ class TransformerAutoenc(Autoenc):
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
     ) -> tpx.Self:
-        # NOTE activation, dim_ff and dropout are not mentioned but authors confirmed
-        # they are 'relu', 0.1 and 2048.
+        # NOTE norm_first, pos_embed, activation, dim_ff and dropout are not mentioned
+        # but authors
+        # confirmed they are False, 'sinusoidal', 'relu', 0.1 and 2048.
+        # NOTE: In the SALSA paper they say they use one-hot embeddings, but really
+        # they are learnable
+        # - NOTE: SALSA is post-LN (not mentioned in paper but authors confirmed) it is
+        #   better to use norm_first=True, Which is used in modern transformers like
+        #   GPT. Post-LN requires lr-warmup and is less stable to train (SmallSA uses a
+        #   strange eps=0.6 but I avoid that, they used 1e-5 for most SALSA runs)
         # NOTE: This is "similar" to the SALSA paper, but not exactly equal
-        # - Unclear how they perform positional embedding in paper, in code and SmallSA
-        #   it is sinusoidal, here it is learned (better)
-        # - Their Token embedding is one-hot, here it is learned (better)
         # - "Upsample" operation is unclear, here I implement a 8-headed linear proj.
         #   In SmallSA I believe their Upsample operation is "mostly broken"
         #   In order to "better emulate" the broken upsample operation in SALSA,
         #   I use 128 as the upsample dim
         # - The vocab is obtained from the dataset here, but it is fixed in SALSA
-        # - SALSA is post-LN (not mentioned in paper but authors confirmed) here I use
-        #   norm_first=True, Which is used in modern transformers like GPT. Post-LN
-        #   requires lr-warmup and is less stable to train (SmallSA uses a strange
-        #   eps=0.6 but I avoid that)
         return cls(
             vocab=vocab,
             layer_num=8,
@@ -136,6 +138,7 @@ class TransformerAutoenc(Autoenc):
             upsample_dim=128,
             activation="relu",
             ff_dim=2048,
+            norm_first=False,
             model_dim=512,
             normalize=True,
             position="sin",
