@@ -63,9 +63,10 @@ class _AltRefSupConLoss(torch.nn.Module):
     """Supervised Contrastive Learning: https://arxiv.org/pdf/2004.11362.pdf.
     It also supports the unsupervised contrastive loss in SimCLR"""
 
-    def __init__(self, temperature: float = 0.1):
+    def __init__(self, temperature: float = 0.1, contrast_all: bool = True):
         super().__init__()
         self.temperature = temperature
+        self._contrast_all = contrast_all
 
     def forward(self, features: Tensor, labels: Tensor) -> Tensor:
         """Compute loss for model.
@@ -89,8 +90,12 @@ class _AltRefSupConLoss(torch.nn.Module):
 
         contrast_count = features.size(1)
         contrast_feature = torch.cat(torch.unbind(features, dim=1), dim=0)
-        anchor_feature = contrast_feature
-        anchor_count = contrast_count
+        if self._contrast_all:
+            anchor_feature = contrast_feature
+            anchor_count = contrast_count
+        else:
+            anchor_feature = features[:, 0]
+            anchor_count = 1
 
         # compute logits
         sim = torch.div(

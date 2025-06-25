@@ -5,6 +5,8 @@ import pytorch_lightning
 
 from narycl.loss import (
     NaryMsdLoss,
+    SupOneLoss,
+    SupConLoss,
     supcon_cos_loss,
     simple_nary_msd_loss,
     parallel_nary_msd_loss,
@@ -66,10 +68,48 @@ def test_reference_narymsd() -> None:
         torch.testing.assert_close(out, ref_out, atol=1e-6, rtol=1e-6)
 
 
+def test_reference_supone() -> None:
+    pytorch_lightning.seed_everything(1234, verbose=False)
+    ref = _AltRefSupConLoss(contrast_all=False)
+    supone = SupOneLoss()
+    for i in range(40):
+        x = torch.randn((6, 3))
+        m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
+        z = x * m
+        # Test different cases with different distributions of labels
+        if i % 4 == 0:
+            labels = torch.tensor([0, 0, 0, 1, 1, 1])
+        elif i % 4 == 1:
+            labels = torch.tensor([0, 2, 0, 2, 0, 2])
+        elif i % 4 == 2:
+            labels = torch.tensor([0, 0, 0, 0, 0, 0])
+        else:
+            labels = torch.tensor([0, 1, 0, 1, 2, 2])
+        loss = supone(z, labels)
+        loss.backward()
+        grad = m.grad
+
+        # Alt Reference
+        x1 = x.detach().clone()
+        m1 = m.detach().clone().requires_grad_(True)
+        z1 = x1 * m1
+        vals, idxs = torch.sort(labels, stable=True)
+        unique_labels, cnts = torch.unique_consecutive(labels[idxs], return_counts=True)
+        if torch.unique(cnts).size(0) > 1:
+            assert False, "Only fixed number of positives per label is allowd"
+        sorted_z1 = z1[idxs].view(unique_labels.size(0), cnts[0].item(), -1)
+        loss_expect = ref(sorted_z1, unique_labels)
+        loss_expect.backward()
+        grad_expect = m1.grad
+        torch.testing.assert_close(loss, loss_expect)
+        torch.testing.assert_close(grad, grad_expect)
+
+
 # Test supcon implementation against the reference implementation from google's
 # StableRep repo and SupCon repo
 def test_reference_supcon() -> None:
     pytorch_lightning.seed_everything(1234, verbose=False)
+    supcon = SupConLoss()
     ref = _RefSupConLoss()
     alt_ref = _AltRefSupConLoss()
     for i in range(40):
@@ -85,7 +125,7 @@ def test_reference_supcon() -> None:
             labels = torch.tensor([0, 0, 0, 0, 0, 0])
         else:
             labels = torch.tensor([0, 1, 0, 1, 2, 2])
-        loss = supcon_cos_loss(z, labels)
+        loss = supcon(z, labels)
         loss.backward()
         grad = m.grad
 
