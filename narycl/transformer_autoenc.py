@@ -138,6 +138,7 @@ class TransformerAutoenc(Autoenc):
             ff_dim=2048,
             model_dim=512,
             normalize=True,
+            position="sin",
             dropout=0.1,
             normalize_eps=normalize_eps,
             layer_norm_eps=layer_norm_eps,

@@ -1,3 +1,4 @@
+import torch
 from pathlib import Path
 import typing as tp
 import typing_extensions as tpx
@@ -34,7 +35,10 @@ class MahalanobisFilter:
         path = fetch_file("chembl-salsa-cov.pq", DatasetKind(cov_id), token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
         df = fn(path)
-        return cls(np.linalg.inv(df.values), df.columns.tolist(), max_distance)
+        # np.linalg.inv has buggy behaviour with some OpenBLAS versions
+        invert = torch.linalg.inv(torch.from_numpy(df.values)).numpy()
+        out = cls(invert, df.columns.tolist(), max_distance)
+        return out
 
     @classmethod
     def from_parquet(

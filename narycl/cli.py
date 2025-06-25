@@ -832,6 +832,10 @@ def train(
         float,
         Option("--tau"),
     ] = 0.1,
+    position_embed: tpx.Annotated[
+        str,
+        Option("-p", "--position-embed"),
+    ] = "learnable-v2",
     nary_contrast_strategy: tp.Annotated[
         str,
         Option(
@@ -940,6 +944,7 @@ def train(
         dropout = 0.1
         randomize_sampled_labels = False
         always_include_anchor_first = True
+        position_embed = "sin"
 
     if debug:
         if not name:
@@ -1036,6 +1041,7 @@ def train(
         amp=use_mixed_f16,
         bamp=use_mixed_bf16,
         contrast_tau=contrast_tau,
+        position_embed=position_embed,
         memory_reduction=memory_reduction,
         layer_num=layer_num,
         latent_dim=latent_dim,
