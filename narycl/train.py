@@ -100,9 +100,7 @@ def run_training(
             tau=config.contrast_tau, normalize=False
         )
     elif config.contrast_kind is ContrastKind.SUPONE:
-        contrast_loss_fn = SupOneLoss(
-            tau=config.contrast_tau, normalize=False
-        )
+        contrast_loss_fn = SupOneLoss(tau=config.contrast_tau, normalize=False)
     elif config.contrast_kind is ContrastKind.NARYMSD:
         contrast_loss_fn = NaryMsdLoss(
             tau=config.contrast_tau,
