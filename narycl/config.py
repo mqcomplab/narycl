@@ -22,7 +22,6 @@ class TrainConfig:
     log_step_interval: int = 100
     clip_grad_norm: bool = False
     workers: tp.Optional[int] = None
-    _shift_decoder_inputs_right: bool = True
     head_num: int = 4  # Only for transformers
     dropout: float = 0.0  # Only for transformers
     layer_norm_eps: float = 1e-5  # Only for transformers
