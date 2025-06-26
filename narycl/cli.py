@@ -937,7 +937,7 @@ def train(
 
     if like_salsa:
         # Override defaults and make a salsa model with no dropout
-        norm_first = False
+        norm_first = False  # not good, but this is what SALSA uses
         model_kind = "transformer"
         layer_num = 8
         model_dim = 512
@@ -950,6 +950,9 @@ def train(
         randomize_sampled_labels = False
         always_include_anchor_first = True
         position_embed = "sin"
+        # SALSA uses an extremely low lr
+        # otherwise norm_first=False makes training unstable
+        lr = 1e-5
 
     if debug:
         if not name:
