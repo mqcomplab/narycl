@@ -21,7 +21,7 @@ def send_to_scheduler(
         if gpu == "b200":
             partition = "hpg-b200"
         elif gpu == "l4":
-            partition = "hpg-turing"
+            partition = "hpg-turin"
         else:
             partition = "gpu"
     else:
