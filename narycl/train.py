@@ -26,7 +26,7 @@ from narycl.config import TrainConfig
 
 def run_training(
     config: TrainConfig,
-) -> tp.Tuple[torch.nn.Module, tp.Dict[str, tp.List[float]], TrainConfig]:
+) -> tuple[torch.nn.Module, dict[str, list[float]], TrainConfig]:
     # If the vocab is None, it is inferred from the dataset
     vocab = config.ds_vocab if config.ds_vocab else []
     if config.ds_path:
@@ -63,7 +63,7 @@ def run_training(
     # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
-    dl_kwargs: tp.Dict[str, tp.Any] = {
+    dl_kwargs: dict[str, tp.Any] = {
         "collate_fn": collate,
         "num_workers": cpus,
     }
@@ -189,7 +189,7 @@ def run_training(
 # Quick and dirty logging
 def save_training_result(
     model: torch.nn.Module,
-    metrics: tp.Dict[str, tp.List[float]],
+    metrics: dict[str, list[float]],
     config: TrainConfig,
     name: str,
 ) -> None:

@@ -25,8 +25,8 @@ class _GRU(Module):
         self.num_layers = self._gru.num_layers
 
     def forward(
-        self, x: Tensor, hx: tp.Optional[tp.Tuple[Tensor, Tensor]] = None
-    ) -> tp.Tuple[Tensor, tp.Tuple[Tensor, Tensor]]:
+        self, x: Tensor, hx: tp.Optional[tuple[Tensor, Tensor]] = None
+    ) -> tuple[Tensor, tuple[Tensor, Tensor]]:
         if hx is None:
             decoded, hidden = self._gru(x, hx)
         else:

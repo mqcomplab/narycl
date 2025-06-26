@@ -1,5 +1,4 @@
 import matplotlib.pyplot as plt
-import typing as tp
 import dataclasses
 
 import torch
@@ -88,7 +87,7 @@ def calc_dist_ged_corr(
 
 def make_dist_hists(
     dists: NDArray[np.float32], dist_kind: str = "euclidean"
-) -> tp.Tuple[plt.Figure, tp.List[plt.Axes]]:
+) -> tuple[plt.Figure, list[plt.Axes]]:
     cmap = plt.cm.get_cmap("viridis")
     fig, axs = plt.subplots(2, 3, sharex=True, sharey=True)
     axs = axs.ravel()

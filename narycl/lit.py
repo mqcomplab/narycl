@@ -274,7 +274,7 @@ class ModelCheckpointWithMetrics(ModelCheckpoint):
         return should_update_and_save
 
     def _save_topk_checkpoint(
-        self, trainer: Trainer, monitor_candidates: tp.Dict[str, Tensor]
+        self, trainer: Trainer, monitor_candidates: dict[str, Tensor]
     ) -> None:
         super()._save_topk_checkpoint(trainer, monitor_candidates)
         # In this case check_monitor_top_k is not called, and the
@@ -289,7 +289,7 @@ class ModelCheckpointWithMetrics(ModelCheckpoint):
         else:
             dirpath = Path(trainer.default_root_dir).resolve()
         dirpath.mkdir(exist_ok=True)
-        metrics: tp.Dict[str, tp.Union[int, float]] = {"epoch": trainer.current_epoch}
+        metrics: dict[str, tp.Union[int, float]] = {"epoch": trainer.current_epoch}
         metrics.update({k: v.item() for k, v in trainer.callback_metrics.items()})
         with open(dirpath / "metrics.json", mode="wt", encoding="utf-8") as ft:
             json.dump(metrics, ft, indent=4)
@@ -301,8 +301,8 @@ class LitAutoenc(LightningModule):
     def __init__(
         self,
         model: Autoenc,
-        optim_opts: tp.Dict[str, tp.Any],
-        lrsched_opts: tp.Optional[tp.Dict[str, tp.Any]] = None,
+        optim_opts: dict[str, tp.Any],
+        lrsched_opts: tp.Optional[dict[str, tp.Any]] = None,
         optim_cls: str = "AdamW",
         lrsched_cls: str = "StepLR",
         forcing_percent: float = 1.0,
@@ -335,7 +335,7 @@ class LitAutoenc(LightningModule):
 
     def training_step(
         self,
-        batch: tp.Tuple[Tensor, Tensor],
+        batch: tuple[Tensor, Tensor],
         batch_idx: int,
     ) -> Tensor:
         # Setup teacher forcing
@@ -370,7 +370,7 @@ class LitAutoenc(LightningModule):
 
     def loss(
         self, logits: Tensor, latent: Tensor, tokens: Tensor, labels: Tensor
-    ) -> tp.Dict[str, Tensor]:
+    ) -> dict[str, Tensor]:
         # Tensors are auto-created on the correct device by lightning
         # using torch's context managers
         recon = torch.tensor(0.0)
@@ -444,7 +444,7 @@ def run_lit_training(
     # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
-    dl_kwargs: tp.Dict[str, tp.Any] = dict(collate_fn=collate, num_workers=cpus)
+    dl_kwargs: dict[str, tp.Any] = dict(collate_fn=collate, num_workers=cpus)
     if samples_per_label is not None:
         if not (config.batch_size % samples_per_label == 0):
             raise ValueError(
@@ -519,7 +519,7 @@ def run_lit_training(
         contrast_loss=contrast_loss,
         recon_loss=recon_loss,
     )
-    loggers: tp.List[Logger] = []
+    loggers: list[Logger] = []
     if log_tb:
         Path(config.out_path, "tb-logs").mkdir(exist_ok=True, parents=True)
         tb_logger = TensorBoardLogger(
@@ -565,7 +565,7 @@ def run_lit_training(
     wandb_log_first_batch = LogFirstBatch()
     wandb_log_dist_ged_corr = LogDistGedCorr(config.dist_ged_smiles_num, ged_num=5)
     wandb_log_dist_prop_corr = LogDistPropCorr(config.dist_prop_smiles_num, repeats=10)
-    callbacks: tp.List[Callback] = [
+    callbacks: list[Callback] = [
         best_model_ckpt,
         latest_model_ckpt,
         save_config,

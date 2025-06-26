@@ -69,8 +69,8 @@ class MutantSmiles:
 class SmilesMutator:
     def __init__(
         self,
-        sampling_specs: tp.Optional[tp.Dict[str, SamplingSpec]] = None,
-        mut_weights: tp.Optional[tp.Dict[Mut, float]] = None,
+        sampling_specs: tp.Optional[dict[str, SamplingSpec]] = None,
+        mut_weights: tp.Optional[dict[Mut, float]] = None,
         max_retries: int = 10,
         avoid_replacing_h_with_p: bool = True,
     ) -> None:
@@ -96,9 +96,9 @@ class SmilesMutator:
         num: int = 1,
         muts_num: int = 5,
         allow_bailout: bool = False,
-    ) -> tp.List[str]:
+    ) -> list[str]:
         assert num >= 0
-        supermuts: tp.List[str] = []
+        supermuts: list[str] = []
         retry = 0
         while len(supermuts) < num:
             supermut = smi_or_molec
@@ -123,12 +123,12 @@ class SmilesMutator:
         smi_or_molec: tp.Union[str, Mol],
         muts_num: int = 5,
         allow_bailout: bool = False,
-    ) -> tp.List[str]:
+    ) -> list[str]:
         if isinstance(smi_or_molec, Mol):
             smi = Chem.MolToSmiles(smi_or_molec)
         else:
             smi = smi_or_molec
-        supermuts: tp.List[str] = [smi]
+        supermuts: list[str] = [smi]
         retry = 0
         while len(supermuts) < muts_num + 1:
             if retry > self._max_retries:
@@ -150,7 +150,7 @@ class SmilesMutator:
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
         allow_bailout: bool = False,
-    ) -> tp.List[str]:
+    ) -> list[str]:
         # TODO A check should be performed if the input is a molecule
         # Maybe call molec.SanitizeMol()?
         if isinstance(smi_or_molec, str):
@@ -179,7 +179,7 @@ class SmilesMutator:
 
         # In principle all edits must succeed, but sometimes two different edits may
         # create the same molecule, in that case retry up to max_retries
-        ed_smiles: tp.List[str] = []
+        ed_smiles: list[str] = []
         retry = 0
         while len(ed_smiles) < num:
             if retry > self._max_retries:
@@ -226,8 +226,8 @@ class SmilesMutator:
             ed_smiles.append(new_smi)
         return sorted(ed_smiles)
 
-    def _check_avail_mut_idxs(self, molec: Mol) -> tp.Dict[Mut, tp.List[int]]:
-        avail_idxs: tp.Dict[Mut, tp.List[int]] = {m: [] for m in Mut}
+    def _check_avail_mut_idxs(self, molec: Mol) -> dict[Mut, list[int]]:
+        avail_idxs: dict[Mut, list[int]] = {m: [] for m in Mut}
         for atom in molec.GetAtoms():
             idx = atom.GetIdx()
             # Check if an atom can be attached to it, to do this, check if the
@@ -285,7 +285,7 @@ class SmilesMutator:
         other = [s.max_valence for k, s in specs.items() if ATOMIC_NUMBER[k] != znum]
         return np.array(other, dtype=np.int64)
 
-    def _remove(self, molec: Chem.RWMol, avail_idxs: tp.List[int]) -> int:
+    def _remove(self, molec: Chem.RWMol, avail_idxs: list[int]) -> int:
         orig = deepcopy(molec)
         # Get one random leaf idx and remove it
         idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
@@ -297,7 +297,7 @@ class SmilesMutator:
     def _replace(
         self,
         molec: Chem.RWMol,
-        avail_idxs: tp.List[int],
+        avail_idxs: list[int],
     ) -> int:
         orig = deepcopy(molec)
         idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
@@ -326,7 +326,7 @@ class SmilesMutator:
     # to adding new atoms with a single bond to atoms that have "implicit valence"
     # (i.e. hydrogens attached). What this is actually doing is replacing an H
     # atom with a "heavy" atom
-    def _add(self, molec: Chem.RWMol, avail_idxs: tp.List[int]) -> int:
+    def _add(self, molec: Chem.RWMol, avail_idxs: list[int]) -> int:
         orig = deepcopy(molec)
         idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
         znum_weights = {

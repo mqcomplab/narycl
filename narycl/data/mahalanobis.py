@@ -16,7 +16,7 @@ MAX_MAHA_DISTANCE = 7.0
 @dataclasses.dataclass
 class MahalanobisFilter:
     inv_cov: NDArray[np.float32]
-    descriptors: tp.List[str]
+    descriptors: list[str]
     max_distance: float = MAX_MAHA_DISTANCE
 
     def __post_init__(self) -> None:

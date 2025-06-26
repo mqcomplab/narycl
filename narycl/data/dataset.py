@@ -43,7 +43,7 @@ from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.console import console
 
 
-def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor]:
+def collate(batch: list[tuple[Tensor, Tensor]]) -> tuple[Tensor, Tensor]:
     labels = []
     tokens = []
     for tup in batch:
@@ -53,20 +53,20 @@ def collate(batch: tp.List[tp.Tuple[Tensor, Tensor]]) -> tp.Tuple[Tensor, Tensor
 
 
 def make_1ged_muts(
-    anchor_and_vec: tp.Tuple[str, tp.Optional[NDArray[np.float32]]],
+    anchor_and_vec: tuple[str, tp.Optional[NDArray[np.float32]]],
     num_muts: int,
     maha_filter: tp.Optional[MahalanobisFilter],
     mutator: SmilesMutator,
     failure_action: str = "discard",
     max_retries: int = 100,
-) -> tp.Tuple[str, tp.List[str], int, int, tp.List[float]]:
+) -> tuple[str, list[str], int, int, list[float]]:
     # Num muts are guaranteed to be generated, if this does not happen then
     # failure_action is taken. "discard" discards this smile,
     # "raise" raises an error. "allow" returns less than num_muts smiles
     assert failure_action in ["discard", "raise", "allow"]
     anchor, anchor_vec = anchor_and_vec
-    all_mut_filtered: tp.List[str] = []
-    all_mut_maha_dists: tp.List[float] = []
+    all_mut_filtered: list[str] = []
+    all_mut_maha_dists: list[float] = []
     gen_num: int = 0
     retries: int = 0
     while len(all_mut_filtered) < num_muts:
@@ -198,7 +198,7 @@ class FixedSampleNumPerLabelBatchSampler:
             len(self._label_to_idxs_map) + self._labels_per_batch - 1
         ) // self._labels_per_batch
 
-    def __iter__(self) -> tp.Iterator[tp.List[int]]:
+    def __iter__(self) -> tp.Iterator[list[int]]:
         all_labels_perm = self._all_labels[
             torch.randperm(len(self._all_labels), generator=self._rng)
         ]
@@ -213,7 +213,7 @@ class FixedSampleNumPerLabelBatchSampler:
                     ]
                 else:
                     all_idxs_perm = all_idxs
-                selected_list: tp.List[int] = []
+                selected_list: list[int] = []
                 if self._always_include_anchor_first:
                     anchor_idx = int(
                         all_idxs_perm[
@@ -233,10 +233,10 @@ class FixedSampleNumPerLabelBatchSampler:
 
 
 # NOTE: Saves everything in RAM for now
-class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
+class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def __init__(
         self,
-        tokens: tp.List[Tensor],
+        tokens: list[Tensor],
         labels: Tensor,
         anchor_flags: tp.Optional[Tensor] = None,
     ) -> None:
@@ -280,7 +280,7 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
         return len(self.tokens)
 
     # Explicit implementation of __iter__ to avoid relying on python's legacy behavior
-    def __iter__(self) -> tp.Iterator[tp.Tuple[Tensor, Tensor]]:
+    def __iter__(self) -> tp.Iterator[tuple[Tensor, Tensor]]:
         j = 0
         while True:
             try:
@@ -289,7 +289,7 @@ class TokensDataset(Dataset[tp.Tuple[Tensor, Tensor]]):
             except IndexError:
                 break
 
-    def __getitem__(self, idx: int) -> tp.Tuple[Tensor, Tensor]:
+    def __getitem__(self, idx: int) -> tuple[Tensor, Tensor]:
         # This is pretty much as fast as it gets, if things are kept in RAM
         return self.tokens[idx], self.labels[idx]
 
@@ -304,7 +304,7 @@ class SmilesDataset(abc.Sized):
         labels: tp.Sequence[int] = (),
         anchor_flags: tp.Sequence[bool] = (),
         maha_distances: tp.Sequence[float] = (),
-        descriptors: tp.Optional[tp.Dict[str, NDArray[np.float32]]] = None,
+        descriptors: tp.Optional[dict[str, NDArray[np.float32]]] = None,
         dataframe: tp.Optional[pd.DataFrame] = None,
         vocab: tp.Sequence[str] = (),
     ) -> None:
@@ -320,7 +320,7 @@ class SmilesDataset(abc.Sized):
             self._descriptors = [k for k in dataframe.columns if k not in _SPECIAL_KEYS]
         else:
             # Internals of this class is just a dataframe
-            df_parts: tp.Dict[str, tp.Any] = dict()
+            df_parts: dict[str, tp.Any] = dict()
             df_parts["smiles"] = list(smiles)
             # If the dataset is unlabeled then "labels" is None, and -1 is returned
             # for all labels
@@ -420,7 +420,7 @@ class SmilesDataset(abc.Sized):
         return self._tokenizer.vocab_len
 
     @property
-    def vocab(self) -> tp.List[str]:
+    def vocab(self) -> list[str]:
         return self._tokenizer.vocab
 
     @property
@@ -428,7 +428,7 @@ class SmilesDataset(abc.Sized):
         return self._df["smiles"].values
 
     @property
-    def tokens(self) -> tp.List[Tensor]:
+    def tokens(self) -> list[Tensor]:
         return [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
 
     @property
@@ -486,12 +486,12 @@ class SmilesDataset(abc.Sized):
     def __len__(self) -> int:
         return len(self._df)
 
-    def element_fractions(self) -> tp.Dict[str, float]:
+    def element_fractions(self) -> dict[str, float]:
         counts = self.element_counts()
         total = sum(counts.values())
         return {k: v / total for k, v in counts.items()}
 
-    def element_counts(self) -> tp.Dict[str, int]:
+    def element_counts(self) -> dict[str, int]:
         znums: tp.Counter[int] = Counter()
         for smi in self.smiles:
             molec = Chem.MolFromSmiles(smi)
@@ -736,8 +736,8 @@ class SmilesDataset(abc.Sized):
 
     def get_minimal_vocab(
         self,
-    ) -> tp.List[str]:
-        tokens_set: tp.Set[str] = set()
+    ) -> list[str]:
+        tokens_set: set[str] = set()
         for smi in self.smiles:
             tokens_set.update(raw_tokenize_with_complete_regex(smi))
         tokens = sorted(tokens_set)
@@ -755,9 +755,9 @@ class SmilesDataset(abc.Sized):
         print_all_changes: bool = False,
         verbose: bool = True,
     ) -> tpx.Self:
-        non_canon: tp.List[ReplSmiles] = []
-        frag: tp.List[FragSmiles] = []
-        invalid: tp.List[InvalidSmiles] = []
+        non_canon: list[ReplSmiles] = []
+        frag: list[FragSmiles] = []
+        invalid: list[InvalidSmiles] = []
         # Temproarily disable logging
         RDLogger.DisableLog("rdApp.*")  # type: ignore
         for j, smi in tqdm(
@@ -819,7 +819,7 @@ class SmilesDataset(abc.Sized):
         return self
 
 
-def read_chembl_file(path: tp.Union[Path, str], sep: str = "\t") -> tp.List[str]:
+def read_chembl_file(path: tp.Union[Path, str], sep: str = "\t") -> list[str]:
     # These files only have smiles
     # Chembl smi files are tab separated
     df = pd.read_csv(path, sep=sep, names=["smiles", "group"])

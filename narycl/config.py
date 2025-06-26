@@ -12,7 +12,7 @@ from narycl.loss import ReconKind, ContrastKind
 @dataclasses.dataclass
 class TrainConfig:
     out_path: str
-    ds_vocab: tp.List[str]
+    ds_vocab: list[str]
     ds_path: str = ""
     ds_id: str = ""
     init_kind: str = "default"
@@ -68,7 +68,7 @@ class TrainConfig:
     nary_allow_fast_path: bool = False
 
     @staticmethod
-    def parse_nary_loss_options(opts: str) -> tp.Dict[str, bool]:
+    def parse_nary_loss_options(opts: str) -> dict[str, bool]:
         if not opts:
             return dict()
         parts = opts.split(";")
@@ -92,7 +92,7 @@ class TrainConfig:
         }
 
     @property
-    def nary_loss_options(self) -> tp.Dict[str, tp.Any]:
+    def nary_loss_options(self) -> dict[str, tp.Any]:
         return {
             "make_singletons_zero_norm": self.nary_make_singletons_zero_norm,
             "add_self_term": self.nary_add_self_term,
@@ -145,7 +145,7 @@ class TrainConfig:
                 dict_["recon_kind"] = ReconKind(dict_["recon_kind"])
         return cls(**dict_)
 
-    def get_recon_and_contrast_factors(self) -> tp.Tuple[float, float]:
+    def get_recon_and_contrast_factors(self) -> tuple[float, float]:
         if self.recon_kind is None or self.contrast_kind is None:
             # Only contrastive *or* reconstruction
             if self.lambda_factor is not None:

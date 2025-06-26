@@ -3,7 +3,7 @@ name = "narycl"
 authors = [{name = "Ignacio Pickering", email = "ign.pickering@gmail.com"}]
 license = "MIT"
 description = "Python package narycl"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 dynamic = ["version", "readme"]
 
 [tool.setuptools.dynamic]

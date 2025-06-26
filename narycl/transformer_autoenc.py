@@ -103,7 +103,7 @@ class TransformerAutoenc(Autoenc):
     @classmethod
     def like_salsa(
         cls,
-        vocab: tp.List[str],
+        vocab: list[str],
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
     ) -> tpx.Self:
