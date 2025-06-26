@@ -17,7 +17,7 @@ def send_to_scheduler(
     cluster: str, gpu: str, name: str, hours: int, unique_id: str
 ) -> None:
     if cluster == "hpg":
-        assert gpu in ["a100", "2080ti", "b200", "l4, """]
+        assert gpu in ["a100", "2080ti", "b200", "l4", ""]
         if gpu == "b200":
             partition = "hpg-b200"
         elif gpu == "l4":
