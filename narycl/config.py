@@ -29,7 +29,7 @@ class TrainConfig:
     normalize_eps: float = 1e-12  # Only for transformers
     upsample_dim: int = 4  # Only for transformers
     ff_dim: tp.Optional[int] = None  # Only for transformers
-    position_embed: str = "learnable-v2"  # Only for transformers
+    position_embed: str = "learn"  # Only for transformers
     memory_reduction: str = "mean"  # Only for transformers
     activation: str = "gelu"
     model_dim: int = 256
@@ -41,7 +41,6 @@ class TrainConfig:
     bamp: bool = False
     lr: float = 1e-3
     lr_step: int = 100
-    zerofill_mem: bool = True
     dist_ged_smiles_num: int = 5000
     dist_prop_smiles_num: int = 2000
     interpol_samples_num: int = 100
@@ -140,11 +139,6 @@ class TrainConfig:
     def from_json_file(cls, path: Path) -> tpx.Self:
         with open(path, mode="rt", encoding="utf-8") as f:
             dict_ = json.load(f)
-            # Default for legacy models is False, which is incorrect behavior
-            if "zerofill_mem" not in dict_:
-                dict_["zerofill_mem"] = False
-            if "position_embed" not in dict_:  # Wrong embedding for old models
-                dict_["position_embed"] = "learnable"
             if dict_.get("contrast_kind", None) is not None:
                 dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
             if dict_.get("recon_kind", None) is not None:
