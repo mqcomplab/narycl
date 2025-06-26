@@ -149,6 +149,7 @@ class Ecfp4TanimotoCalculator:
             else:
                 dist_0_mid = self.distance(smi0, smi_mid)
                 dist_1_mid = self.distance(smi1, smi_mid)
+                is_invalid = False
             triples.append(
                 SmilesTriple(
                     smi0, smi_mid, smi1, dist_0_mid, dist_1_mid, is_invalid=is_invalid
