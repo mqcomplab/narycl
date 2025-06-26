@@ -25,8 +25,7 @@ class TransformerAutoenc(Autoenc):
         dropout: float = 0.0,
         normalize: bool = True,
         upsample_dim: int = 4,
-        position: str = "learnable-v2",
-        zerofill_mem: bool = True,
+        position: str = "learn",
         norm_first: bool = True,
         memory_reduction: str = "mean",
         normalize_eps: float = 1.0e-12,
@@ -35,14 +34,8 @@ class TransformerAutoenc(Autoenc):
         super().__init__(vocab)
         if memory_reduction not in ["mean", "max", "first"]:
             raise ValueError(f"Unknown reduction {memory_reduction}")
-        if not zerofill_mem:
-            warnings.warn(
-                "Not zero-filling memory. "
-                "This is incorrect behavior and should not be used for new models"
-            )
         if ff_dim is None:
             ff_dim = model_dim
-        self._zerofill_mem = zerofill_mem
         self._teacher_forcing = True
         self._embedder = Embedding.from_vocab(
             self._vocab, model_dim, position=position, dropout=dropout
@@ -95,7 +88,6 @@ class TransformerAutoenc(Autoenc):
             head_num=config.head_num,
             dropout=config.dropout,
             latent_dim=config.latent_dim,
-            zerofill_mem=config.zerofill_mem,
             activation=config.activation,
             ff_dim=config.ff_dim,
             position=config.position_embed,
@@ -156,9 +148,8 @@ class TransformerAutoenc(Autoenc):
         if pad_mask is None:
             pad_mask = x.new_zeros((x.size(0), x.size(1)), dtype=torch.bool)
         memory = self._encoder(x, src_key_padding_mask=pad_mask)
-        # Padding positions are zeroed for correct averaging
-        if self._zerofill_mem:
-            memory.masked_fill_(pad_mask.unsqueeze(-1), 0.0)
+        # Padding positions are zeroed to ensure correct averaging
+        memory.masked_fill_(pad_mask.unsqueeze(-1), 0.0)
         return memory
 
     def bottleneck(

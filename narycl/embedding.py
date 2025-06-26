@@ -1,6 +1,5 @@
 r"""Embedding module"""
 
-import warnings
 import typing as tp
 import typing_extensions as tpx
 import matplotlib.pyplot as plt
@@ -93,7 +92,7 @@ class Embedding(torch.nn.Module):
         self,
         vocab_len: int,
         embed_dim: int = 64,
-        position: str = "learnable-v2",
+        position: str = "learn",
         max_seq_len: int = 1000,
         dropout: float = 0.0,
         pad_tkn: int = 0,
@@ -102,24 +101,19 @@ class Embedding(torch.nn.Module):
         self.position_embed: torch.nn.Module
         if position == "sin":
             self.position_embed = SinPositionEmbedding(max_seq_len, embed_dim, pad_tkn)
-        elif position == "learnable-v2":
+        elif position in ["learn", "learnable-v2"]:
+            # "learnable-v2" kept for bw compat for now
             # e.g. BERT uses learnable embeddings, and in general it seems better
             self.position_embed = LearnablePositionEmbedding(
                 max_seq_len, embed_dim, pad_tkn
             )
-        elif position == "learnable":
-            warnings.warn(
-                "Using incorrect 'learnable', new models must use learnable-v2"
-            )
-            # e.g. BERT uses learnable embeddings, and in general it seems better
-            self.position_embed = torch.nn.Embedding(max_seq_len, embed_dim)
         elif position == "none":
             # No position embedding, e.g. for RNN, since they are sequential
             self.position_embed = DummyEmbedding(embed_dim)
         else:
             # TODO: (Not a priority) investigate rotary positional encodings (RoPE) and
             # other alt strats
-            raise ValueError("Unknown positional embedding kind")
+            raise ValueError(f"Unknown positional embedding kind {position}")
         self.token_embed = torch.nn.Embedding(vocab_len, embed_dim, padding_idx=pad_tkn)
         self._dropout = torch.nn.Dropout(dropout)
 
@@ -128,7 +122,7 @@ class Embedding(torch.nn.Module):
         cls,
         vocab: tp.List[str],
         embed_dim: int = 64,
-        position: str = "learnable-v2",
+        position: str = "learn",
         max_seq_len: int = 1000,
         dropout: float = 0.0,
     ) -> tpx.Self:

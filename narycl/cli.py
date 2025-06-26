@@ -839,7 +839,7 @@ def train(
     position_embed: tpx.Annotated[
         str,
         Option("-p", "--position-embed"),
-    ] = "learnable-v2",
+    ] = "learn",
     nary_contrast_strategy: tp.Annotated[
         str,
         Option(
