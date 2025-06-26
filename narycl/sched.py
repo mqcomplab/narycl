@@ -204,7 +204,7 @@ def send_ds_creation_jobs(
     )
     merge_script_path = renderer.render_dsmerge()
 
-    job_ids: tp.List[str] = []
+    job_ids: list[str] = []
 
     try:
         console.print("Scheduling split job (0)")

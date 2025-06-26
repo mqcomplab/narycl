@@ -194,7 +194,7 @@ def dist_prop_corr(
         Option("--low-memory/--no-low-memory"),
     ] = False,
     prop_names: tpx.Annotated[
-        tp.Optional[tp.List[str]],
+        tp.Optional[list[str]],
         Option("-p", "--properties"),
     ] = None,
 ) -> None:
@@ -262,7 +262,7 @@ def dist_ged_corr(
 @app.command()
 def mut(
     smiles: tpx.Annotated[
-        tp.Optional[tp.List[str]],
+        tp.Optional[list[str]],
         Option("-s", "--smiles", show_default=False),
     ] = None,
     samples: tpx.Annotated[
@@ -274,7 +274,7 @@ def mut(
         Option("-m", "--muts-num"),
     ] = 1,
     elements: tpx.Annotated[
-        tp.Optional[tp.List[str]],
+        tp.Optional[list[str]],
         Option("-e", "--elements"),
     ] = None,
     kind: tpx.Annotated[
@@ -344,7 +344,7 @@ def autoenc(
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
     smiles: tpx.Annotated[
-        tp.Optional[tp.List[str]],
+        tp.Optional[list[str]],
         Option("-s", "--smiles", show_default=False),
     ] = None,
 ) -> None:
@@ -412,7 +412,7 @@ def midpoint(
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
     smiles: tpx.Annotated[
-        tp.Optional[tp.List[str]],
+        tp.Optional[list[str]],
         Option("-s", "--smiles", show_default=False),
     ] = None,
 ) -> None:
@@ -1024,7 +1024,7 @@ def train(
 
     recon_kind = ReconKind.CROSS_ENTROPY if xent else None
 
-    ds_vocab: tp.List[str] = []
+    ds_vocab: list[str] = []
     if ds_vocab_path is not None:
         # Simple parsing, vocabulary files are just newline separated tokens
         ds_vocab = ds_vocab_path.read_text().split()

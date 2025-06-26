@@ -60,7 +60,7 @@ regex_parts = [
 _PATTERN = re.compile("|".join(regex_parts))
 
 
-def raw_tokenize_with_complete_regex(smi: str) -> tp.List[str]:
+def raw_tokenize_with_complete_regex(smi: str) -> list[str]:
     return list(_PATTERN.findall(smi))
 
 
@@ -70,11 +70,11 @@ class TokensParseError(ValueError):
 
 # Base class for Tokenizers
 class Tokenizer(ABC):
-    _vocab: tp.List[str]
-    _inv_vocab: tp.Dict[str, int]
+    _vocab: list[str]
+    _inv_vocab: dict[str, int]
 
     @abstractmethod
-    def raw_tokenize_one(self, smi: str) -> tp.List[str]:
+    def raw_tokenize_one(self, smi: str) -> list[str]:
         pass
 
     @property
@@ -82,20 +82,20 @@ class Tokenizer(ABC):
         return len(self._vocab)
 
     @property
-    def vocab(self) -> tp.List[str]:
+    def vocab(self) -> list[str]:
         return self._vocab
 
     @property
-    def inv_vocab(self) -> tp.Dict[str, int]:
+    def inv_vocab(self) -> dict[str, int]:
         return self._inv_vocab
 
     def tokenize(
         self,
         smiles: tp.Union[tp.Sequence[str], NDArray[np.object_]],
-    ) -> tp.List[Tensor]:
+    ) -> list[Tensor]:
         return [self.tokenize_one(s) for s in smiles]
 
-    def detokenize(self, tokens: tp.Sequence[Tensor]) -> tp.List[str]:
+    def detokenize(self, tokens: tp.Sequence[Tensor]) -> list[str]:
         return [self.detokenize_one(t) for t in tokens]
 
     def tokenize_one(
@@ -140,8 +140,8 @@ class RegexTokenizer(Tokenizer):
         return len(self._vocab)
 
     @property
-    def vocab(self) -> tp.List[str]:
+    def vocab(self) -> list[str]:
         return self._vocab
 
-    def raw_tokenize_one(self, smi: str) -> tp.List[str]:
+    def raw_tokenize_one(self, smi: str) -> list[str]:
         return list(self._regex.findall(smi))

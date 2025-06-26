@@ -1,6 +1,5 @@
 r"""Embedding module"""
 
-import typing as tp
 import typing_extensions as tpx
 import matplotlib.pyplot as plt
 
@@ -120,7 +119,7 @@ class Embedding(torch.nn.Module):
     @classmethod
     def from_vocab(
         cls,
-        vocab: tp.List[str],
+        vocab: list[str],
         embed_dim: int = 64,
         position: str = "learn",
         max_seq_len: int = 1000,

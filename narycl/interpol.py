@@ -107,13 +107,13 @@ class Ecfp4TanimotoCalculator:
         group_name: str = "SMILES",
         auto_interpolant_is_invalid: bool = True,
         verbose: bool = True,
-    ) -> tp.Tuple[tp.List[SmilesTriple], int]:
+    ) -> tuple[list[SmilesTriple], int]:
         # NOTE: This raises if the midpoint smiles decodes to a non-molecule
         if len(smis) != len(set(smis)):
             raise ValueError("Repeated values not allowed in smiles")
         # Given a set of smiles, calculate all the pairwise interpolants
         # and the tanimoto distance of each endpoint to the interpolant
-        triples: tp.List[SmilesTriple] = []
+        triples: list[SmilesTriple] = []
         combinations = list(itertools.combinations(smis, 2))
         invalid_num = 0
         for smi0, smi1 in tqdm(
@@ -162,15 +162,15 @@ def calc_group_midpoint_tanimoto_distances(
     model: Autoenc,
     samples: int = 100,
     temperature: float = 0.1,
-    molecule_groups: tp.Optional[tp.Dict[str, tp.Dict[str, str]]] = None,
+    molecule_groups: tp.Optional[dict[str, dict[str, str]]] = None,
     discard_invalid_midpoints: bool = True,
-) -> tp.Tuple[tp.Dict[str, tp.List[float]], int]:
+) -> tuple[dict[str, list[float]], int]:
     if molecule_groups is None:
         # By default there are 50 combinations, with 2 distances each
         molecule_groups = MOLECULE_GROUPS
 
     calc = Ecfp4TanimotoCalculator()
-    tani_dists: tp.Dict[str, tp.List[float]] = {k: [] for k in molecule_groups}
+    tani_dists: dict[str, list[float]] = {k: [] for k in molecule_groups}
     discarded = 0
     group_num = len(molecule_groups)
     for i, (name, group) in enumerate(molecule_groups.items()):

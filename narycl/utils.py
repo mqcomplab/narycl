@@ -1,8 +1,7 @@
-import typing as tp
 from torch import Tensor
 
 
-def remove_padding(tokens: Tensor, pad_token: int = 0) -> tp.List[Tensor]:
+def remove_padding(tokens: Tensor, pad_token: int = 0) -> list[Tensor]:
     if tokens.dim() != 2:
         tokens = tokens.unsqueeze(0)
     non_pad = tokens != pad_token

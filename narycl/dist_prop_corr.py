@@ -19,7 +19,7 @@ def calc_dist_prop_corr(
     repeats: int = 10,
     prop_names: tp.Optional[tp.Sequence[str]] = None,
     low_memory: bool = False,
-) -> tp.Dict[str, NDArray[np.float64]]:
+) -> dict[str, NDArray[np.float64]]:
     if prop_names is None:
         prop_names = sorted(DEFAULT_DELTAPROP)
     _saved_training = model.training
@@ -28,7 +28,7 @@ def calc_dist_prop_corr(
     tokenizer = model.get_tokenizer()
     device = model.device
     src_ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
-    corrs: tp.Dict[str, tp.List[float]] = {k: [] for i, k in enumerate(prop_names)}
+    corrs: dict[str, list[float]] = {k: [] for i, k in enumerate(prop_names)}
     ds = src_ds.sample_num(num=smiles_num * repeats)
     dfs = np.array_split(ds.dataframe, indices_or_sections=repeats)
     with torch.inference_mode():
