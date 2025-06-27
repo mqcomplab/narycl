@@ -11,17 +11,22 @@ import wandb
 from tqdm import tqdm
 
 from narycl.console import console
-from narycl.rnn_autoenc import RnnAutoenc, Autoenc
+from narycl.autoenc import Autoenc
+from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data import SmilesDataset, FixedSampleNumPerLabelBatchSampler, collate
-from narycl.loss import (
-    SupConLoss,
-    SupOneLoss,
-    NaryMsdLoss,
-    ContrastKind,
-    CrossEntropyFlatLoss,
-)
-from narycl.config import TrainConfig
+from narycl.loss import SupConLoss, SupOneLoss, NaryMsdLoss, CrossEntropyFlatLoss
+from narycl.config import TrainConfig, ContrastKind
+
+
+def get_precision_dtype(config: TrainConfig) -> torch.dtype:
+    if config.amp and config.bamp:
+        raise ValueError("amp and bamp can't be simultaneously specified")
+    if config.bamp:
+        return torch.bfloat16
+    elif config.amp:
+        return torch.float16
+    return torch.float32
 
 
 def run_training(
@@ -146,7 +151,7 @@ def run_training(
             with torch.autocast(
                 tokens.device.type,
                 enabled=config.use_mixed_precision,
-                dtype=config.precision_dtype,
+                dtype=get_precision_dtype(config),
             ):
                 logits, latent = model(tokens)
 

@@ -13,85 +13,15 @@ from pathlib import Path
 import typing as tp
 from uuid import uuid4
 
-import torch
 from typer import Typer, Option, Abort
-from rdkit import Chem
-from rdkit.Chem import Draw, Descriptors
-from sklearn.manifold import TSNE, Isomap
 from tqdm import tqdm
 
-from narycl.autoenc import Autoenc
-from narycl.rnn_autoenc import RnnAutoenc
-from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.console import console
 from narycl.sched import send_to_scheduler, send_ds_creation_jobs
-from narycl.loss import ContrastKind, ReconKind
-from narycl.train import run_training, save_training_result
-from narycl.config import TrainConfig
-from narycl.lit import run_lit_training
-from narycl.data import SmilesDataset
-from narycl.data.mahalanobis import MahalanobisFilter, MAX_MAHA_DISTANCE
-from narycl.data.mutations import (
-    SmilesMutator,
-    Mut,
-    DEFAULT_SAMPLING_SPECS,
-    SamplingSpec,
-)
-
-# Reproduce SALSA figures
-from narycl.dist_ged_corr import calc_dist_ged_corr, make_dist_hists
-from narycl.dist_prop_corr import calc_dist_prop_corr
-from narycl.interpol import (
-    calc_group_midpoint_tanimoto_distances,
-    Ecfp4TanimotoCalculator,
-)
-from narycl.ecfp4 import Ecfp4Encoder
+from narycl.config import TrainConfig, ContrastKind, ReconKind
 
 
 app = Typer()
-
-
-# Path is meant to be the directory where the training outputs are dumped
-def load_model(
-    path: tp.Union[Path, str],
-    device: tp.Optional[str] = None,
-    requires_grad: bool = False,
-    kind: str = "best",
-) -> Autoenc:
-    if kind not in ("best", "latest"):
-        raise ValueError("Kind must be one of best|latest")
-
-    path = Path(path)
-    if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-
-    if (path / "config.json").is_file():
-        if kind == "best":
-            model_path = (path / "best-model") / "best.ckpt"
-        else:
-            model_path = (path / "latest-model") / "latest.ckpt"
-        sd = {
-            k.replace("model.", ""): v
-            for k, v in torch.load(model_path, map_location=device, weights_only=True)[
-                "state_dict"
-            ].items()
-            if k.startswith("model.")
-        }
-        config_path = path / "config.json"
-        config = TrainConfig.from_json_file(config_path)
-        model: Autoenc
-        model_kind = config.model_kind
-        if model_kind in ["gru", "lstm"]:
-            model = RnnAutoenc.from_config(config).to(device)
-        elif model_kind == "transformer":
-            model = TransformerAutoenc.from_config(config).to(device)
-        else:
-            raise ValueError("Unknown model kind")
-        model.load_state_dict(sd)
-    else:
-        # Try to load the full model from a .pt file directyl
-        model = torch.load(path, map_location=device, weights_only=False)
-    return model
 
 
 # TODO: Allow different ds-id
@@ -121,6 +51,15 @@ def zplot(
         Option("-k", "--kind"),
     ] = "umap",
 ) -> None:
+    import torch
+    from rdkit import Chem
+    from rdkit.Chem import Descriptors
+    import umap
+    from sklearn.manifold import TSNE, Isomap
+    from narycl.inference import load_model
+    from narycl.ecfp4 import Ecfp4Encoder
+    from narycl.data import SmilesDataset
+
     model = load_model(path, device)
     if ecfp4:
         if device is None:
@@ -142,8 +81,6 @@ def zplot(
             descriptors[i] = fn(mol)
     # Use standard parameters for the embeddings
     if kind == "umap":
-        import umap
-
         reducer = umap.UMAP(n_components=2, n_neighbors=15)
     elif kind == "tsne":
         reducer = TSNE(n_components=2, perplexity=30)
@@ -198,6 +135,10 @@ def dist_prop_corr(
         Option("-p", "--properties"),
     ] = None,
 ) -> None:
+    import torch
+    from narycl.inference import load_model, calc_dist_prop_corr
+    from narycl.ecfp4 import Ecfp4Encoder
+
     model = load_model(path, device)
     if ecfp4:
         if device is None:
@@ -247,6 +188,10 @@ def dist_ged_corr(
         Option("--permissive/--no-permissive"),
     ] = False,
 ) -> None:
+    import torch
+    from narycl.inference import load_model, calc_dist_ged_corr, make_dist_hists
+    from narycl.ecfp4 import Ecfp4Encoder
+
     model = load_model(path, device)
     if ecfp4:
         if device is None:
@@ -278,7 +223,7 @@ def mut(
         Option("-e", "--elements"),
     ] = None,
     kind: tpx.Annotated[
-        tp.Optional[Mut],
+        tp.Optional[str],
         Option("-k", "--kind"),
     ] = None,
     equal_probs: tpx.Annotated[
@@ -290,6 +235,17 @@ def mut(
         Option("--vis/--no-vis"),
     ] = False,
 ) -> None:
+    from rdkit import Chem
+    from rdkit.Chem import Draw
+    from narycl.data.mutations import (
+        SmilesMutator,
+        Mut,
+        DEFAULT_SAMPLING_SPECS,
+        SamplingSpec,
+    )
+
+    mut_kind = Mut(kind)
+
     if elements is not None:
         specs = {k: v for k, v in DEFAULT_SAMPLING_SPECS.items() if k in elements}
     else:
@@ -305,12 +261,12 @@ def mut(
             "CC(NC(C)(C)C)C(=O)c1cccc(Cl)c1",
         ]
 
-    if kind is None:
+    if mut_kind is None:
         # Randomly perform mutations
         mutator = SmilesMutator(sampling_specs=specs)
     else:
         # Only choose a specific kind
-        mutator = SmilesMutator(sampling_specs=specs, mut_weights={kind: 1.0})
+        mutator = SmilesMutator(sampling_specs=specs, mut_weights={mut_kind: 1.0})
     for smi in smiles:
         mut_smis = mutator.generate_many_supermutant_smiles(
             smi, num=samples, muts_num=muts_num
@@ -348,6 +304,9 @@ def autoenc(
         Option("-s", "--smiles", show_default=False),
     ] = None,
 ) -> None:
+    import torch
+    from narycl.inference import load_model
+
     if smiles is None:
         smiles = ["Oc1cc(O)c2ccc(-c3ccc(O)c(O)c3)[o+]c2c1"]
 
@@ -383,6 +342,9 @@ def midpoint_groups(
         Option("-s", "--samples"),
     ] = 100,
 ) -> None:
+    from narycl.inference import load_model
+    from narycl.interpol import calc_group_midpoint_tanimoto_distances
+
     model = load_model(path, device)
     tani_dists, discarded = calc_group_midpoint_tanimoto_distances(
         model, samples, temperature
@@ -416,6 +378,9 @@ def midpoint(
         Option("-s", "--smiles", show_default=False),
     ] = None,
 ) -> None:
+    from narycl.inference import load_model
+    from narycl.interpol import Ecfp4TanimotoCalculator
+
     if smiles is None:
         # Default smiles
         smiles = ["CCO", "CCC"]
@@ -449,9 +414,9 @@ def dscreate(
         Option("--muts-num"),
     ] = 10,
     maha_threshold: tpx.Annotated[
-        float,
+        tp.Optional[float],
         Option("--maha-threshold"),
-    ] = MAX_MAHA_DISTANCE,
+    ] = None,
     cov_path: tpx.Annotated[
         tp.Optional[Path],
         Option("--cov-path", show_default=False),
@@ -477,6 +442,10 @@ def dscreate(
         Option("--out-ds-name"),
     ] = "mutated",
 ) -> None:
+    from narycl.data.mahalanobis import MAX_MAHA_DISTANCE
+
+    if maha_threshold is None:
+        maha_threshold = MAX_MAHA_DISTANCE
     if hpg:
         send_ds_creation_jobs(
             cluster="hpg",
@@ -530,6 +499,8 @@ def dsmerge(
         Option("--splits-dir", show_default=False),
     ] = None,
 ) -> None:
+    from narycl.data import SmilesDataset
+
     assert splits_dir is not None
     assert out_ds_dir is not None
     dfs = []
@@ -563,9 +534,9 @@ def dsmut(
         Option("--workers"),
     ] = 2,
     maha_threshold: tpx.Annotated[
-        float,
+        tp.Optional[float],
         Option("--maha-threshold"),
-    ] = MAX_MAHA_DISTANCE,
+    ] = None,
     max_retries: tpx.Annotated[
         int,
         Option("-m", "--max-retries"),
@@ -583,6 +554,12 @@ def dsmut(
         Option("--cov-id"),
     ] = "",
 ) -> None:
+    from narycl.data import SmilesDataset
+    from narycl.data.mahalanobis import MahalanobisFilter, MAX_MAHA_DISTANCE
+
+    if maha_threshold is None:
+        maha_threshold = MAX_MAHA_DISTANCE
+
     assert splits_dir is not None
     if cov_path is not None and cov_id:
         console.print("--cov-path and --cov-id are mutually exclusive")
@@ -629,6 +606,8 @@ def dssplit(
         Option("--splits-num"),
     ] = 20,
 ) -> None:
+    from narycl.data import SmilesDataset
+
     assert splits_dir is not None
     if in_ds_path is not None and in_ds_id:
         console.print("--ds-path and --ds-id are mutually exclusive")
@@ -921,7 +900,7 @@ def train(
         bool,
         Option(
             "--like-salsa/--no-like-salsa",
-            help="Override all arch opts, and make a 'SALSA' model. Dropout separate.",
+            help="Override all arch opts, and make a 'SALSA' model.",
         ),
     ] = False,
     debug: tpx.Annotated[
@@ -929,6 +908,9 @@ def train(
         Option("-g/-G", "--debug/--no-debug"),
     ] = False,
 ) -> None:
+    from narycl.train import run_training, save_training_result
+    from narycl.lit import run_lit_training
+
     if contrast_kind is ContrastKind.NONE:
         contrast_kind = None
 
@@ -977,6 +959,8 @@ def train(
     if hpg:
         send_to_scheduler("hpg", gpu, name, hours, unique_id)
         sys.exit(0)
+
+    import torch
 
     # Lightning already prints a useful message if this is enabled in the Trainer
     if use_mixed_f16:

@@ -6,24 +6,12 @@ provided.
 """
 
 import typing as tp
-from enum import Enum
 
 import torch
 from torch import Tensor
 from torch.nn import CrossEntropyLoss
 
 from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
-
-
-class ContrastKind(Enum):
-    NARYMSD = "narymsd"
-    SUPCON = "supcon"
-    SUPONE = "supone"
-    NONE = "none"
-
-
-class ReconKind(Enum):
-    CROSS_ENTROPY = "xent"
 
 
 # Automatically casts to float32, and handles flattening of logits

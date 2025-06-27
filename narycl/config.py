@@ -1,11 +1,21 @@
-import torch
+from enum import Enum
 import dataclasses
 import typing as tp
 import json
-import typing_extensions as tpx
 from pathlib import Path
 
-from narycl.loss import ReconKind, ContrastKind
+import typing_extensions as tpx
+
+
+class ContrastKind(Enum):
+    NARYMSD = "narymsd"
+    SUPCON = "supcon"
+    SUPONE = "supone"
+    NONE = "none"
+
+
+class ReconKind(Enum):
+    CROSS_ENTROPY = "xent"
 
 
 # TODO: Maybe implement clamp the logits for training on mixed precision
@@ -101,16 +111,6 @@ class TrainConfig:
             "half_inter_msd": self.nary_half_inter_msd,
             "allow_fast_path": self.nary_allow_fast_path,
         }
-
-    @property
-    def precision_dtype(self) -> torch.dtype:
-        if self.amp and self.bamp:
-            raise ValueError("amp and bamp can't be simultaneously specified")
-        if self.bamp:
-            return torch.bfloat16
-        elif self.amp:
-            return torch.float16
-        return torch.float32
 
     @property
     def use_mixed_precision(self) -> bool:

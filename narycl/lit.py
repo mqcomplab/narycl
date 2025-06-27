@@ -24,25 +24,17 @@ from narycl.utils import remove_padding
 from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
-from narycl.config import TrainConfig
+from narycl.config import TrainConfig, ContrastKind, ReconKind
 from narycl.data import (
     SmilesDataset,
     FixedSampleNumPerLabelBatchSampler,
     collate,
     Tokenizer,
 )
-from narycl.loss import (
-    SupConLoss,
-    SupOneLoss,
-    NaryMsdLoss,
-    CrossEntropyFlatLoss,
-    ContrastKind,
-    ReconKind,
-)
+from narycl.loss import SupConLoss, SupOneLoss, NaryMsdLoss, CrossEntropyFlatLoss
 from narycl.console import console
-from narycl.dist_ged_corr import calc_dist_ged_corr
-from narycl.dist_prop_corr import calc_dist_prop_corr
 from narycl.interpol import calc_group_midpoint_tanimoto_distances
+from narycl.inference import calc_dist_ged_corr, calc_dist_prop_corr
 
 
 class SaveConfig(Callback):
