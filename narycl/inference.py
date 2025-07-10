@@ -82,13 +82,15 @@ def calc_dist_ged_corr(
     test_samples_num: int = 5000,
     max_retries: int = 100,
     permissive: bool = True,
+    seed: tp.Optional[int] = 1234,
     verbose: bool = True,
 ) -> DistGedCorr:
     device = model.device
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled").sample_num(
         test_samples_num,
+        seed=seed,
     )
-    mutator = SmilesMutator(max_retries=max_retries)
+    mutator = SmilesMutator(max_retries=max_retries, seed=seed)
     dists = torch.zeros((len(ds), ged_num), device=device)
     tokenizer = model.get_tokenizer()
     rhos = []
@@ -166,6 +168,7 @@ def calc_dist_prop_corr(
     repeats: int = 10,
     prop_names: tp.Optional[tp.Sequence[str]] = None,
     low_memory: bool = False,
+    seed: tp.Optional[int] = 1234,
     verbose: bool = True,
 ) -> dict[str, NDArray[np.float64]]:
     if prop_names is None:
@@ -177,7 +180,7 @@ def calc_dist_prop_corr(
     device = model.device
     src_ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
     corrs: dict[str, list[float]] = {k: [] for i, k in enumerate(prop_names)}
-    ds = src_ds.sample_num(num=smiles_num * repeats)
+    ds = src_ds.sample_num(num=smiles_num * repeats, seed=seed)
     dfs = np.array_split(ds.dataframe, indices_or_sections=repeats)
     with torch.inference_mode():
         for j, df in enumerate(dfs):

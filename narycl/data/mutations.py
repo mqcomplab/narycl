@@ -73,6 +73,7 @@ class SmilesMutator:
         mut_weights: tp.Optional[dict[Mut, float]] = None,
         max_retries: int = 10,
         avoid_replacing_h_with_p: bool = True,
+        seed: tp.Optional[int] = None,
     ) -> None:
         if sampling_specs is None:
             sampling_specs = DEFAULT_SAMPLING_SPECS
@@ -82,6 +83,7 @@ class SmilesMutator:
         self._sampling_specs = sampling_specs
         self._mut_weights = mut_weights
         self._max_retries = max_retries
+        self._rng = np.random.RandomState(seed)
 
         # It is meaningless to do this with P, would give very atypical molecules
         self._avoid_replacing_h_with_p = avoid_replacing_h_with_p
@@ -197,7 +199,7 @@ class SmilesMutator:
             # Pick one kind of mutation to perform
             _keys = np.array(list(avail_choices.keys()))
             _vals = np.array(list(avail_choices.values()))
-            choice = np.random.choice(_keys, p=_vals / sum(_vals))
+            choice = self._rng.choice(_keys, p=_vals / sum(_vals))
             if choice is Mut.ADD:
                 chosen_idx = self._add(new_molec, avail_idxs[choice])
             elif choice is Mut.REMOVE:
@@ -288,7 +290,7 @@ class SmilesMutator:
     def _remove(self, molec: Chem.RWMol, avail_idxs: list[int]) -> int:
         orig = deepcopy(molec)
         # Get one random leaf idx and remove it
-        idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
+        idx = avail_idxs[self._rng.randint(0, len(avail_idxs))]
         molec.RemoveAtom(idx)
         self._validate_molec(orig, molec, "remove")
         return idx
@@ -300,7 +302,7 @@ class SmilesMutator:
         avail_idxs: list[int],
     ) -> int:
         orig = deepcopy(molec)
-        idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
+        idx = avail_idxs[self._rng.randint(0, len(avail_idxs))]
         selected_atom = molec.GetAtomWithIdx(idx)
         explicit_valence = selected_atom.GetValence(Chem.ValenceType.EXPLICIT)
         selected_znum = selected_atom.GetAtomicNum()
@@ -317,7 +319,7 @@ class SmilesMutator:
 
         znums = np.array(list(znum_weights.keys()))
         vals = np.array(list(znum_weights.values()))
-        znum = np.random.choice(znums, p=vals / sum(vals)).item()
+        znum = self._rng.choice(znums, p=vals / sum(vals)).item()
         molec.ReplaceAtom(idx, Chem.Atom(znum))
         self._validate_molec(orig, molec, "replace")
         return idx
@@ -328,7 +330,7 @@ class SmilesMutator:
     # atom with a "heavy" atom
     def _add(self, molec: Chem.RWMol, avail_idxs: list[int]) -> int:
         orig = deepcopy(molec)
-        idx = avail_idxs[np.random.randint(0, len(avail_idxs))]
+        idx = avail_idxs[self._rng.randint(0, len(avail_idxs))]
         znum_weights = {
             ATOMIC_NUMBER[k]: v.weight for k, v in self._sampling_specs.items()
         }
@@ -342,7 +344,7 @@ class SmilesMutator:
 
         znums = np.array(list(znum_weights.keys()))
         vals = np.array(list(znum_weights.values()))
-        znum = np.random.choice(znums, p=vals / sum(vals)).item()
+        znum = self._rng.choice(znums, p=vals / sum(vals)).item()
         new_idx = molec.AddAtom(Chem.Atom(znum))
         molec.AddBond(idx, new_idx, Chem.rdchem.BondType.SINGLE)
         self._validate_molec(orig, molec, "Add")
