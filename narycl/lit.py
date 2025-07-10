@@ -177,11 +177,13 @@ class LogDistPropCorr(Callback):
         smiles_num: int = 2000,
         repeats: int = 10,
         prop_names: tp.Optional[tp.Sequence[str]] = None,
+        test_on_train_end: bool = True,
     ) -> None:
         super().__init__()
         self._repeats = repeats
         self._smiles_num = smiles_num
         self._prop_names = prop_names
+        self._test_on_train_end = test_on_train_end
 
     def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         model = pl_module.model
@@ -197,6 +199,8 @@ class LogDistPropCorr(Callback):
         )
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        if not self._test_on_train_end:
+            return
         if wandb.run is None:
             return
         model = pl_module.model
@@ -230,10 +234,13 @@ class LogDistPropCorr(Callback):
 class LogDistGedCorr(Callback):
     r"""Save histograms of dist-ged correlation, and table"""
 
-    def __init__(self, smiles_num: int = 5000, ged_num: int = 5) -> None:
+    def __init__(
+        self, smiles_num: int = 5000, ged_num: int = 5, test_on_train_end: bool = True
+    ) -> None:
         super().__init__()
         self._ged_num = ged_num
         self._smiles_num = smiles_num
+        self._test_on_train_end = test_on_train_end
 
     def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         model = pl_module.model
@@ -253,6 +260,8 @@ class LogDistGedCorr(Callback):
         )
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        if not self._test_on_train_end:
+            return
         if wandb.run is None:
             return
         model = pl_module.model
@@ -585,8 +594,16 @@ def run_lit_training(
     save_config = SaveConfig(config)
     log_step_and_epoch_time = LogStepAndEpochTime()
     wandb_log_first_batch = LogFirstBatch()
-    wandb_log_dist_ged_corr = LogDistGedCorr(config.dist_ged_smiles_num, ged_num=5)
-    wandb_log_dist_prop_corr = LogDistPropCorr(config.dist_prop_smiles_num, repeats=10)
+    wandb_log_dist_ged_corr = LogDistGedCorr(
+        config.dist_ged_smiles_num,
+        ged_num=5,
+        test_on_train_end=config.test_on_train_end,
+    )
+    wandb_log_dist_prop_corr = LogDistPropCorr(
+        config.dist_prop_smiles_num,
+        repeats=10,
+        test_on_train_end=config.test_on_train_end,
+    )
     callbacks: list[Callback] = [
         best_model_ckpt,
         latest_model_ckpt,
