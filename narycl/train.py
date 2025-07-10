@@ -42,6 +42,7 @@ def run_training(
                 ds_id=config.ds_id, subset="less110", labels="1gedx10", vocab=vocab
             )
         elif config.ds_id == "big-salsa":
+            # TODO: Add pre-tokenized version of big-salsa
             ds = SmilesDataset.from_hf(
                 ds_id="chembl-salsa",
                 subset="less110",
