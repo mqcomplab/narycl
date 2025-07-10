@@ -317,7 +317,12 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         # NOTE: Copies are required since PyArrow arrays are non-writeable, and do *not*
         # own the data
         labels = torch.from_numpy(table["labels"].to_numpy().copy())
+
+        # The following is a memory bottleneck
+        # PyArrow saves ChunkedArray in non-contigous regions in memory so a copy is
+        # required to create tensors. Finding an alternative would be desirable
         tokens = [torch.from_numpy(tkns.copy()) for tkns in table["tokens"].to_numpy()]
+
         if "anchor_flags" in table.column_names:
             anchor_flags = torch.from_numpy(table["anchor_flags"].to_numpy().copy())
         else:
