@@ -27,6 +27,7 @@ from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.config import TrainConfig, ContrastKind, ReconKind
 from narycl.data import (
     SmilesDataset,
+    TokensDataset,
     FixedSampleNumPerLabelBatchSampler,
     collate,
     Tokenizer,
@@ -466,22 +467,29 @@ def run_lit_training(
     vocab = config.ds_vocab if config.ds_vocab else []
     if config.ds_path:
         tags.append("custom-data")
-        ds = SmilesDataset.from_smiles_file(config.ds_path, vocab=vocab)
+        ds = SmilesDataset.from_smiles_file(
+            config.ds_path, vocab=vocab
+        ).get_tokens_dataset()
     elif config.ds_id:
         tags.append(config.ds_id)
         if config.ds_id == "chembl-salsa":
             ds = SmilesDataset.from_hf(
                 ds_id=config.ds_id, subset="less110", labels="1gedx10", vocab=vocab
-            )
+            ).get_tokens_dataset()
         elif config.ds_id == "big-salsa":
-            ds = SmilesDataset.from_hf(
-                ds_id="chembl-salsa",
-                subset="less110",
-                labels="true1gedx10",
-                vocab=vocab,
-            )
+            if vocab:
+                ds = SmilesDataset.from_hf(
+                    ds_id="chembl-salsa",
+                    subset="less110",
+                    labels="true1gedx10",
+                    vocab=vocab,
+                ).get_tokens_dataset()
+            else:
+                ds = TokensDataset.from_hf("big-salsa")
         else:
-            ds = SmilesDataset.from_hf(ds_id=config.ds_id, vocab=vocab)
+            ds = SmilesDataset.from_hf(
+                ds_id=config.ds_id, vocab=vocab
+            ).get_tokens_dataset()
     else:
         raise ValueError("Either ds_path or ds_id have to be specified")
     # Overwrite the configuration after vocab has been inferred
@@ -508,7 +516,7 @@ def run_lit_training(
         )
     else:
         dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})
-    dl = DataLoader(dataset=ds.get_tokens_dataset(), **dl_kwargs)
+    dl = DataLoader(dataset=ds, **dl_kwargs)
 
     # Model
     model_kind = config.model_kind

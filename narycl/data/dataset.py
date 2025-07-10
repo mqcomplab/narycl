@@ -151,8 +151,8 @@ class InvalidSmiles(tp.NamedTuple):
 class FixedSampleNumPerLabelBatchSampler:
     def __init__(
         self,
-        labels: tp.Union[tp.Sequence[int], NDArray[np.int64]],
-        anchor_flags: tp.Union[tp.Sequence[bool], NDArray[np.bool_]],
+        labels: tp.Union[tp.Sequence[int], NDArray[np.int64], Tensor],
+        anchor_flags: tp.Union[tp.Sequence[bool], NDArray[np.bool_], Tensor, None],
         distinct_labels_per_batch: int = 2,
         samples_per_label: int = 3,
         always_include_anchor_first: bool = False,
@@ -163,8 +163,22 @@ class FixedSampleNumPerLabelBatchSampler:
         discard_small_classes: bool = True,
         seed: tp.Optional[int] = None,
     ) -> None:
-        self._anchor_flags = torch.tensor(anchor_flags, dtype=torch.bool)
-        self._labels = torch.tensor(labels, dtype=torch.long)
+        if not isinstance(anchor_flags, Tensor):
+            self._anchor_flags = (
+                torch.tensor(anchor_flags, dtype=torch.bool)
+                if anchor_flags is not None
+                else None
+            )
+        else:
+            self._anchor_flags = anchor_flags
+        if not isinstance(labels, Tensor):
+            self._labels = torch.tensor(labels, dtype=torch.long)
+        else:
+            self._labels = labels
+        if anchor_flags is None and always_include_anchor_first:
+            raise ValueError(
+                "Anchor flags need to be specified if always_include_anchor_first=True"
+            )
         self._always_include_anchor_first = always_include_anchor_first
         self._randomize_sampled_labels = randomize_sampled_labels
         unique, inv, cnts = torch.unique(
@@ -216,6 +230,7 @@ class FixedSampleNumPerLabelBatchSampler:
                     all_idxs_perm = all_idxs
                 selected_list: list[int] = []
                 if self._always_include_anchor_first:
+                    assert self._anchor_flags is not None
                     anchor_idx = int(
                         all_idxs_perm[
                             self._anchor_flags[all_idxs_perm].nonzero()[0]
@@ -246,6 +261,19 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         self.labels = labels
         self.anchor_flags = anchor_flags
         self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
+
+    @classmethod
+    def from_hf(
+        cls,
+        ds_id: str = "big-salsa",
+        hf_token: tp.Optional[str] = None,
+    ) -> tpx.Self:
+        if ds_id != "big-salsa":
+            raise ValueError(f"Unsupported dataset {ds_id}")
+        path = fetch_file(
+            "big-salsa-10ge.tokenized.pq", DatasetKind.CHEMBL_SALSA, token=hf_token
+        )
+        return cls.from_tokens_file(path)
 
     def get_tokenizer(self) -> Tokenizer:
         return self._tokenizer
@@ -289,7 +317,12 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         # NOTE: Copies are required since PyArrow arrays are non-writeable, and do *not*
         # own the data
         labels = torch.from_numpy(table["labels"].to_numpy().copy())
+
+        # The following is a memory bottleneck
+        # PyArrow saves ChunkedArray in non-contigous regions in memory so a copy is
+        # required to create tensors. Finding an alternative would be desirable
         tokens = [torch.from_numpy(tkns.copy()) for tkns in table["tokens"].to_numpy()]
+
         if "anchor_flags" in table.column_names:
             anchor_flags = torch.from_numpy(table["anchor_flags"].to_numpy().copy())
         else:
