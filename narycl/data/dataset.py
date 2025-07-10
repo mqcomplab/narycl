@@ -304,50 +304,6 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         parquet.write_table(table, path)
         return self
 
-    def sample_anchors(
-        self, frac: float, seed: tp.Optional[int] = None, verbose: bool = False
-    ) -> tpx.Self:
-        if self.anchor_flags is None:
-            raise ValueError("Anchor flags must be set to sample anchors")
-        num = round(frac * self.anchor_flags.nonzero().view(-1).size(0))
-        return self.sample_anchors_num(num, seed, verbose)
-
-    # NOTE: This is slow
-    def sample_anchors_num(
-        self, num: int, seed: tp.Optional[int] = None, verbose: bool = False
-    ) -> tpx.Self:
-        if self.anchor_flags is None:
-            raise ValueError("Anchor flags must be set to sample anchors")
-        anchor_idxs = self.anchor_flags.nonzero().view(-1)
-        rng = torch.Generator()
-        if seed is not None:
-            rng = rng.manual_seed(seed)
-        selected_anchor_idxs = anchor_idxs[
-            torch.randperm(len(anchor_idxs), generator=rng)[:num]
-        ]
-        selected_anchor_labels = self.labels[selected_anchor_idxs]
-        selected_tokens: list[Tensor] = []
-        _selected_labels = []
-        _selected_anchor_flags = []
-        for anchor_idx, label in tqdm(
-            zip(selected_anchor_idxs, selected_anchor_labels),
-            total=num,
-            disable=not verbose,
-            position=0,
-            leave=False,
-            desc="Sampling anchors",
-        ):
-            mask = self.labels == label
-            selected_tokens.extend(self.tokens[i] for i in mask.nonzero().view(-1))
-            _selected_anchor_flags.append(self.anchor_flags[mask])
-            _selected_labels.append(self.labels[mask])
-
-        selected_labels = torch.cat(_selected_labels)
-        selected_anchor_flags = torch.cat(_selected_anchor_flags)
-        return type(self)(
-            self.vocab, selected_tokens, selected_labels, selected_anchor_flags
-        )
-
     @classmethod
     def from_tokens_file(
         cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = ()
@@ -600,11 +556,25 @@ class SmilesDataset(abc.Sized):
             znums.update(a.GetAtomicNum() for a in molec.GetAtoms())
         return {SYMBOL[k]: v for k, v in znums.items()}
 
+    def sample_labels_frac(
+        self, frac: float, seed: tp.Optional[int] = None
+    ) -> tpx.Self:
+        num_labels = len(np.unique(self.labels))
+        return self.sample_labels_num(round(num_labels * frac), seed)
+
+    def sample_labels_num(self, num: int, seed: tp.Optional[int] = None) -> tpx.Self:
+        rng = np.random.RandomState(seed)
+        labels = self.dataframe["labels"]
+        selected = labels.drop_duplicates().sample(n=num, random_state=rng)
+        return type(self)(
+            dataframe=self.dataframe[labels.isin(selected)].reset_index(drop=True),
+            vocab=self.vocab,
+        )
+
     # Return a randomly sampled subset of the dataset
     def sample(self, frac: float = 0.1, seed: tp.Optional[int] = None) -> tpx.Self:
-        rng = np.random.RandomState(seed)
-        df = self.dataframe.sample(frac=frac, random_state=rng).reset_index(drop=True)
-        return type(self)(dataframe=df, vocab=self.vocab)
+        num = len(self.dataframe)
+        return self.sample_num(round(frac * num), seed)
 
     def sample_num(self, num: int = 10_000, seed: tp.Optional[int] = None) -> tpx.Self:
         rng = np.random.RandomState(seed)
