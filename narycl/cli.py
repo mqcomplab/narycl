@@ -673,6 +673,10 @@ def train(
         str,
         Option("--memory-reduction"),
     ] = "mean",
+    test_on_train_end: tpx.Annotated[
+        bool,
+        Option("--test/--no-test"),
+    ] = False,
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
@@ -1037,6 +1041,7 @@ def train(
         position_embed=position_embed,
         memory_reduction=memory_reduction,
         layer_num=layer_num,
+        test_on_train_end=test_on_train_end,
         latent_dim=latent_dim,
         model_dim=model_dim,
         upsample_dim=upsample_dim,

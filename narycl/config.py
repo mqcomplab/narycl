@@ -47,6 +47,7 @@ class TrainConfig:
     max_epochs: int = 400
     batch_size: int = 64
     detect_anomaly: bool = False
+    test_on_train_end: bool = True
     amp: bool = False
     bamp: bool = False
     lr: float = 1e-3
