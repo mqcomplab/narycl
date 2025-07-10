@@ -304,6 +304,39 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         parquet.write_table(table, path)
         return self
 
+    def sample_anchors(self, frac: float, seed: tp.Optional[int] = None) -> tpx.Self:
+        if self.anchor_flags is None:
+            raise ValueError("Anchor flags must be set to sample anchors")
+        num = round(frac * self.anchor_flags.nonzero().view(-1).size(0).item())
+        return self.sample_anchors_num(num, seed)
+
+    def sample_anchors_num(self, num: int, seed: tp.Optional[int] = None) -> tpx.Self:
+        if self.anchor_flags is None:
+            raise ValueError("Anchor flags must be set to sample anchors")
+        anchor_idxs = self.anchor_flags.nonzero().view(-1)
+        rng = torch.Generator()
+        if seed is not None:
+            rng = rng.manual_seed(seed)
+        selected_anchor_idxs = anchor_idxs[
+            torch.randperm(len(anchor_idxs), generator=rng)[:num]
+        ]
+        selected_anchor_labels = labels[selected_anchor_idxs]
+        _selected_tokens = []
+        _selected_labels = []
+        _selected_anchor_flags = []
+        for anchor_idx, label in zip(selected_anchors, selected_anchor_labels):
+            mask = self.labels == label
+            _selected_tokens.append(self.tokens[mask])
+            _selected_anchor_flags.append(self.anchor_flags[mask])
+            _selected_labels.append(self.labels[mask])
+
+        selected_tokens = torch.cat(_selected_tokens)
+        selected_labels = torch.cat(_selected_labels)
+        selected_anchor_flags = torch.cat(_selected_anchor_flags)
+        return type(self)(
+            self.vocab, selected_tokens, selected_labels, selected_anchor_flags
+        )
+
     @classmethod
     def from_tokens_file(
         cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = ()
