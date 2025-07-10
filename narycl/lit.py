@@ -130,12 +130,16 @@ class LogInterpol(Callback):
         self,
         samples: int = 100,
         temperature: float = 0.1,
+        test_on_train_end: bool = True,
     ) -> None:
         super().__init__()
         self._samples = samples
         self._temperature = temperature
+        self._test_on_train_end = test_on_train_end
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        if not self._test_on_train_end:
+            return
         if wandb.run is None:
             return
         model = pl_module.model
@@ -626,7 +630,10 @@ def run_lit_training(
     ]
     if config.recon_kind is not None:
         # Only meaningful if there is reconstruction
-        wandb_log_interpol = LogInterpol(samples=config.interpol_samples_num)
+        wandb_log_interpol = LogInterpol(
+            samples=config.interpol_samples_num,
+            test_on_train_end=config.test_on_train_end,
+        )
         callbacks.append(wandb_log_interpol)
     trainer = Trainer(
         default_root_dir=config.out_path,
