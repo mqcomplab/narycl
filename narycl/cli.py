@@ -134,6 +134,7 @@ def dist_prop_corr(
         tp.Optional[list[str]],
         Option("-p", "--properties"),
     ] = None,
+    seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
     import torch
     from narycl.inference import load_model, calc_dist_prop_corr
@@ -145,7 +146,11 @@ def dist_prop_corr(
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     corrs = calc_dist_prop_corr(
-        model, smiles_num=smiles_num, prop_names=prop_names, low_memory=low_memory
+        model,
+        smiles_num=smiles_num,
+        prop_names=prop_names,
+        low_memory=low_memory,
+        seed=seed,
     )
     for k, v in corrs.items():
         console.print(f"{k} median (spearman) corr: {np.median(v):.4f}")
@@ -187,6 +192,7 @@ def dist_ged_corr(
         bool,
         Option("--permissive/--no-permissive"),
     ] = False,
+    seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
     import torch
     from narycl.inference import load_model, calc_dist_ged_corr, make_dist_hists
@@ -197,7 +203,9 @@ def dist_ged_corr(
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
-    data = calc_dist_ged_corr(model, ged_num, dist_kind, permissive=permissive)
+    data = calc_dist_ged_corr(
+        model, ged_num, dist_kind, permissive=permissive, seed=seed
+    )
     console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
     console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
     _, _ = make_dist_hists(data.dists, dist_kind)
@@ -207,34 +215,18 @@ def dist_ged_corr(
 @app.command()
 def mut(
     smiles: tpx.Annotated[
-        tp.Optional[list[str]],
-        Option("-s", "--smiles", show_default=False),
+        tp.Optional[list[str]], Option("-s", "--smiles", show_default=False)
     ] = None,
-    samples: tpx.Annotated[
-        int,
-        Option("--samples"),
-    ] = 1,
-    muts_num: tpx.Annotated[
-        int,
-        Option("-m", "--muts-num"),
-    ] = 1,
-    elements: tpx.Annotated[
-        tp.Optional[list[str]],
-        Option("-e", "--elements"),
-    ] = None,
-    kind: tpx.Annotated[
-        tp.Optional[str],
-        Option("-k", "--kind"),
-    ] = None,
-    equal_probs: tpx.Annotated[
-        bool,
-        Option("--equal-probs/--no-equal-probs"),
-    ] = False,
-    visualize: tpx.Annotated[
-        bool,
-        Option("--vis/--no-vis"),
-    ] = False,
+    samples: tpx.Annotated[int, Option("--samples")] = 1,
+    muts_num: tpx.Annotated[int, Option("-m", "--muts-num")] = 1,
+    elements: tpx.Annotated[tp.Optional[list[str]], Option("-e", "--elements")] = None,
+    kind: tpx.Annotated[tp.Optional[str], Option("-k", "--kind")] = None,
+    equal_probs: tpx.Annotated[bool, Option("--equal-probs/--no-equal-probs")] = False,
+    visualize: tpx.Annotated[bool, Option("--vis/--no-vis")] = False,
+    seed: tpx.Annotated[tp.Optional[int], Option("--seed")] = None,
 ) -> None:
+    if seed is None:
+        console.print("Seed is not set, results won't be reproducible")
     from rdkit import Chem
     from rdkit.Chem import Draw
     from narycl.data.mutations import (
@@ -263,10 +255,12 @@ def mut(
 
     if mut_kind is None:
         # Randomly perform mutations
-        mutator = SmilesMutator(sampling_specs=specs)
+        mutator = SmilesMutator(sampling_specs=specs, seed=seed)
     else:
         # Only choose a specific kind
-        mutator = SmilesMutator(sampling_specs=specs, mut_weights={mut_kind: 1.0})
+        mutator = SmilesMutator(
+            sampling_specs=specs, mut_weights={mut_kind: 1.0}, seed=seed
+        )
     for smi in smiles:
         mut_smis = mutator.generate_many_supermutant_smiles(
             smi, num=samples, muts_num=muts_num
