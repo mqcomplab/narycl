@@ -1,5 +1,6 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
 
+import json
 import functools
 from collections import abc
 from numpy.typing import NDArray
@@ -236,6 +237,7 @@ class FixedSampleNumPerLabelBatchSampler:
 class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def __init__(
         self,
+        vocab: tp.Sequence[str],
         tokens: list[Tensor],
         labels: Tensor,
         anchor_flags: tp.Optional[Tensor] = None,
@@ -243,6 +245,18 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         self.tokens = tokens
         self.labels = labels
         self.anchor_flags = anchor_flags
+        self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
+
+    def get_tokenizer(self) -> Tokenizer:
+        return self._tokenizer
+
+    @property
+    def vocab_len(self) -> int:
+        return self._tokenizer.vocab_len
+
+    @property
+    def vocab(self) -> list[str]:
+        return self._tokenizer.vocab
 
     def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
         path = Path(path)
@@ -251,30 +265,36 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
                 [t.numpy() for t in self.tokens], type=pyarrow.list_(pyarrow.int64())
             )
         }
-        pydict["labels"] = pyarrow.array(self.labels.numpy(), type=pyarrow.int64)
+        pydict["labels"] = pyarrow.array(self.labels.numpy(), type=pyarrow.int64())
         if self.anchor_flags is not None:
             pydict["anchor_flags"] = pyarrow.array(
-                self.anchor_flags.numpy(), type=pyarrow.int64
+                self.anchor_flags.numpy(), type=pyarrow.bool_()
             )
-        table = pyarrow.Table.from_pydict(pydict)
+        table = pyarrow.Table.from_pydict(
+            pydict, metadata={"vocab": json.dumps(self.vocab)}
+        )
         parquet.write_table(table, path)
         return self
 
     @classmethod
-    def from_tokens_file(cls, path: tp.Union[str, Path]) -> tpx.Self:
+    def from_tokens_file(
+        cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = ()
+    ) -> tpx.Self:
         table = parquet.read_table(path)
-        labels = torch.tensor(table.columns("labels").to_numpy(), dtype=torch.long)
-        tokens = [
-            torch.tensor(tkns, dtype=torch.long)
-            for tkns in table.columns("tokens").to_numpy()
-        ]
+        if not vocab:
+            try:
+                vocab = tp.cast(list[str], json.loads(table.schema.metadata[b"vocab"]))
+            except KeyError:
+                raise KeyError(f"'vocab' missing in {path} schema metadata") from None
+        # NOTE: Copies are required since PyArrow arrays are non-writeable, and do *not*
+        # own the data
+        labels = torch.from_numpy(table["labels"].to_numpy().copy())
+        tokens = [torch.from_numpy(tkns.copy()) for tkns in table["tokens"].to_numpy()]
         if "anchor_flags" in table.column_names:
-            anchor_flags = torch.tensor(
-                table.columns("anchor_flags").to_numpy(), dtype=torch.bool
-            )
+            anchor_flags = torch.from_numpy(table["anchor_flags"].to_numpy().copy())
         else:
             anchor_flags = None
-        return cls(tokens, labels, anchor_flags)
+        return cls(vocab, tokens, labels, anchor_flags)
 
     def __len__(self) -> int:
         return len(self.tokens)
@@ -423,6 +443,9 @@ class SmilesDataset(abc.Sized):
     def vocab(self) -> list[str]:
         return self._tokenizer.vocab
 
+    def get_tokenizer(self) -> Tokenizer:
+        return self._tokenizer
+
     @property
     def smiles(self) -> NDArray[np.object_]:
         return self._df["smiles"].values
@@ -481,7 +504,9 @@ class SmilesDataset(abc.Sized):
             anchor_flags = torch.from_numpy(self.anchor_flags)
         else:
             anchor_flags = None
-        return TokensDataset(self.tokens, torch.from_numpy(self.labels), anchor_flags)
+        return TokensDataset(
+            self.vocab, self.tokens, torch.from_numpy(self.labels), anchor_flags
+        )
 
     def __len__(self) -> int:
         return len(self._df)
