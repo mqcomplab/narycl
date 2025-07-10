@@ -310,6 +310,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         num = round(frac * self.anchor_flags.nonzero().view(-1).size(0))
         return self.sample_anchors_num(num, seed)
 
+    # NOTE: This is slow
     def sample_anchors_num(self, num: int, seed: tp.Optional[int] = None) -> tpx.Self:
         if self.anchor_flags is None:
             raise ValueError("Anchor flags must be set to sample anchors")
@@ -326,7 +327,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         _selected_anchor_flags = []
         for anchor_idx, label in zip(selected_anchor_idxs, selected_anchor_labels):
             mask = self.labels == label
-            selected_tokens.extend(t for i, t in enumerate(self.tokens) if mask[i])
+            selected_tokens.extend(self.tokens[i] for i in mask.nonzero().view(-1))
             _selected_anchor_flags.append(self.anchor_flags[mask])
             _selected_labels.append(self.labels[mask])
 
