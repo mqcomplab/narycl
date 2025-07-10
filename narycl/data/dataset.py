@@ -307,7 +307,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def sample_anchors(self, frac: float, seed: tp.Optional[int] = None) -> tpx.Self:
         if self.anchor_flags is None:
             raise ValueError("Anchor flags must be set to sample anchors")
-        num = round(frac * self.anchor_flags.nonzero().view(-1).size(0).item())
+        num = round(frac * self.anchor_flags.nonzero().view(-1).size(0))
         return self.sample_anchors_num(num, seed)
 
     def sample_anchors_num(self, num: int, seed: tp.Optional[int] = None) -> tpx.Self:
@@ -320,17 +320,16 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         selected_anchor_idxs = anchor_idxs[
             torch.randperm(len(anchor_idxs), generator=rng)[:num]
         ]
-        selected_anchor_labels = labels[selected_anchor_idxs]
-        _selected_tokens = []
+        selected_anchor_labels = self.labels[selected_anchor_idxs]
+        selected_tokens: list[Tensor] = []
         _selected_labels = []
         _selected_anchor_flags = []
-        for anchor_idx, label in zip(selected_anchors, selected_anchor_labels):
+        for anchor_idx, label in zip(selected_anchor_idxs, selected_anchor_labels):
             mask = self.labels == label
-            _selected_tokens.append(self.tokens[mask])
+            selected_tokens.extend(t for i, t in enumerate(self.tokens) if mask[i])
             _selected_anchor_flags.append(self.anchor_flags[mask])
             _selected_labels.append(self.labels[mask])
 
-        selected_tokens = torch.cat(_selected_tokens)
         selected_labels = torch.cat(_selected_labels)
         selected_anchor_flags = torch.cat(_selected_anchor_flags)
         return type(self)(
