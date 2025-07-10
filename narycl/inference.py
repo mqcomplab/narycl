@@ -86,7 +86,7 @@ def calc_dist_ged_corr(
 ) -> DistGedCorr:
     device = model.device
     ds = SmilesDataset.from_hf("chembl-salsa", "test5k", "unlabeled").sample_num(
-        test_samples_num
+        test_samples_num,
     )
     mutator = SmilesMutator(max_retries=max_retries)
     dists = torch.zeros((len(ds), ged_num), device=device)
@@ -97,7 +97,7 @@ def calc_dist_ged_corr(
     # sometimes generate strange tokens
     skipped = []
     with torch.inference_mode():
-        for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
+        for i, smi in tqdm(enumerate(ds.smiles), total=len(ds), disable=not verbose):
             tkns = tokenizer.tokenize_one(smi).to(device)
             latent = model.encode(tkns)
             try:
@@ -166,6 +166,7 @@ def calc_dist_prop_corr(
     repeats: int = 10,
     prop_names: tp.Optional[tp.Sequence[str]] = None,
     low_memory: bool = False,
+    verbose: bool = True,
 ) -> dict[str, NDArray[np.float64]]:
     if prop_names is None:
         prop_names = sorted(DEFAULT_DELTAPROP)
@@ -188,6 +189,7 @@ def calc_dist_prop_corr(
                 desc=f"Calculating Dist-Prop corr. sample {j+1}/{repeats}",
                 leave=False,
                 position=0,
+                disable=not verbose,
             ):
                 tkns = tokenizer.tokenize_one(smi).to(device)
                 latents[i, :] = model.encode(tkns)
@@ -202,6 +204,7 @@ def calc_dist_prop_corr(
                     leave=False,
                     position=0,
                     desc="Calculating pairwise distances",
+                    disable=not verbose,
                 ):
                     eu_dists[i] = torch.linalg.norm(lat0 - lat1, ord=2, dim=-1)
             else:

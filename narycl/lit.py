@@ -183,6 +183,19 @@ class LogDistPropCorr(Callback):
         self._smiles_num = smiles_num
         self._prop_names = prop_names
 
+    def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        model = pl_module.model
+        assert isinstance(model, Autoenc)  # mypy
+        corrs = calc_dist_prop_corr(
+            model,
+            smiles_num=max(round(self._smiles_num / 2), 1),
+            repeats=self._repeats,
+            prop_names=self._prop_names,
+        )
+        pl_module.log_dict(
+            {f"DistProp/{k}-median-corr": np.median(v).item() for k, v in corrs.items()}
+        )
+
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         if wandb.run is None:
             return
@@ -221,6 +234,23 @@ class LogDistGedCorr(Callback):
         super().__init__()
         self._ged_num = ged_num
         self._smiles_num = smiles_num
+
+    def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        model = pl_module.model
+        assert isinstance(model, Autoenc)  # mypy
+        data = calc_dist_ged_corr(
+            model,
+            self._ged_num,
+            "euclidean",
+            max(round(self._smiles_num / 5), 1),
+            permissive=True,
+        )
+        pl_module.log_dict(
+            {
+                "DistGed/spearman-rho": data.rho_mean,
+                "DistGed/kendall-tau": data.tau_mean,
+            }
+        )
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         if wandb.run is None:
