@@ -194,8 +194,17 @@ class LogDistPropCorr(Callback):
             repeats=self._repeats,
             prop_names=self._prop_names,
         )
+        medians = {
+            f"DistPropTrace/{k}-median-corr": np.median(v).item()
+            for k, v in corrs.items()
+        }
+        medians["DistPropTrace/overall-median-corr"] = np.mean(
+            list(medians.values())
+        ).item()
         pl_module.log_dict(
-            {f"DistProp/{k}-median-corr": np.median(v).item() for k, v in corrs.items()}
+            medians,
+            on_epoch=True,
+            on_step=False,
         )
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
@@ -254,9 +263,11 @@ class LogDistGedCorr(Callback):
         )
         pl_module.log_dict(
             {
-                "DistGed/spearman-rho": data.rho_mean,
-                "DistGed/kendall-tau": data.tau_mean,
-            }
+                "DistGedTrace/spearman-rho": data.rho_mean,
+                "DistGedTrace/kendall-tau": data.tau_mean,
+            },
+            on_epoch=True,
+            on_step=False,
         )
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:

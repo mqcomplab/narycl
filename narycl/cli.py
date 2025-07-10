@@ -675,7 +675,7 @@ def train(
     ] = "mean",
     test_on_train_end: tpx.Annotated[
         bool,
-        Option("--test-on-train-end/--no-test-on-train-end"),
+        Option("--test/--no-test"),
     ] = False,
     log_tb: tpx.Annotated[
         bool,
