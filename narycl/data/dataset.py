@@ -304,14 +304,18 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         parquet.write_table(table, path)
         return self
 
-    def sample_anchors(self, frac: float, seed: tp.Optional[int] = None) -> tpx.Self:
+    def sample_anchors(
+        self, frac: float, seed: tp.Optional[int] = None, verbose: bool = False
+    ) -> tpx.Self:
         if self.anchor_flags is None:
             raise ValueError("Anchor flags must be set to sample anchors")
         num = round(frac * self.anchor_flags.nonzero().view(-1).size(0))
-        return self.sample_anchors_num(num, seed)
+        return self.sample_anchors_num(num, seed, verbose)
 
     # NOTE: This is slow
-    def sample_anchors_num(self, num: int, seed: tp.Optional[int] = None) -> tpx.Self:
+    def sample_anchors_num(
+        self, num: int, seed: tp.Optional[int] = None, verbose: bool = False
+    ) -> tpx.Self:
         if self.anchor_flags is None:
             raise ValueError("Anchor flags must be set to sample anchors")
         anchor_idxs = self.anchor_flags.nonzero().view(-1)
@@ -325,7 +329,14 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         selected_tokens: list[Tensor] = []
         _selected_labels = []
         _selected_anchor_flags = []
-        for anchor_idx, label in zip(selected_anchor_idxs, selected_anchor_labels):
+        for anchor_idx, label in tqdm(
+            zip(selected_anchor_idxs, selected_anchor_labels),
+            total=num,
+            disable=not verbose,
+            position=0,
+            leave=False,
+            desc="Sampling anchors",
+        ):
             mask = self.labels == label
             selected_tokens.extend(self.tokens[i] for i in mask.nonzero().view(-1))
             _selected_anchor_flags.append(self.anchor_flags[mask])
