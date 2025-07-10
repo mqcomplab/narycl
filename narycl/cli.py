@@ -615,13 +615,10 @@ def dssplit(
     else:
         if in_ds_id == "chembl-salsa":
             ds = SmilesDataset.from_hf(
-                ds_id=in_ds_id,
-                subset="less110",
-                labels="unlabeled",
-                vocab=[],
+                ds_id=in_ds_id, subset="less110", labels="unlabeled"
             )
         else:
-            ds = SmilesDataset.from_hf(ds_id=in_ds_id, labels="unlabeled", vocab=[])
+            ds = SmilesDataset.from_hf(ds_id=in_ds_id, labels="unlabeled")
     parts = np.array_split(ds.dataframe, splits_num)
     for j, df in enumerate(parts):
         assert isinstance(df, pd.DataFrame)  # mypy
