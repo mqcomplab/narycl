@@ -669,7 +669,7 @@ def train(
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
-    ] = True,
+    ] = False,
     norm_first: tpx.Annotated[
         bool,
         Option("--norm-first/--no-norm-first"),
