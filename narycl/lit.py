@@ -471,25 +471,12 @@ def run_lit_training(
             config.ds_path, vocab=vocab
         ).get_tokens_dataset()
     elif config.ds_id:
-        tags.append(config.ds_id)
-        if config.ds_id == "chembl-salsa":
-            ds = SmilesDataset.from_hf(
-                ds_id=config.ds_id, subset="less110", labels="1gedx10", vocab=vocab
-            ).get_tokens_dataset()
-        elif config.ds_id == "big-salsa":
-            if vocab:
-                ds = SmilesDataset.from_hf(
-                    ds_id="chembl-salsa",
-                    subset="less110",
-                    labels="true1gedx10",
-                    vocab=vocab,
-                ).get_tokens_dataset()
-            else:
-                ds = TokensDataset.from_hf("big-salsa")
+        ds_id = config.ds_id
+        tags.append(ds_id)
+        if vocab:
+            ds = SmilesDataset.from_hf(ds_id=ds_id, vocab=vocab).get_tokens_dataset()
         else:
-            ds = SmilesDataset.from_hf(
-                ds_id=config.ds_id, vocab=vocab
-            ).get_tokens_dataset()
+            ds = TokensDataset.from_hf(ds_id)
     else:
         raise ValueError("Either ds_path or ds_id have to be specified")
     # Overwrite the configuration after vocab has been inferred
@@ -499,7 +486,7 @@ def run_lit_training(
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
     dl_kwargs: dict[str, tp.Any] = dict(collate_fn=collate, num_workers=cpus)
-    if samples_per_label is not None:
+    if samples_per_label > 1:
         if not (config.batch_size % samples_per_label == 0):
             raise ValueError(
                 "If training with a fixed sample num per label,"

@@ -268,12 +268,37 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         ds_id: str = "big-salsa",
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
-        if ds_id != "big-salsa":
+        fname_map = {
+            "big-salsa": "big-salsa-10ge.tokenized.pq",
+            "medium-salsa": "medium-salsa-10ge-50pct.tokenized.pq",
+            "small-salsa": "small-salsa-10ge-25pct.tokenized.pq",
+            "mini-salsa": "mini-salsa-10ge-10pct.tokenized.pq",
+            "micro-salsa": "micro-salsa-10ge-1pct.tokenized.pq",
+        }
+        if ds_id not in fname_map:
             raise ValueError(f"Unsupported dataset {ds_id}")
-        path = fetch_file(
-            "big-salsa-10ge.tokenized.pq", DatasetKind.CHEMBL_SALSA, token=hf_token
-        )
+        path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         return cls.from_tokens_file(path)
+
+    @classmethod
+    def big_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("big-salsa", hf_token)
+
+    @classmethod
+    def medium_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("medium-salsa", hf_token)
+
+    @classmethod
+    def small_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("small-salsa", hf_token)
+
+    @classmethod
+    def mini_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("mini-salsa", hf_token)
+
+    @classmethod
+    def micro_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("micro-salsa", hf_token)
 
     def get_tokenizer(self) -> Tokenizer:
         return self._tokenizer
@@ -424,44 +449,55 @@ class SmilesDataset(abc.Sized):
     @classmethod
     def from_hf(
         cls,
-        ds_id: str = "chembl-mini",
-        subset: str = "less110",
-        labels: str = "bitbirch",
+        ds_id: str = "big-salsa",
         vocab: tp.Sequence[str] = (),
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
-        # Get a huggingface dataset directly
-        # TODO: Simplify this logic
-        if ds_id == "chembl-mini":
-            if subset != "less110":
-                raise ValueError("No subsets supported for chembl-mini")
-            label_dict = {
-                "bitbirch": "chembl-bitbirch.csv",
-                "unlabeled": "chembl-bitbirch-unlabeled.csv",
-                "1gedx3": "chembl-bitbirch-1gedx3.csv",
-            }
-        else:
-            subsets = {"10pcent", "full", "less110", "test5k"}
-            if subset not in subsets:
-                raise ValueError(f"Subset should be one of {subsets}")
-            if labels == "1gedx4" and subset != "10pcent":
-                raise ValueError("Subset must be 10pcent for 1gedx4")
-            if labels in ["1gedx10", "true1gedx10"] and subset not in ["less110"]:
-                raise ValueError("Subset must be full|less110 for (true)1gedx10")
-            if subset == "test5k":
-                label_dict = {"unlabeled": "chembl-salsa-test5k.pq"}
-            else:
-                label_dict = {
-                    "unlabeled": f"chembl-salsa-{subset}-unlabeled.csv",
-                    "1gedx4": f"chembl-salsa-{subset}-1gedx4.csv",
-                    "1gedx10": f"chembl-salsa-{subset}-1gedx10.pq",
-                    "true1gedx10": f"chembl-salsa-{subset}-true1gedx10.pq",
-                }
-        if labels not in label_dict:
-            raise ValueError(f"Labels should be one of {list(label_dict.keys())}")
-        path = fetch_file(label_dict[labels], DatasetKind(ds_id), token=hf_token)
+        fname_map = {
+            "test-5k-salsa": "chembl-salsa-test5k.pq",
+            "full-unlabeled-salsa": "chembl-salsa-full-unlabeled.csv",
+            "less110-unlabeled-salsa": "chembl-salsa-less110-unlabeled.csv",
+            "big-salsa": "chembl-salsa-less110-true1gedx10.pq",
+            "medium-salsa": "medium-salsa-10ge-50pct.pq",
+            "small-salsa": "small-salsa-10ge-25pct.pq",
+            "mini-salsa": "mini-salsa-10ge-10pct.pq",
+            "micro-salsa": "micro-salsa-10ge-1pct.pq",
+        }
+        if ds_id not in fname_map:
+            raise ValueError(f"Unsupported dataset {ds_id}")
+        path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
         return cls(dataframe=fn(path), vocab=vocab)
+
+    @classmethod
+    def big_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("big-salsa", vocab, hf_token)
+
+    @classmethod
+    def medium_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("medium-salsa", vocab, hf_token)
+
+    @classmethod
+    def small_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("small-salsa", vocab, hf_token)
+
+    @classmethod
+    def mini_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("mini-salsa", vocab, hf_token)
+
+    @classmethod
+    def micro_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("micro-salsa", vocab, hf_token)
 
     @property
     def dataframe(self) -> pd.DataFrame:

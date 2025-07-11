@@ -56,7 +56,7 @@ class TrainConfig:
     dist_prop_smiles_num: int = 2000
     interpol_samples_num: int = 100
     lr_factor: float = 0.5
-    samples_per_label: tp.Optional[int] = None
+    samples_per_label: int = 1
     always_include_anchor_first: bool = False
     randomize_sampled_labels: bool = True
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
@@ -140,6 +140,9 @@ class TrainConfig:
     def from_json_file(cls, path: Path) -> tpx.Self:
         with open(path, mode="rt", encoding="utf-8") as f:
             dict_ = json.load(f)
+            # bw compat
+            if dict_.get("samples_per_label", 1) is None:
+                dict_["samples_per_label"] = 1
             if dict_.get("contrast_kind", None) is not None:
                 dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
             if dict_.get("recon_kind", None) is not None:

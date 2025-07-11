@@ -50,6 +50,10 @@ def zplot(
         str,
         Option("-k", "--kind"),
     ] = "umap",
+    seed: tpx.Annotated[
+        int,
+        Option("-s", "--seed"),
+    ] = 1234,
 ) -> None:
     import torch
     from rdkit import Chem
@@ -66,15 +70,14 @@ def zplot(
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     device = model.device
-    ds = SmilesDataset.from_hf("chembl-salsa", "less110", "unlabeled")
+    ds = SmilesDataset.from_hf("less110-unlabeled-salsa").sample_num(num, seed=seed)
     tokenizer = model.get_tokenizer()
-    ds_sample = ds.sample_num(num, seed=1234)
     latents = torch.zeros((num, model.latent_dim), device=device)
     descriptors = torch.zeros(num, device=device)
     fn = getattr(Descriptors, descr)
     model.eval()
     with torch.inference_mode():
-        for i, smi in tqdm(enumerate(ds_sample.smiles), total=len(ds_sample)):
+        for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
             tkns = tokenizer.tokenize_one(smi).to(device)
             latents[i, :] = model.encode(tkns)
             mol = Chem.MolFromSmiles(smi)
@@ -608,17 +611,12 @@ def dssplit(
         raise Abort()
 
     if in_ds_path is None and not in_ds_id:
-        in_ds_id = "chembl-mini"
+        in_ds_id = "less110-unlabeled-salsa"
 
     if in_ds_path is not None:
         ds = SmilesDataset.from_smiles_file(in_ds_path)
     else:
-        if in_ds_id == "chembl-salsa":
-            ds = SmilesDataset.from_hf(
-                ds_id=in_ds_id, subset="less110", labels="unlabeled"
-            )
-        else:
-            ds = SmilesDataset.from_hf(ds_id=in_ds_id, labels="unlabeled")
+        ds = SmilesDataset.from_hf(in_ds_id)
     parts = np.array_split(ds.dataframe, splits_num)
     for j, df in enumerate(parts):
         assert isinstance(df, pd.DataFrame)  # mypy
@@ -737,12 +735,12 @@ def train(
         int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
     ] = 400,
     samples_per_label: tpx.Annotated[
-        tp.Optional[int],
+        int,
         Option(
             "--samples-per-label",
             help="If defined, fix a given number of samples per label for each batch",
         ),
-    ] = None,
+    ] = 10,
     always_include_anchor_first: tpx.Annotated[
         bool,
         Option(
@@ -759,7 +757,7 @@ def train(
     ] = True,
     batch_size: tp.Annotated[
         int, Option("-b", "--batch-size", help="Batch size for training")
-    ] = 64,
+    ] = 60,
     model_kind: tp.Annotated[
         str, Option("-m", "--model", help="Type of model (gru|lstm|transformer)")
     ] = "transformer",
@@ -1009,7 +1007,7 @@ def train(
         ds_vocab = ds_vocab_path.read_text().split()
 
     if ds_path is None and not ds_id:
-        ds_id = "chembl-mini"
+        ds_id = "micro-salsa"
 
     if ds_path is not None and ds_id:
         console.print("--ds-path and --ds-id are mutually exclusive")
