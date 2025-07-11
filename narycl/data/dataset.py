@@ -339,14 +339,14 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
                 vocab = tp.cast(list[str], json.loads(table.schema.metadata[b"vocab"]))
             except KeyError:
                 raise KeyError(f"'vocab' missing in {path} schema metadata") from None
-        # NOTE: Copies are required since PyArrow arrays are non-writeable, and do *not*
-        # own the data
+        # NOTE: Copies are required since PyArrow arrays are non-writeable
         labels = torch.from_numpy(table["labels"].to_numpy().copy())
 
-        # The following is a memory bottleneck
-        # PyArrow saves ChunkedArray in non-contigous regions in memory so a copy is
-        # required to create tensors. Finding an alternative would be desirable
-        tokens = [torch.from_numpy(tkns.copy()) for tkns in table["tokens"].to_numpy()]
+        # NOTE: The following copies are a memory bottleneck
+        # PyArrow iteration uses iterchunks under the hood, so it is efficient
+        tokens = [
+            torch.from_numpy(tkns.values.to_numpy().copy()) for tkns in table["tokens"]
+        ]
 
         if "anchor_flags" in table.column_names:
             anchor_flags = torch.from_numpy(table["anchor_flags"].to_numpy().copy())
