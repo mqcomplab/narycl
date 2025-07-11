@@ -1007,7 +1007,7 @@ def train(
         ds_vocab = ds_vocab_path.read_text().split()
 
     if ds_path is None and not ds_id:
-        ds_id = "chembl-mini"
+        ds_id = "micro-salsa"
 
     if ds_path is not None and ds_id:
         console.print("--ds-path and --ds-id are mutually exclusive")

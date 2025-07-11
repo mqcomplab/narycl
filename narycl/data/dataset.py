@@ -268,18 +268,37 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         ds_id: str = "big-salsa",
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
-        if ds_id not in [
-            "big-salsa",
-            "medium-salsa",
-            "small-salsa",
-            "mini-salsa",
-            "micro-salsa",
-        ]:
+        fname_map = {
+            "big-salsa": "big-salsa-10ge.tokenized.pq",
+            "medium-salsa": "medium-salsa-10ge-50pct.tokenized.pq",
+            "small-salsa": "small-salsa-10ge-25pct.tokenized.pq",
+            "mini-salsa": "mini-salsa-10ge-10pct.tokenized.pq",
+            "micro-salsa": "micro-salsa-10ge-1pct.tokenized.pq",
+        }
+        if ds_id not in fname_map:
             raise ValueError(f"Unsupported dataset {ds_id}")
-        path = fetch_file(
-            f"{ds_id}-10ge.tokenized.pq", DatasetKind.CHEMBL_SALSA, token=hf_token
-        )
+        path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         return cls.from_tokens_file(path)
+
+    @classmethod
+    def big_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("big-salsa", hf_token)
+
+    @classmethod
+    def medium_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("medium-salsa", hf_token)
+
+    @classmethod
+    def small_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("small-salsa", hf_token)
+
+    @classmethod
+    def mini_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("mini-salsa", hf_token)
+
+    @classmethod
+    def micro_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("micro-salsa", hf_token)
 
     def get_tokenizer(self) -> Tokenizer:
         return self._tokenizer
@@ -434,26 +453,51 @@ class SmilesDataset(abc.Sized):
         vocab: tp.Sequence[str] = (),
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
-        if ds_id not in [
-            "test-5k-salsa",
-            "full-unlabeled-salsa",
-            "less110-unlabeled-salsa",
-            "big-salsa",
-            "medium-salsa",
-            "small-salsa",
-            "mini-salsa",
-            "micro-salsa",
-        ]:
-            raise ValueError(f"Unsupported dataset {ds_id}")
-        id_fname_map = {
+        fname_map = {
             "test-5k-salsa": "chembl-salsa-test5k.pq",
             "full-unlabeled-salsa": "chembl-salsa-full-unlabeled.csv",
             "less110-unlabeled-salsa": "chembl-salsa-less110-unlabeled.csv",
+            "big-salsa": "chembl-salsa-less110-true1gedx10.pq",
+            "medium-salsa": "medium-salsa-10ge-50pct.pq",
+            "small-salsa": "small-salsa-10ge-25pct.pq",
+            "mini-salsa": "mini-salsa-10ge-10pct.pq",
+            "micro-salsa": "micro-salsa-10ge-1pct.pq",
         }
-        fname = id_fname_map.get(ds_id, f"{ds_id}-10ge.pq")
-        path = fetch_file(fname, DatasetKind.CHEMBL_SALSA, token=hf_token)
+        if ds_id not in fname_map:
+            raise ValueError(f"Unsupported dataset {ds_id}")
+        path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
         return cls(dataframe=fn(path), vocab=vocab)
+
+    @classmethod
+    def big_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("big-salsa", vocab, hf_token)
+
+    @classmethod
+    def medium_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("medium-salsa", vocab, hf_token)
+
+    @classmethod
+    def small_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("small-salsa", vocab, hf_token)
+
+    @classmethod
+    def mini_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("mini-salsa", vocab, hf_token)
+
+    @classmethod
+    def micro_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        return cls.from_hf("micro-salsa", vocab, hf_token)
 
     @property
     def dataframe(self) -> pd.DataFrame:
