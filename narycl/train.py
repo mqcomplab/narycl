@@ -71,7 +71,7 @@ def run_training(
         "collate_fn": collate,
         "num_workers": cpus,
     }
-    if samples_per_label is not None:
+    if samples_per_label > 1:
         if not (config.batch_size % samples_per_label == 0):
             raise ValueError(
                 "If training with a fixed sample num per label,"

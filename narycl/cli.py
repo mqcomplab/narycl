@@ -735,12 +735,12 @@ def train(
         int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
     ] = 400,
     samples_per_label: tpx.Annotated[
-        tp.Optional[int],
+        int,
         Option(
             "--samples-per-label",
             help="If defined, fix a given number of samples per label for each batch",
         ),
-    ] = None,
+    ] = 10,
     always_include_anchor_first: tpx.Annotated[
         bool,
         Option(
@@ -757,7 +757,7 @@ def train(
     ] = True,
     batch_size: tp.Annotated[
         int, Option("-b", "--batch-size", help="Batch size for training")
-    ] = 64,
+    ] = 60,
     model_kind: tp.Annotated[
         str, Option("-m", "--model", help="Type of model (gru|lstm|transformer)")
     ] = "transformer",

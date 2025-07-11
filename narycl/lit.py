@@ -486,7 +486,7 @@ def run_lit_training(
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
     dl_kwargs: dict[str, tp.Any] = dict(collate_fn=collate, num_workers=cpus)
-    if samples_per_label is not None:
+    if samples_per_label > 1:
         if not (config.batch_size % samples_per_label == 0):
             raise ValueError(
                 "If training with a fixed sample num per label,"
