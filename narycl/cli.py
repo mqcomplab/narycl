@@ -665,7 +665,7 @@ def train(
     test_on_train_end: tpx.Annotated[
         bool,
         Option("--test/--no-test"),
-    ] = False,
+    ] = True,
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
