@@ -269,6 +269,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
+            "orig-salsa": "orig-salsa-10ge.tokenized.pq",
             "big-salsa": "big-salsa-10ge.tokenized.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.tokenized.pq",
             "small-salsa": "small-salsa-10ge-25pct.tokenized.pq",
@@ -279,6 +280,10 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
             raise ValueError(f"Unsupported dataset {ds_id}")
         path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         return cls.from_tokens_file(path)
+
+    @classmethod
+    def orig_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
+        return cls.from_hf("orig-salsa", hf_token)
 
     @classmethod
     def big_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
