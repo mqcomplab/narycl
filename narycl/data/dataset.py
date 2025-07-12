@@ -457,6 +457,7 @@ class SmilesDataset(abc.Sized):
             "test-5k-salsa": "chembl-salsa-test5k.pq",
             "full-unlabeled-salsa": "chembl-salsa-full-unlabeled.csv",
             "less110-unlabeled-salsa": "chembl-salsa-less110-unlabeled.csv",
+            "orig-salsa": "orig-salsa-10ge.pq",
             "big-salsa": "chembl-salsa-less110-true1gedx10.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.pq",
             "small-salsa": "small-salsa-10ge-25pct.pq",
@@ -468,6 +469,13 @@ class SmilesDataset(abc.Sized):
         path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
         return cls(dataframe=fn(path), vocab=vocab)
+
+    @classmethod
+    def orig_salsa(
+        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+    ) -> tpx.Self:
+        # Original data used for training the SALSA model
+        return cls.from_hf("orig-salsa", vocab, hf_token)
 
     @classmethod
     def big_salsa(
