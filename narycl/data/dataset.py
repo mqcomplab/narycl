@@ -1,5 +1,6 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
 
+import matplotlib.pyplot as plt
 import json
 import functools
 from collections import abc
@@ -937,6 +938,52 @@ class SmilesDataset(abc.Sized):
                 console.print("Done!")
         # Re-enable logging
         RDLogger.EnableLog("rdApp.*")  # type: ignore
+        return self
+
+    def plot_num_atoms_hist(
+        self, anchors_only: bool = True, heavy_only: bool = True
+    ) -> tpx.Self:
+        # Plot histograms for distribution of smiles lengths
+        def num_atoms(smi: str) -> int:
+            mol = Chem.MolFromSmiles(smi)
+            if mol is None:
+                raise ValueError(f"Could not reconstruct smiles for {smi}")
+            return mol.GetNumAtoms(onlyExplicit=heavy_only)
+
+        if anchors_only:
+            if not self.has_anchor_flags:
+                raise ValueError(
+                    "anchors_only=True not supported for data with no anchor flags"
+                )
+            num = self.dataframe["smiles"][self.anchor_flags].apply(
+                lambda s: num_atoms(s)
+            )
+        else:
+            num = self.dataframe["smiles"].apply(lambda s: num_atoms(s))
+        fig, ax = plt.subplots()
+        ax.hist(num, histtype="stepfilled", density=True, bins=150, alpha=0.8)
+        ax.set_xlabel(
+            f"Num. Atoms {' (heavy only)' if heavy_only else ''}{' (anchors only)' if anchors_only else ''}"  # noqa:E501
+        )
+        ax.set_ylabel(r"Density")
+        plt.show()
+        return self
+
+    def plot_strlen_hist(self, anchors_only: bool = True) -> tpx.Self:
+        # Plot histograms for distribution of smiles lengths
+        if anchors_only:
+            if not self.has_anchor_flags:
+                raise ValueError(
+                    "anchors_only=True not supported for data with no anchor flags"
+                )
+            smiles_len = self.dataframe["smiles"][self.anchor_flags].str.len()
+        else:
+            smiles_len = self.dataframe["smiles"].str.len()
+        fig, ax = plt.subplots()
+        ax.hist(smiles_len, histtype="stepfilled", density=True, bins=150, alpha=0.8)
+        ax.set_xlabel(f"Length of SMILES{' (anchors only)' if anchors_only else ''}")
+        ax.set_ylabel(r"Density")
+        plt.show()
         return self
 
 
