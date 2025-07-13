@@ -19,10 +19,19 @@ from narycl.data.tokenizer import TokensParseError
 
 # Spherical linear interpolation in N-dimensional space
 def slerp(z0: Tensor, z1: Tensor, t: float) -> Tensor:
-    angle = torch.acos(cosine_similarity(z0, z1))
+    assert z0.dim() == 2
+    assert z1.dim() == 2
+    angle = torch.acos(cosine_similarity(z0, z1)).unsqueeze(1)
     a = torch.sin((1 - t) * angle) * z0
     b = torch.sin(t * angle) * z1
     return (a + b) / torch.sin(angle)
+
+
+# Linear interpolation in N-dimensional space
+def lerp(z0: Tensor, z1: Tensor, t: float) -> Tensor:
+    assert z0.dim() == 2
+    assert z1.dim() == 2
+    return (1 - t) * z0 + t * z1
 
 
 # Get the smiles midpoint between 2 smiles strings
