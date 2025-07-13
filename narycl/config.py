@@ -52,9 +52,6 @@ class TrainConfig:
     bamp: bool = False
     lr: float = 1e-3
     lr_step: int = 100
-    dist_ged_smiles_num: int = 5000
-    dist_prop_smiles_num: int = 2000
-    interpol_samples_num: int = 100
     lr_factor: float = 0.5
     samples_per_label: int = 1
     always_include_anchor_first: bool = False
@@ -77,6 +74,12 @@ class TrainConfig:
     nary_divide_by_num_labels: bool = False
     nary_half_inter_msd: bool = True
     nary_allow_fast_path: bool = False
+    # Testing options
+    dist_ged_ds_id: str = "test5k-less110-unlabeled-salsa"
+    dist_prop_ds_id: str = "less110-unlabeled-salsa"
+    dist_ged_smiles_num: int = 5000
+    dist_prop_smiles_num: int = 2000
+    interpol_samples_num: int = 100
 
     @staticmethod
     def parse_nary_loss_options(opts: str) -> dict[str, bool]:
@@ -176,3 +179,6 @@ class TrainConfig:
         if self.lambda_factor is None:
             return 0.5, 0.5
         return self.lambda_factor, 1 - self.lambda_factor
+
+
+DEFAULT = TrainConfig(out_path="", ds_vocab=[])

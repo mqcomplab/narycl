@@ -43,6 +43,7 @@ from narycl.data.hfhub import fetch_file, DatasetKind
 from narycl.data.descriptors import make_descriptor_array
 from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.console import console
+from narycl.utils import smiles_num_atoms
 
 
 def collate(batch: list[tuple[Tensor, Tensor]]) -> tuple[Tensor, Tensor]:
@@ -460,9 +461,11 @@ class SmilesDataset(abc.Sized):
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
-            "test-5k-salsa": "chembl-salsa-test5k.pq",
+            "test5k-less110-unlabeled-salsa": "chembl-salsa-test5k.pq",
+            "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-salsa.pq",  # noqa:E501
             "full-unlabeled-salsa": "chembl-salsa-full-unlabeled.csv",
             "less110-unlabeled-salsa": "chembl-salsa-less110-unlabeled.csv",
+            "less110-max35heavy-unlabeled-salsa": "less110-max35heavy-unlabeled-salsa.pq",  # noqa:E501
             "orig-salsa": "orig-salsa-10ge.pq",
             "big-salsa": "chembl-salsa-less110-true1gedx10.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.pq",
@@ -531,7 +534,7 @@ class SmilesDataset(abc.Sized):
 
     @property
     def smiles(self) -> NDArray[np.object_]:
-        return self._df["smiles"].values
+        return self.dataframe["smiles"].values
 
     @property
     def tokens(self) -> list[Tensor]:
@@ -539,27 +542,29 @@ class SmilesDataset(abc.Sized):
 
     @property
     def labels(self) -> NDArray[np.int64]:
-        return self._df.get("labels", pd.Series()).values.astype(np.int64)
+        return self.dataframe.get("labels", pd.Series()).values.astype(np.int64)
 
     @property
     def anchor_flags(self) -> NDArray[np.bool_]:
-        return self._df.get("anchor_flags", pd.Series()).values.astype(np.bool_)
+        return self.dataframe.get("anchor_flags", pd.Series()).values.astype(np.bool_)
 
     @property
     def maha_distances(self) -> NDArray[np.float32]:
-        return self._df.get("maha_distances", pd.Series()).values.astype(np.float32)
+        return self.dataframe.get("maha_distances", pd.Series()).values.astype(
+            np.float32
+        )
 
     @property
     def has_labels(self) -> bool:
-        return "labels" in self._df.columns
+        return "labels" in self.dataframe.columns
 
     @property
     def has_anchor_flags(self) -> bool:
-        return "anchor_flags" in self._df.columns
+        return "anchor_flags" in self.dataframe.columns
 
     @property
     def has_maha_distances(self) -> bool:
-        return "maha_distances" in self._df.columns
+        return "maha_distances" in self.dataframe.columns
 
     @property
     def has_descriptors(self) -> bool:
@@ -575,9 +580,9 @@ class SmilesDataset(abc.Sized):
         csv: bool = False,
     ) -> tpx.Self:
         if csv:
-            self._df.to_csv(path, index=False)
+            self.dataframe.to_csv(path, index=False)
         else:
-            self._df.to_parquet(path, index=False)
+            self.dataframe.to_parquet(path, index=False)
         return self
 
     def get_tokens_dataset(self) -> TokensDataset:
@@ -592,7 +597,7 @@ class SmilesDataset(abc.Sized):
         )
 
     def __len__(self) -> int:
-        return len(self._df)
+        return len(self.dataframe)
 
     def element_fractions(self) -> dict[str, float]:
         counts = self.element_counts()
@@ -634,19 +639,57 @@ class SmilesDataset(abc.Sized):
     def drop_labels(self) -> tpx.Self:
         if not self.has_labels:
             return self
-        self._df.drop(columns="labels", inplace=True)
+        self.dataframe.drop(columns="labels", inplace=True)
         return self
 
     def drop_anchor_flags(self) -> tpx.Self:
         if not self.has_anchor_flags:
             return self
-        self._df.drop(columns="anchor_flags", inplace=True)
+        self.dataframe.drop(columns="anchor_flags", inplace=True)
         return self
 
     def drop_maha_distances(self) -> tpx.Self:
         if not self.has_maha_distances:
             return self
-        self._df.drop(columns="maha_distances", inplace=True)
+        self.dataframe.drop(columns="maha_distances", inplace=True)
+        return self
+
+    def filter_duplicates(self, verbose: bool = True) -> tpx.Self:
+        initial_len = len(self)
+        self.dataframe.drop_duplicates(subset="smiles", inplace=True, ignore_index=True)
+        if verbose:
+            console.print(f"Discarded {initial_len - len(self)} *duplicate* smiles")
+        return self
+
+    def filter_frags(self, verbose: bool = True) -> tpx.Self:
+        to_keep = self._df["smiles"].apply(lambda s: "." not in s)
+        initial_len = len(self)
+        self._df = self._df[to_keep]
+        self._df.reset_index(drop=True, inplace=True)
+        if verbose:
+            console.print(f"Discarded {initial_len - len(self)} *fragment* smiles")
+        return self
+
+    def filter_smiles_by_heavy_atoms_num(
+        self,
+        /,
+        min_val: int = 1,
+        max_val: int = 36,
+        verbose: bool = True,
+    ) -> tpx.Self:
+        # Min included, max excluded
+        if min_val >= max_val or min_val <= 0:
+            raise ValueError("Must be 0 < min < max")
+        initial_len = len(self)
+        num = self._df["smiles"].apply(lambda s: smiles_num_atoms(s))
+        to_keep = (min_val <= num) & (num < max_val)
+        self._df = self._df[to_keep]
+        self._df.reset_index(drop=True, inplace=True)
+        if verbose:
+            console.print(
+                f"Discarded {initial_len - len(self)} smiles,"
+                f" outside ({min_val}, {max_val}) range of heavy atoms"
+            )
         return self
 
     def filter_smiles_by_len(
@@ -659,8 +702,12 @@ class SmilesDataset(abc.Sized):
         len_ = self._df["smiles"].str.len()
         to_keep = (min_val <= len_) & (len_ < max_val)
         self._df = self._df[to_keep]
+        self._df.reset_index(drop=True, inplace=True)
         if verbose:
-            console.print(f"Discarded {initial_len - len(self)} smiles")
+            console.print(
+                f"Discarded {initial_len - len(self)} smiles,"
+                f"outside ({min_val}, {max_val}) range of lengths"
+            )
         return self
 
     def filter_low_std_descriptors(
@@ -940,30 +987,22 @@ class SmilesDataset(abc.Sized):
         RDLogger.EnableLog("rdApp.*")  # type: ignore
         return self
 
-    def plot_num_atoms_hist(
-        self, anchors_only: bool = True, heavy_only: bool = True
-    ) -> tpx.Self:
+    def plot_heavy_atoms_num_hist(self, anchors_only: bool = True) -> tpx.Self:
         # Plot histograms for distribution of smiles lengths
-        def num_atoms(smi: str) -> int:
-            mol = Chem.MolFromSmiles(smi)
-            if mol is None:
-                raise ValueError(f"Could not reconstruct smiles for {smi}")
-            return mol.GetNumAtoms(onlyExplicit=heavy_only)
-
         if anchors_only:
             if not self.has_anchor_flags:
                 raise ValueError(
                     "anchors_only=True not supported for data with no anchor flags"
                 )
-            num = self.dataframe["smiles"][self.anchor_flags].apply(
-                lambda s: num_atoms(s)
-            )
+            selected_smiles = self.dataframe["smiles"][self.anchor_flags]
         else:
-            num = self.dataframe["smiles"].apply(lambda s: num_atoms(s))
+            selected_smiles = self.dataframe["smiles"]
+
+        num = selected_smiles.apply(lambda s: smiles_num_atoms(s))
         fig, ax = plt.subplots()
         ax.hist(num, histtype="stepfilled", density=True, bins=150, alpha=0.8)
         ax.set_xlabel(
-            f"Num. Atoms {' (heavy only)' if heavy_only else ''}{' (anchors only)' if anchors_only else ''}"  # noqa:E501
+            f"Num. Atoms {' (anchors only)' if anchors_only else ''}"  # noqa:E501
         )
         ax.set_ylabel(r"Density")
         plt.show()
@@ -976,9 +1015,11 @@ class SmilesDataset(abc.Sized):
                 raise ValueError(
                     "anchors_only=True not supported for data with no anchor flags"
                 )
-            smiles_len = self.dataframe["smiles"][self.anchor_flags].str.len()
+            selected_smiles = self.dataframe["smiles"][self.anchor_flags]
         else:
-            smiles_len = self.dataframe["smiles"].str.len()
+            selected_smiles = self.dataframe["smiles"]
+
+        smiles_len = selected_smiles.str.len()
         fig, ax = plt.subplots()
         ax.hist(smiles_len, histtype="stepfilled", density=True, bins=150, alpha=0.8)
         ax.set_xlabel(f"Length of SMILES{' (anchors only)' if anchors_only else ''}")
@@ -987,6 +1028,7 @@ class SmilesDataset(abc.Sized):
         return self
 
 
+# TODO: Add filter to remove frags and properties to the initial dataset
 def read_chembl_file(path: tp.Union[Path, str], sep: str = "\t") -> list[str]:
     # These files only have smiles
     # Chembl smi files are tab separated

@@ -74,9 +74,9 @@ class DistGedCorr:
     dists: NDArray[np.float32]
 
 
-# TODO: Allow different ds-id
 def calc_dist_ged_corr(
     model: Autoenc,
+    ds_id: str,
     ged_num: int = 5,
     dist_kind: str = "euclidean",
     test_samples_num: int = 5000,
@@ -86,7 +86,7 @@ def calc_dist_ged_corr(
     verbose: bool = True,
 ) -> DistGedCorr:
     device = model.device
-    ds = SmilesDataset.from_hf("test-5k-salsa").sample_num(test_samples_num, seed)
+    ds = SmilesDataset.from_hf(ds_id).sample_num(test_samples_num, seed)
     mutator = SmilesMutator(max_retries=max_retries, seed=seed)
     dists = torch.zeros((len(ds), ged_num), device=device)
     tokenizer = model.get_tokenizer()
@@ -115,7 +115,6 @@ def calc_dist_ged_corr(
                 else:
                     raise ValueError(f"Unknown distance kind {dist_kind}")
             geds = np.arange(1, ged_num + 1)
-            # TODO: Do we want statistic or pval here?
             rho = spearmanr(geds, dists[i, :].cpu().detach().numpy()).statistic
             tau = kendalltau(geds, dists[i, :].cpu().detach().numpy()).statistic
             rhos.append(rho)
@@ -157,10 +156,10 @@ def make_dist_hists(
     return fig, axs.tolist()
 
 
-# TODO: Allow different ds-id
 # TODO: Naming inconsistent with calc_ged_...
 def calc_dist_prop_corr(
     model: Autoenc,
+    ds_id: str,
     smiles_num: int = 5000,
     repeats: int = 10,
     prop_names: tp.Optional[tp.Sequence[str]] = None,
@@ -175,9 +174,7 @@ def calc_dist_prop_corr(
     prop_num = len(prop_names)
     tokenizer = model.get_tokenizer()
     device = model.device
-    ds = SmilesDataset.from_hf("less110-unlabeled-salsa").sample_num(
-        smiles_num * repeats, seed
-    )
+    ds = SmilesDataset.from_hf(ds_id).sample_num(smiles_num * repeats, seed)
     corrs: dict[str, list[float]] = {k: [] for i, k in enumerate(prop_names)}
     dfs = np.array_split(ds.dataframe, indices_or_sections=repeats)
     with torch.inference_mode():
