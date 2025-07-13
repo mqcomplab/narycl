@@ -51,7 +51,7 @@ def zplot(
     ] = "umap",
     ds_id: tpx.Annotated[
         str,
-        Option("-d", "--ds-id"),
+        Option("--ds-id"),
     ] = DEFAULT.dist_prop_ds_id,
     seed: tpx.Annotated[
         int,
@@ -142,7 +142,7 @@ def dist_prop_corr(
     ] = None,
     ds_id: tpx.Annotated[
         str,
-        Option("-d", "--ds-id"),
+        Option("--ds-id"),
     ] = DEFAULT.dist_prop_ds_id,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
@@ -205,7 +205,7 @@ def dist_ged_corr(
     ] = False,
     ds_id: tpx.Annotated[
         str,
-        Option("-d", "--ds-id"),
+        Option("--ds-id"),
     ] = DEFAULT.dist_ged_ds_id,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
