@@ -216,6 +216,7 @@ class TransformerAutoenc(Autoenc):
         tgt_len: tp.Optional[int] = None,
         strat: str = "greedy",
         temperature: float = 1.0,  # For probabilistic sampling only
+        topp_threshold: float = 0.9,  # For topp sampling
     ) -> Tensor:
         # NOTE: If eos is not predicted then this decodes until tgt_len and stops
         if z.dim() > 1:
@@ -234,6 +235,21 @@ class TransformerAutoenc(Autoenc):
             elif strat == "sample":
                 # Probabilistic sampling
                 probs = torch.softmax(logits / temperature, dim=-1)
+                next_tkn = torch.multinomial(probs, 1).view(1, 1)
+            elif strat == "topp":
+                probs = torch.softmax(logits / temperature, dim=-1)
+                sort_probs, sort_idxs = torch.sort(probs, stable=True, descending=True)
+                cumsum_probs = torch.cumsum(sort_probs, dim=0)
+                # +1 is required here, since this selects until right before the topp
+                # thresh. The next one will overshoot the thresh
+                # NOTE: This slice is legal even if len(selected_num) > len(sort_probs)
+                selected_num = torch.count_nonzero(cumsum_probs < topp_threshold) + 1
+                # Set non-selected to 0
+                sort_probs[selected_num:] = 0.0
+                # Unsort
+                probs = sort_probs[sort_idxs.argsort()]
+                # Normalize
+                probs = probs / probs.sum()
                 next_tkn = torch.multinomial(probs, 1).view(1, 1)
             else:
                 raise ValueError(f"Unknown strat {strat}")
