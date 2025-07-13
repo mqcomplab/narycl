@@ -666,7 +666,7 @@ class SmilesDataset(abc.Sized):
             groups = self.dataframe["smiles"][self.anchor_flags]
             groups.drop_duplicates(inplace=True)
             selected_labels = self.dataframe["labels"][groups.index]
-            selected_entries = self.labels == selected_labels
+            selected_entries = self.dataframe["labels"].isin(selected_labels)
             self._df = self.dataframe[selected_entries]
             self.dataframe.reset_index(drop=True, inplace=True)
         else:
