@@ -351,6 +351,11 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
 
         # NOTE: The following copies are a memory bottleneck
         # PyArrow iteration uses iterchunks under the hood, so it is efficient
+        # Iterating over the pyarrow array directly and copying each time an item
+        # is yielded is significantly more costly (around 4x)
+        #
+        # A possible alternative could be
+        # torch.frombuffer(tkns.values.buffers()[-1], dtype=torch.long)
         tokens = [
             torch.from_numpy(tkns.values.to_numpy().copy()) for tkns in table["tokens"]
         ]
