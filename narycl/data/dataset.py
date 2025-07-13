@@ -467,7 +467,7 @@ class SmilesDataset(abc.Sized):
             "less110-unlabeled-salsa": "chembl-salsa-less110-unlabeled.csv",
             "less110-max35heavy-unlabeled-salsa": "less110-max35heavy-unlabeled-dedup-salsa.pq",  # noqa:E501
             "orig-salsa": "orig-salsa-10ge.pq",
-            "big-salsa": "chembl-salsa-less110-true1gedx10.pq",
+            "big-salsa": "big-salsa-10ge.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.pq",
             "small-salsa": "small-salsa-10ge-25pct.pq",
             "mini-salsa": "mini-salsa-10ge-10pct.pq",
