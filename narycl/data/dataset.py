@@ -654,9 +654,26 @@ class SmilesDataset(abc.Sized):
         self.dataframe.drop(columns="maha_distances", inplace=True)
         return self
 
-    def filter_duplicates(self, verbose: bool = True) -> tpx.Self:
+    def filter_duplicates(
+        self, verbose: bool = True, anchors_only: bool = False
+    ) -> tpx.Self:
         initial_len = len(self)
-        self.dataframe.drop_duplicates(subset="smiles", inplace=True, ignore_index=True)
+        if anchors_only:
+            if not self.has_anchor_flags:
+                raise ValueError(
+                    "anchors_only=True not supported for data with no anchor flags"
+                )
+            groups = self.dataframe["smiles"][self.anchor_flags]
+            groups.drop_duplicates(inplace=True)
+            selected_labels = self.dataframe["labels"][groups.index]
+            selected_entries = self.labels == selected_labels
+            self._df = self.dataframe[selected_entries]
+            self.dataframe.reset_index(drop=True, inplace=True)
+        else:
+            initial_len = len(self)
+            self.dataframe.drop_duplicates(
+                subset="smiles", inplace=True, ignore_index=True
+            )
         if verbose:
             console.print(f"Discarded {initial_len - len(self)} *duplicate* smiles")
         return self
