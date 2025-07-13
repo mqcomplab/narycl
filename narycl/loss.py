@@ -60,7 +60,7 @@ class SupConLoss(torch.nn.Module):
             _sim = sim
         self.sim = _sim
 
-    # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
+    # Classes given by ints in labels, tensor of shape (N,)
     # z is the latent embedding, of shape (N, F)
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
@@ -89,7 +89,7 @@ def supcon_cos_loss(z: Tensor, labels: Tensor, tau: float = 0.1) -> Tensor:
 
 
 def supcon_loss(sim: Tensor, labels: Tensor, contrast_all: bool = True) -> Tensor:
-    # Classes given by ints in labels, a "torch.long" tensor of shape (N,)
+    # Classes given by ints in labels, tensor of shape (N,)
     # sim is a similarity matrix of shape (N N)
     # Fill diagonal with -inf so log_softmax denominator is 0 for self-comparisons
     sim.fill_diagonal_(float("-inf"))

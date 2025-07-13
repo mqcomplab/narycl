@@ -80,7 +80,7 @@ class LearnablePositionEmbedding(torch.nn.Module):
             1,
             tkns.size(1) + 1,
             device=tkns.device,
-            dtype=torch.long,
+            dtype=tkns.dtype,
         ).repeat(tkns.size(0), 1)
         positions[tkns == self._pad_tkn] = 0
         return self._embedding_module(positions)
