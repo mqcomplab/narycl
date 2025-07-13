@@ -5,6 +5,7 @@ squared deviation. Both functional and object oriented (`torch.nn.Module`) API a
 provided.
 """
 
+import typing_extensions as tpx
 import typing as tp
 
 import torch
@@ -92,12 +93,22 @@ def supcon_loss(sim: Tensor, labels: Tensor, contrast_all: bool = True) -> Tenso
     # Classes given by ints in labels, tensor of shape (N,)
     # sim is a similarity matrix of shape (N N)
     # Fill diagonal with -inf so log_softmax denominator is 0 for self-comparisons
-    sim.fill_diagonal_(float("-inf"))
-    log_probs = torch.log_softmax(sim, dim=1)
-    # Perform mean of the log probabilities, only over positive samples
-    # We consider positive samples to be those that have the same label
-    same_label = labels.unsqueeze(0) == labels.unsqueeze(1)
-    same_label.fill_diagonal_(False)
+    if torch.compiler.is_compiling():
+        # torch.compile seems to have a bug with fill_diagonal_, so do it manually if
+        # compiling (NOTE: compiling this function is slower than running it in eager
+        # mode, even when comparing this code path in both cases)
+        d = torch.arange(len(sim), device=sim.device)
+        sim[d, d] = float("-inf")
+        log_probs = torch.log_softmax(sim, dim=1)
+        same_label = labels.unsqueeze(0) == labels.unsqueeze(1)
+        same_label[d, d] = False
+    else:
+        sim.fill_diagonal_(float("-inf"))
+        log_probs = torch.log_softmax(sim, dim=1)
+        # Perform mean of the log probabilities, only over positive samples
+        # We consider positive samples to be those that have the same label
+        same_label = labels.unsqueeze(0) == labels.unsqueeze(1)
+        same_label.fill_diagonal_(False)
 
     # Technically, in the SupCon paper there must be at least one positive sample for
     # each anchor, which means the final "clamp" is redundant, but in different
@@ -140,6 +151,18 @@ class NaryMsdLoss(torch.nn.Module):
         self._half_inter_msd = half_inter_msd
         self._allow_fast_path = allow_fast_path
         self._normalize = normalize
+
+    @classmethod
+    def fast_variant(cls) -> tpx.Self:
+        # Fast variant of the loss, with different defaults
+        return cls(
+            strat="parallel",
+            allow_fast_path=True,
+            make_singletons_zero_norm=False,
+            divide_by_num_labels=True,
+            add_self_term=True,
+            out_weighted=False,
+        )
 
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
