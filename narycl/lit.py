@@ -179,6 +179,7 @@ class LogDistPropCorr(Callback):
 
     def __init__(
         self,
+        ds_id: str,
         smiles_num: int = 2000,
         repeats: int = 10,
         prop_names: tp.Optional[tp.Sequence[str]] = None,
@@ -189,12 +190,14 @@ class LogDistPropCorr(Callback):
         self._smiles_num = smiles_num
         self._prop_names = prop_names
         self._test_on_train_end = test_on_train_end
+        self._ds_id = ds_id
 
     def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         model = pl_module.model
         assert isinstance(model, Autoenc)  # mypy
         corrs = calc_dist_prop_corr(
             model,
+            self._ds_id,
             smiles_num=max(round(self._smiles_num / 2), 1),
             repeats=self._repeats,
             prop_names=self._prop_names,
@@ -221,6 +224,7 @@ class LogDistPropCorr(Callback):
         assert isinstance(model, Autoenc)  # mypy
         corrs = calc_dist_prop_corr(
             model,
+            self._ds_id,
             smiles_num=self._smiles_num,
             repeats=self._repeats,
             prop_names=self._prop_names,
@@ -249,18 +253,24 @@ class LogDistGedCorr(Callback):
     r"""Save histograms of dist-ged correlation, and table"""
 
     def __init__(
-        self, smiles_num: int = 5000, ged_num: int = 5, test_on_train_end: bool = True
+        self,
+        ds_id: str,
+        smiles_num: int = 5000,
+        ged_num: int = 5,
+        test_on_train_end: bool = True,
     ) -> None:
         super().__init__()
         self._ged_num = ged_num
         self._smiles_num = smiles_num
         self._test_on_train_end = test_on_train_end
+        self._ds_id = ds_id
 
     def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         model = pl_module.model
         assert isinstance(model, Autoenc)  # mypy
         data = calc_dist_ged_corr(
             model,
+            self._ds_id,
             self._ged_num,
             "euclidean",
             max(round(self._smiles_num / 5), 1),
@@ -283,7 +293,12 @@ class LogDistGedCorr(Callback):
         model = pl_module.model
         assert isinstance(model, Autoenc)  # mypy
         data = calc_dist_ged_corr(
-            model, self._ged_num, "euclidean", self._smiles_num, permissive=True
+            model,
+            self._ds_id,
+            self._ged_num,
+            "euclidean",
+            self._smiles_num,
+            permissive=True,
         )
         for j in range(self._ged_num):
             dists = data.dists[:, j]
@@ -605,11 +620,13 @@ def run_lit_training(
     log_step_and_epoch_time = LogStepAndEpochTime()
     wandb_log_first_batch = LogFirstBatch()
     wandb_log_dist_ged_corr = LogDistGedCorr(
+        config.dist_prop_ds_id,
         config.dist_ged_smiles_num,
         ged_num=5,
         test_on_train_end=config.test_on_train_end,
     )
     wandb_log_dist_prop_corr = LogDistPropCorr(
+        config.dist_prop_ds_id,
         config.dist_prop_smiles_num,
         repeats=10,
         test_on_train_end=config.test_on_train_end,

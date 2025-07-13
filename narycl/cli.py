@@ -18,13 +18,12 @@ from tqdm import tqdm
 
 from narycl.console import console
 from narycl.sched import send_to_scheduler, send_ds_creation_jobs
-from narycl.config import TrainConfig, ContrastKind, ReconKind
+from narycl.config import TrainConfig, ContrastKind, ReconKind, DEFAULT
 
 
 app = Typer()
 
 
-# TODO: Allow different ds-id
 @app.command(help="Plot the latent space")
 def zplot(
     path: tpx.Annotated[
@@ -50,6 +49,10 @@ def zplot(
         str,
         Option("-k", "--kind"),
     ] = "umap",
+    ds_id: tpx.Annotated[
+        str,
+        Option("-d", "--ds-id"),
+    ] = DEFAULT.dist_prop_ds_id,
     seed: tpx.Annotated[
         int,
         Option("-s", "--seed"),
@@ -70,7 +73,7 @@ def zplot(
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     device = model.device
-    ds = SmilesDataset.from_hf("less110-unlabeled-salsa").sample_num(num, seed=seed)
+    ds = SmilesDataset.from_hf(ds_id).sample_num(num, seed=seed)
     tokenizer = model.get_tokenizer()
     latents = torch.zeros((num, model.latent_dim), device=device)
     descriptors = torch.zeros(num, device=device)
@@ -137,6 +140,10 @@ def dist_prop_corr(
         tp.Optional[list[str]],
         Option("-p", "--properties"),
     ] = None,
+    ds_id: tpx.Annotated[
+        str,
+        Option("-d", "--ds-id"),
+    ] = DEFAULT.dist_prop_ds_id,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
     import torch
@@ -150,6 +157,7 @@ def dist_prop_corr(
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     corrs = calc_dist_prop_corr(
         model,
+        ds_id,
         smiles_num=smiles_num,
         prop_names=prop_names,
         low_memory=low_memory,
@@ -195,6 +203,10 @@ def dist_ged_corr(
         bool,
         Option("--permissive/--no-permissive"),
     ] = False,
+    ds_id: tpx.Annotated[
+        str,
+        Option("-d", "--ds-id"),
+    ] = DEFAULT.dist_ged_ds_id,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
     import torch
@@ -207,7 +219,7 @@ def dist_ged_corr(
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     data = calc_dist_ged_corr(
-        model, ged_num, dist_kind, permissive=permissive, seed=seed
+        model, ds_id, ged_num, dist_kind, permissive=permissive, seed=seed
     )
     console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
     console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
@@ -896,6 +908,14 @@ def train(
             help="Override all arch opts, and make a 'SALSA' model.",
         ),
     ] = False,
+    dist_ged_ds_id: tpx.Annotated[
+        str,
+        Option("--dist-ged-ds-id"),
+    ] = DEFAULT.dist_ged_ds_id,
+    dist_prop_ds_id: tpx.Annotated[
+        str,
+        Option("--dist-prop-ds-id"),
+    ] = DEFAULT.dist_prop_ds_id,
     debug: tpx.Annotated[
         bool,
         Option("-g/-G", "--debug/--no-debug"),
@@ -1019,6 +1039,8 @@ def train(
         out_path=str(out_path),
         ds_path=str(ds_path) if ds_path is not None else "",
         ds_id=ds_id,
+        dist_ged_ds_id=dist_ged_ds_id,
+        dist_prop_ds_id=dist_prop_ds_id,
         ds_vocab=ds_vocab,
         device=device,
         norm_first=norm_first,
