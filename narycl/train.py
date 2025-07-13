@@ -70,6 +70,7 @@ def run_training(
     dl_kwargs: dict[str, tp.Any] = {
         "collate_fn": collate,
         "num_workers": cpus,
+        "pin_memory": True,
     }
     if samples_per_label > 1:
         if not (config.batch_size % samples_per_label == 0):
