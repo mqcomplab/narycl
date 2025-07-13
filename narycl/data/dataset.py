@@ -465,7 +465,7 @@ class SmilesDataset(abc.Sized):
             "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-salsa.pq",  # noqa:E501
             "full-unlabeled-salsa": "chembl-salsa-full-unlabeled.csv",
             "less110-unlabeled-salsa": "chembl-salsa-less110-unlabeled.csv",
-            "less110-max35heavy-unlabeled-salsa": "less110-max35heavy-unlabeled-salsa.pq",  # noqa:E501
+            "less110-max35heavy-unlabeled-salsa": "less110-max35heavy-unlabeled-dedup-salsa.pq",  # noqa:E501
             "orig-salsa": "orig-salsa-10ge.pq",
             "big-salsa": "chembl-salsa-less110-true1gedx10.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.pq",
@@ -670,7 +670,7 @@ class SmilesDataset(abc.Sized):
             console.print(f"Discarded {initial_len - len(self)} *fragment* smiles")
         return self
 
-    def filter_smiles_by_heavy_atoms_num(
+    def filter_by_heavy_atoms_num(
         self,
         /,
         min_val: int = 1,
@@ -692,7 +692,7 @@ class SmilesDataset(abc.Sized):
             )
         return self
 
-    def filter_smiles_by_len(
+    def filter_by_len(
         self, /, min_val: int = 1, max_val: int = 111, verbose: bool = True
     ) -> tpx.Self:
         # Min included, max excluded
