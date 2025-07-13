@@ -500,7 +500,9 @@ def run_lit_training(
     # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
-    dl_kwargs: dict[str, tp.Any] = dict(collate_fn=collate, num_workers=cpus)
+    dl_kwargs: dict[str, tp.Any] = dict(
+        collate_fn=collate, num_workers=cpus, pin_memory=True
+    )
     if samples_per_label > 1:
         if not (config.batch_size % samples_per_label == 0):
             raise ValueError(
