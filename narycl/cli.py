@@ -496,19 +496,11 @@ def dscreate(
 
 @app.command()
 def dsmerge(
-    out_ds_dir: tpx.Annotated[
-        tp.Optional[Path],
-        Option("--out-ds-dir", show_default=False),
-    ] = None,
-    splits_dir: tpx.Annotated[
-        tp.Optional[Path],
-        Option("--splits-dir", show_default=False),
-    ] = None,
+    out_ds_dir: tpx.Annotated[Path, Option(..., "--out-ds-dir", show_default=False)],
+    splits_dir: tpx.Annotated[Path, Option(..., "--splits-dir", show_default=False)],
 ) -> None:
     from narycl.data import SmilesDataset
 
-    assert splits_dir is not None
-    assert out_ds_dir is not None
     dfs = []
     size = 0
     for f in sorted(splits_dir.glob("*.pq")):
@@ -523,10 +515,7 @@ def dsmerge(
 
 @app.command()
 def dsmut(
-    splits_dir: tpx.Annotated[
-        tp.Optional[Path],
-        Option("--splits-dir", show_default=False),
-    ] = None,
+    splits_dir: tpx.Annotated[Path, Option(..., "--splits-dir", show_default=False)],
     idx: tpx.Annotated[
         int,
         Option("--idx"),
@@ -566,7 +555,6 @@ def dsmut(
     if maha_threshold is None:
         maha_threshold = MAX_MAHA_DISTANCE
 
-    assert splits_dir is not None
     if cov_path is not None and cov_id:
         console.print("--cov-path and --cov-id are mutually exclusive")
         raise Abort()
@@ -595,26 +583,15 @@ def dsmut(
 
 @app.command()
 def dssplit(
+    splits_dir: tpx.Annotated[Path, Option(..., "--splits-dir", show_default=False)],
     in_ds_path: tpx.Annotated[
-        tp.Optional[Path],
-        Option("--in-ds-path", show_default=False),
+        tp.Optional[Path], Option("--in-ds-path", show_default=False)
     ] = None,
-    in_ds_id: tpx.Annotated[
-        str,
-        Option("--in-ds-id"),
-    ] = "",
-    splits_dir: tpx.Annotated[
-        tp.Optional[Path],
-        Option("--splits-dir", show_default=False),
-    ] = None,
-    splits_num: tpx.Annotated[
-        int,
-        Option("--splits-num"),
-    ] = 20,
+    in_ds_id: tpx.Annotated[str, Option("--in-ds-id")] = "",
+    splits_num: tpx.Annotated[int, Option("--splits-num")] = 20,
 ) -> None:
     from narycl.data import SmilesDataset
 
-    assert splits_dir is not None
     if in_ds_path is not None and in_ds_id:
         console.print("--ds-path and --ds-id are mutually exclusive")
         raise Abort()
