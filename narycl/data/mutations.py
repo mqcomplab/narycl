@@ -347,7 +347,7 @@ class SmilesMutator:
         znum = self._rng.choice(znums, p=vals / sum(vals)).item()
         new_idx = molec.AddAtom(Chem.Atom(znum))
         molec.AddBond(idx, new_idx, Chem.rdchem.BondType.SINGLE)
-        self._validate_molec(orig, molec, "Add")
+        self._validate_molec(orig, molec, "add")
         return idx
 
     @staticmethod

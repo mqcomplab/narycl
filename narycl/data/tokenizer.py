@@ -42,7 +42,7 @@ regex_parts = [
     r"c|n|o|p|s",  # Lowercase aromatic atoms
     r"\(|\)",  # Parentheses for branching
     r"\+|-|=|#|:|\.",  # Bond type and charge (- single, = dbl, # tri, : arom, . vdw)
-    r"\\\\|\/",  # Stereochemistry, \ or /
+    r"\\|\/",  # Stereochemistry, \ or /
     # Ring closures
     # In smiles, % are used to represent "ring closures" with numbers greater
     # than 9 (1-9 are used directly as in C1 C3, but for more digits C%12 is needed)
@@ -106,7 +106,7 @@ class Tokenizer(ABC):
         # Input token must not end with '[EOS]'. 'EOS' is automatically added
         str_tokens = self.raw_tokenize_one(smi)
         tokens = [self.inv_vocab.get(s, self.inv_vocab["[UNK]"]) for s in str_tokens]
-        if raise_if_ends_in_eos and tokens[-1] == "[EOS]":
+        if raise_if_ends_in_eos and tokens[-1] == self.inv_vocab["[EOS]"]:
             raise TokensParseError("Input smiles should not end with [EOS]")
         # Post-processing
         tokens.append(self.inv_vocab["[EOS]"])
@@ -118,7 +118,7 @@ class Tokenizer(ABC):
         if raw_tokens[-1] == "[EOS]":
             raw_tokens.pop(-1)
         elif raise_if_no_ends_in_eos:
-            raise TokensParseError("Token sequence doesn't edd with EOS")
+            raise TokensParseError("Token sequence doesn't end with EOS")
         return "".join(raw_tokens)
 
 
