@@ -622,7 +622,7 @@ def run_lit_training(
     log_step_and_epoch_time = LogStepAndEpochTime()
     wandb_log_first_batch = LogFirstBatch()
     wandb_log_dist_ged_corr = LogDistGedCorr(
-        config.dist_prop_ds_id,
+        config.dist_ged_ds_id,
         config.dist_ged_smiles_num,
         ged_num=5,
         test_on_train_end=config.test_on_train_end,
