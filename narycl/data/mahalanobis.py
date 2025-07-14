@@ -35,7 +35,7 @@ class MahalanobisFilter:
         path = fetch_file("chembl-salsa-cov.pq", DatasetKind(cov_id), token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
         df = fn(path)
-        out = cls(cls._invert(df.values), df.columns.tolist(), max_distance)
+        out = cls(cls._invert(df), df.columns.tolist(), max_distance)
         return out
 
     @staticmethod
