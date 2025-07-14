@@ -177,6 +177,22 @@ class TransformerAutoenc(Autoenc):
         shifted[:, 1:] = tkns[:, :-1].clone()
         return shifted
 
+    def _decode_to_logits_with_causal_mask(
+        self, x: Tensor, tkns: Tensor, mem: Tensor
+    ) -> Tensor:
+        # Memory is of fixed-size so there is no mem-padding
+        # NOTE: Torch requires *both* tgt_is_causal and tgt_mask. tgt_is_causal is just
+        # a "hint" that lets torch know the generated mask is causal without performing
+        # an internal check
+        decoded = self._decoder(
+            x,
+            mem,
+            tgt_mask=self._generate_bool_square_subsequent_mask(tkns),
+            tgt_key_padding_mask=(tkns == self._pad_tkn),
+            tgt_is_causal=True,
+        )
+        return self._to_logits(decoded)
+
     def decode_latent_to_logits(self, z: Tensor, tkns: Tensor) -> Tensor:
         if not self._teacher_forcing:
             warnings.warn("Teacher forcing is always on for training transformer")
@@ -191,15 +207,7 @@ class TransformerAutoenc(Autoenc):
         # For each token we want to predict the "next_token", so
         # If we have ([BOS] A B C) we want to pred. the unshifted version (A B C [EOS])
         x = self.embed_tokens(self._shift_right(tkns))
-        # Memory is of fixed-size so there is no mem-padding
-        decoded = self._decoder(
-            x,
-            mem,
-            tgt_mask=self._generate_bool_square_subsequent_mask(tkns),
-            tgt_key_padding_mask=(tkns == self._pad_tkn),
-            tgt_is_causal=True,
-        )
-        return self._to_logits(decoded)
+        return self._decode_to_logits_with_causal_mask(x, tkns, mem)
 
     @staticmethod
     def _generate_bool_square_subsequent_mask(x: Tensor) -> Tensor:
@@ -227,8 +235,9 @@ class TransformerAutoenc(Autoenc):
         # Start with BOS always
         tkns = torch.tensor([[self._bos_tkn]], device=z.device, dtype=torch.long)
         for _ in range(1, tgt_len):
-            dec = self._decoder(self.embed_tokens(tkns), mem)
-            logits = self._to_logits(dec)[:, -1, :]
+            # TODO: Make sure that this decoding mode is indeed correct
+            x = self.embed_tokens(tkns)
+            logits = self._decode_to_logits_with_causal_mask(x, tkns, mem)[:, -1, :]
             if strat == "greedy":
                 # Greedy generation (always take the token with the largest logit)
                 next_tkn = logits.argmax(-1, keepdim=True)
