@@ -391,10 +391,7 @@ def midpoint(
     from narycl.interpol import Ecfp4TanimotoCalculator
 
     if smiles is None:
-        # Default smiles
-        smiles = ["CCO", "CCC"]
-        console.print("At least one smile must be passed", style="red")
-        raise Abort()
+        smiles = ["CCO", "CCC"]  # Default smiles
 
     model = load_model(path, device)
     calc = Ecfp4TanimotoCalculator()
