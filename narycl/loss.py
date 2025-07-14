@@ -346,6 +346,8 @@ def parallel_nary_msd_loss(
     norm_inter.masked_fill_(pairs_mask, float("-inf"))
     norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
     if add_self_term:
+        # TODO: There may be an issue here, in particular, norm_msds should be
+        # -norm_msds maybe?
         norm_inter = torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1)
     loss = norm_msds - torch.logsumexp(norm_inter, dim=1)
     if out_weighted:

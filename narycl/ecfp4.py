@@ -57,6 +57,8 @@ class Ecfp4Encoder(Autoenc):
         fps = memory.new_empty((memory.size(0), self._fp_size))
         for i, smi in enumerate(smiles):
             mol = Chem.MolFromSmiles(smi)
+            if mol is None:
+                raise ValueError(f"Could not decode smiles {smi}")
             fp = self._ecfp4_gen.GetFingerprint(mol)
             fp_arr = np.empty((self._fp_size,), dtype=self._dummy.cpu().numpy().dtype)
             DataStructs.ConvertToNumpyArray(fp, fp_arr)
