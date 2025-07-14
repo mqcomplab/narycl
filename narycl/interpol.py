@@ -102,6 +102,10 @@ class Ecfp4TanimotoCalculator:
         # Tanimoto distance using ECF4 fingerprints
         mol0 = Chem.MolFromSmiles(smi0)
         mol1 = Chem.MolFromSmiles(smi1)
+        if mol0 is None:
+            raise ValueError(f"Could not decode smiles {smi0}")
+        if mol1 is None:
+            raise ValueError(f"Could not decode smiles {smi1}")
         fp0 = self._ecfp4_gen.GetFingerprint(mol0)
         fp1 = self._ecfp4_gen.GetFingerprint(mol1)
         return 1 - DataStructs.TanimotoSimilarity(fp0, fp1)
