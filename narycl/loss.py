@@ -298,6 +298,8 @@ def parallel_msd(
 #
 # Variation with different normalization, includes msd as last term and does *not* use
 # weights
+
+
 def parallel_nary_msd_loss(
     z: Tensor,
     labels: Tensor,
