@@ -255,10 +255,11 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def __init__(
         self,
         vocab: tp.Sequence[str],
-        tokens: list[Tensor],
+        tokens: tp.Union[list[Tensor], tuple[Tensor, ...], Tensor],
         labels: Tensor,
         anchor_flags: tp.Optional[Tensor] = None,
     ) -> None:
+
         self.tokens = tokens
         self.labels = labels
         self.anchor_flags = anchor_flags
@@ -347,31 +348,42 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def from_tokens_file(
         cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = ()
     ) -> tpx.Self:
-        table = parquet.read_table(path)
+        # Make table into a single chunk so pytorch can access buffers
+        table = parquet.read_table(path).combine_chunks()
         if not vocab:
             try:
                 vocab = tp.cast(list[str], json.loads(table.schema.metadata[b"vocab"]))
             except KeyError:
                 raise KeyError(f"'vocab' missing in {path} schema metadata") from None
-        # NOTE: Copies are required since PyArrow arrays are non-writeable
-        labels = torch.from_numpy(table["labels"].to_numpy().copy())
 
-        # NOTE: The following copies are a memory bottleneck
-        # PyArrow iteration uses iterchunks under the hood, so it is efficient
-        # Iterating over the pyarrow array directly and copying each time an item
-        # is yielded is significantly more costly (around 4x)
-        #
-        # A possible alternative could be
-        # torch.frombuffer(tkns.values.buffers()[-1], dtype=torch.long)
-        tokens = [
-            torch.from_numpy(tkns.values.to_numpy().copy()) for tkns in table["tokens"]
-        ]
-
+        # PyTorch accesses the underlying buffers directly without copying
+        assert table["labels"].type == pyarrow.int64()
+        labels = torch.frombuffer(
+            table["labels"].chunks[0].buffers()[-1], dtype=torch.long
+        )
         if "anchor_flags" in table.column_names:
-            anchor_flags = torch.from_numpy(table["anchor_flags"].to_numpy().copy())
+            assert table["anchor_flags"].type == pyarrow.bool_()
+            anchor_flags = torch.frombuffer(
+                table["anchor_flags"].chunks[0].buffers()[-1], dtype=torch.bool
+            )
         else:
             anchor_flags = None
-        return cls(vocab, tokens, labels, anchor_flags)
+        assert table["tokens"].type == pyarrow.list_(pyarrow.int64())
+        tokens_buf = torch.frombuffer(
+            table["tokens"].chunks[0].buffers()[-1], dtype=torch.long
+        )
+        offsets = [tkns.values.offset for tkns in table["tokens"]]
+        # Note that it is technically possible to store tokens directly as a contiguous
+        # tensor and slice during iteration with offsets, but it comes with a prize of a
+        # bit more overhead, and significantly more complexity, while the memory usage
+        # is not that different for the dataset sizes we use. If using a batch-sampler
+        # it may be worth it, since we can directly slice an anchor together with all
+        # modifications
+        #
+        # NOTE: The following is a memory bottleneck,
+        # also note that tensor_split shouldn't take the first offset, which is 0
+        tokens = torch.tensor_split(tokens_buf, offsets[1:])
+        return cls(vocab, tokens, labels, anchor_flags=anchor_flags)
 
     def __len__(self) -> int:
         return len(self.tokens)
@@ -554,8 +566,7 @@ class SmilesDataset(abc.Sized):
     def smiles(self) -> NDArray[np.object_]:
         return self.dataframe.loc[:, "smiles"].values
 
-    @property
-    def tokens(self) -> list[Tensor]:
+    def tokenize_all(self) -> list[Tensor]:
         return [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
 
     @property
