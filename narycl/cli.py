@@ -13,7 +13,7 @@ from pathlib import Path
 import typing as tp
 from uuid import uuid4
 
-from typer import Typer, Option, Abort
+from typer import Typer, Option, Abort, Argument
 from tqdm import tqdm
 
 from narycl.console import console
@@ -108,6 +108,126 @@ def zplot(
     ax.set_xlabel(f"{kind} x")
     ax.set_ylabel(f"{kind} y")
     plt.show()
+
+
+@app.command("abc-compare")
+def abc_compare(
+    path: tpx.Annotated[Path, Argument(help="Path to model")],
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    ds_id: tpx.Annotated[
+        str,
+        Option("--ds-id"),
+    ] = "micro-salsa",
+    limit: tpx.Annotated[
+        int,
+        Option("--limit"),
+    ] = 1000,
+    # For supermutant comparison
+    use_supermutants: tpx.Annotated[
+        bool,
+        Option("--use-supermutants/--no-use-supermutants"),
+    ] = False,
+    muts_num: tpx.Annotated[
+        int,
+        Option("--muts-num"),
+    ] = 5,
+    seed: tpx.Annotated[int, Option("--seed")] = 1234,
+) -> None:
+    import torch
+    from narycl.inference import load_model
+    from narycl.data.mutations import SmilesMutator, MutError
+    from narycl.data import SmilesDataset
+    from tqdm import tqdm
+    if not ds_id:
+        if use_supermutants:
+            ds_id = "micro-salsa"
+        else:
+            ds_id = DEFAULT.dist_ged_ds_id  # test5k
+
+    ds = SmilesDataset.from_hf(ds_id)
+    model = load_model(path, device).eval().requires_grad_(False)
+    tokenizer = model.get_tokenizer()
+
+    i = 0
+    # TODO: Reduce code duplication
+    if use_supermutants:
+        assert muts_num > 1, "More than one GE is required"
+        total = min(len(ds) * 2, limit * 2)
+        deltas = torch.zeros(
+            (total, muts_num - 1),
+            dtype=torch.float32,
+            device=model.device,
+        )
+        _deltas = []
+        mutator = SmilesMutator(seed=seed, max_retries=100)
+        for num, smi in tqdm(
+            enumerate(ds.smiles),
+            total=round(total / 2),
+            desc="Calculating ABC comparisons",
+        ):
+            if num >= limit:
+                break
+            try:
+                supermuts = mutator.generate_supermutant_history(
+                    smi, muts_num=muts_num, allow_bailout=False
+                )
+            except MutError:
+                i += 2
+                continue
+            z0 = model.encode(tokenizer.tokenize_one(smi).to(model.device))
+            supermut_tkns = [t.to(model.device) for t in tokenizer.tokenize(supermuts)]
+            z1 = model.encode(supermut_tkns[0])
+            zs = torch.stack([model.encode(t) for t in supermut_tkns[1:]])
+            dist01 = torch.linalg.norm(z0 - z1)
+            dist_to_muts0 = torch.linalg.norm(zs - z0, dim=1)
+            dist_to_muts1 = torch.linalg.norm(zs - z1, dim=1)
+            # dist_to_muts0 and dist_to_muts1 should both be larger than dist01
+            _deltas.extend([dist01 - dist_to_muts0, dist01 - dist_to_muts1])
+            i += 2
+        deltas = torch.stack(_deltas)
+        num_negative = (deltas < 0).count_nonzero(dim=0)
+        for j, c in enumerate(num_negative):
+            percent = c.item() * 100 / len(deltas)
+            console.print(f"Percent negative for {j + 2}-GE is {percent:.4f}")
+    else:
+        unique_labels = torch.tensor(np.unique(ds.labels))
+        if len(unique_labels) % 2 != 0:
+            unique_labels = unique_labels[:-1]
+        splits = torch.split(unique_labels, 2)
+        # Discard last label if they are odd
+        # Taking all pairs is N^2, so take just a slice from all pairs instead
+        total = min(len(splits) * 2, limit * 2)
+        deltas = torch.zeros(
+            total,
+            dtype=torch.float32,
+            device=model.device,
+        )
+
+        for num, pair in tqdm(
+            enumerate(splits),
+            total=round(total / 2),
+            desc="Calculating ABC comparisons",
+        ):
+            if num >= limit:
+                break
+            smiles_a, smiles_b = ds.smiles[ds.labels == pair[0]][:2]
+            smiles_c = ds.smiles[ds.labels == pair[1]][0]
+            tkns_a = tokenizer.tokenize_one(smiles_a).to(model.device)
+            tkns_b = tokenizer.tokenize_one(smiles_b).to(model.device)
+            tkns_c = tokenizer.tokenize_one(smiles_c).to(model.device)
+            za = model.encode(tkns_a)
+            zb = model.encode(tkns_b)
+            zc = model.encode(tkns_c)
+            dist_ab, dist_ac, dist_bc = torch.linalg.norm(
+                torch.stack((za - zb, za - zc, zb - zc)), dim=1
+            ).unbind(0)
+            deltas[i] = dist_ab - dist_ac
+            deltas[i + 1] = dist_ab - dist_bc
+            i += 2
+        percent = (deltas < 0).count_nonzero().view(-1).item() * 100 / total
+        console.print(f"Percent negative is {percent:.4f}")
 
 
 # TODO: Allow different ds-id
