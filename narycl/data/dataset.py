@@ -267,7 +267,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     @classmethod
     def from_hf(
         cls,
-        ds_id: str = "big-salsa",
+        ds_id: str = "micro-salsa",
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
@@ -468,19 +468,23 @@ class SmilesDataset(abc.Sized):
     @classmethod
     def from_hf(
         cls,
-        ds_id: str = "big-salsa",
+        ds_id: str = "micro-salsa",
         vocab: tp.Sequence[str] = (),
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
-            "test5k-less110-unlabeled-salsa": "chembl-salsa-test5k.pq",
+            # Test sets
+            "test5k-less110-unlabeled-salsa": "test5k-less110-salsa.pq",
             "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-salsa.pq",  # noqa:E501
+            # Raw data
             "full-unlabeled-salsa": "full-unlabeled-dedup-salsa.pq",
             "less110-unlabeled-salsa": "less110-unlabeled-dedup-salsa.pq",
             "less110-max35heavy-unlabeled-salsa": "less110-max35heavy-unlabeled-dedup-salsa.pq",  # noqa:E501
+            # Original salsa training data
             "orig-salsa": "orig-salsa-10ge.pq",
-            # The following data were generated starting from less110-unlabeled-salsa
-            # and performing 10-graph-edit mutations
+            # New narycl data: These were generated starting from
+            # less110-unlabeled-salsa (not the max35heavy) and performing 10-graph-edit
+            # mutations
             "big-salsa": "big-salsa-10ge.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.pq",
             "small-salsa": "small-salsa-10ge-25pct.pq",
