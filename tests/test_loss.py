@@ -206,6 +206,33 @@ def test_equal_msd_impl() -> None:
     torch.testing.assert_close(loss1, loss2)
 
 
+def test_equal_msd_impl_with_self_term() -> None:
+    _simple_nary_msd_loss = functools.partial(
+        simple_nary_msd_loss,
+        half_inter_msd=False,
+        out_weighted=True,
+        add_self_term=True,
+        divide_by_num_labels=False,
+        make_singletons_zero_norm=True,
+    )
+    _parallel_nary_msd_loss = functools.partial(
+        parallel_nary_msd_loss,
+        half_inter_msd=False,
+        out_weighted=True,
+        add_self_term=True,
+        divide_by_num_labels=False,
+        make_singletons_zero_norm=True,
+    )
+    pytorch_lightning.seed_everything(1234, verbose=False)
+    x = torch.randn((6, 3))
+    m = torch.nn.Parameter(torch.tensor([2.0, 2.0, 2.0]).view(1, -1))
+    z = x * m
+    labels = torch.tensor([0, 1, 0, 1, 2, 2])
+    loss1 = _simple_nary_msd_loss(z, labels)
+    loss2 = _parallel_nary_msd_loss(z, labels)
+    torch.testing.assert_close(loss1, loss2)
+
+
 def test_msd_single_member_label() -> None:
     pytorch_lightning.seed_everything(1234, verbose=False)
     x = torch.randn((1, 3))

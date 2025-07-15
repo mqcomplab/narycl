@@ -234,6 +234,10 @@ def simple_nary_msd_loss(
             if half_inter_msd:
                 denom = denom / 2
             terms[j] = inter_msd(z_ab, za, zb, make_singletons_zero_norm) / denom
+            # TODO: There is a discrepancy between the parallel impl and the simple impl
+            # norm_msds may need a -sign either here or in the parallel impl
+            if b == a:
+                terms[j] = -1 * terms[j]
         raw_loss_term = _msd - torch.logsumexp(terms, dim=0)
         if out_weighted:
             raw_loss_term = raw_loss_term / za.size(0)
@@ -282,6 +286,8 @@ def parallel_msd(
     return out
 
 
+# Parallel N-ary
+#
 # TODO: In *some cases* (large num of classes in a batch) this implementation is very
 # memory hungry and slower than a naive for-loop. Investigate ways to improve it,
 # performance cliffs, scaling, etc.
@@ -292,6 +298,8 @@ def parallel_msd(
 #
 # Variation with different normalization, includes msd as last term and does *not* use
 # weights
+
+
 def parallel_nary_msd_loss(
     z: Tensor,
     labels: Tensor,
@@ -346,8 +354,6 @@ def parallel_nary_msd_loss(
     norm_inter.masked_fill_(pairs_mask, float("-inf"))
     norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
     if add_self_term:
-        # TODO: There may be an issue here, in particular, norm_msds should be
-        # -norm_msds maybe?
         norm_inter = torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1)
     loss = norm_msds - torch.logsumexp(norm_inter, dim=1)
     if out_weighted:

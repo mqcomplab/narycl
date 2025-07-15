@@ -506,7 +506,7 @@ def dsmerge(
     for f in sorted(splits_dir.glob("*.pq")):
         df = SmilesDataset.from_smiles_file(f).dataframe
         df["labels"] = df["labels"] + size
-        size += len(np.unique(df.labels))
+        size += len(np.unique(df.labels)) + 1
         dfs.append(df)
     df = pd.concat(dfs)
     ds = SmilesDataset(dataframe=df)
@@ -721,29 +721,32 @@ def train(
         int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
     ] = 400,
     samples_per_label: tpx.Annotated[
-        int,
+        tp.Optional[int],
         Option(
             "--samples-per-label",
-            help="If defined, fix a given number of samples per label for each batch",
+            help=(
+                "If defined, fix a given number of samples per label for each batch. If"
+                " None, use all (requires all labels to have the same num. samples)"
+            ),
         ),
-    ] = 10,
+    ] = DEFAULT.samples_per_label,
     always_include_anchor_first: tpx.Annotated[
         bool,
         Option(
             "--always-include-anchor-first/--no-always-include-anchor-first",
             help="True for exact repro of salsa",
         ),
-    ] = False,
+    ] = DEFAULT.always_include_anchor_first,
     randomize_sampled_labels: tpx.Annotated[
         bool,
         Option(
             "--randomize-sampled-labels/--no-randomize-sampled-labels",
             help="False for exact repro of SALSA",
         ),
-    ] = True,
+    ] = DEFAULT.randomize_sampled_labels,
     batch_size: tp.Annotated[
         int, Option("-b", "--batch-size", help="Batch size for training")
-    ] = 60,
+    ] = DEFAULT.batch_size,
     model_kind: tp.Annotated[
         str, Option("-m", "--model", help="Type of model (gru|lstm|transformer)")
     ] = "transformer",
@@ -752,11 +755,11 @@ def train(
     latent_dim: tpx.Annotated[
         int,
         Option("--latent-dim"),
-    ] = 32,
+    ] = DEFAULT.latent_dim,
     upsample_dim: tp.Annotated[int, Option(help="Upsample dim (for transformers)")] = 4,
     head_num: tp.Annotated[
         int, Option(help="Num. heads in model (for transformers)")
-    ] = 4,
+    ] = DEFAULT.head_num,
     ff_dim: tpx.Annotated[
         tp.Optional[int],
         Option("--ff-dim"),
@@ -804,7 +807,7 @@ def train(
             "--strat",
             help="N-ary contrast strat, only if --contrast='narymsd' (advanced)",
         ),
-    ] = "parallel",
+    ] = DEFAULT.nary_contrast_strategy,
     nary_loss_options: tpx.Annotated[
         str,
         Option(
@@ -916,8 +919,6 @@ def train(
         activation = "relu"
         ff_dim = 2048
         dropout = 0.1
-        randomize_sampled_labels = False
-        always_include_anchor_first = True
         position_embed = "sin"
         # SALSA uses an extremely low lr
         # otherwise norm_first=False makes training unstable
