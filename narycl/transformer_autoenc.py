@@ -218,6 +218,8 @@ class TransformerAutoenc(Autoenc):
             diagonal=1,
         )
 
+    # NOTE: This is highly inefficient since it doesn't use a KV-cache (it is O(L^3))
+    # for simple purposes and short seqs it is fine however
     def decode(
         self,
         z: Tensor,
@@ -235,7 +237,7 @@ class TransformerAutoenc(Autoenc):
         # Start with BOS always
         tkns = torch.tensor([[self._bos_tkn]], device=z.device, dtype=torch.long)
         for _ in range(1, tgt_len):
-            # TODO: Make sure that this decoding mode is indeed correct
+            # TODO: Make sure that this decoding mode (with a causal mask) is correct
             x = self.embed_tokens(tkns)
             logits = self._decode_to_logits_with_causal_mask(x, tkns, mem)[:, -1, :]
             if strat == "greedy":
@@ -256,6 +258,7 @@ class TransformerAutoenc(Autoenc):
                 # Set non-selected to 0
                 sort_probs[selected_num:] = 0.0
                 # Unsort
+                # TODO: Make sure this unsorts correctly
                 probs = sort_probs[sort_idxs.argsort()]
                 # Normalize
                 probs = probs / probs.sum()
