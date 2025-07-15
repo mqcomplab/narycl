@@ -546,7 +546,7 @@ class SmilesDataset(abc.Sized):
 
     @property
     def smiles(self) -> NDArray[np.object_]:
-        return self.dataframe["smiles"].values
+        return self.dataframe.loc[:, "smiles"].values
 
     @property
     def tokens(self) -> list[Tensor]:
@@ -604,8 +604,9 @@ class SmilesDataset(abc.Sized):
             anchor_flags = torch.from_numpy(self.anchor_flags)
         else:
             anchor_flags = None
+        tokens = [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
         return TokensDataset(
-            self.vocab, self.tokens, torch.from_numpy(self.labels), anchor_flags
+            self.vocab, tokens, torch.from_numpy(self.labels), anchor_flags
         )
 
     def __len__(self) -> int:
@@ -626,26 +627,34 @@ class SmilesDataset(abc.Sized):
     def sample_labels_frac(
         self, frac: float, seed: tp.Optional[int] = None
     ) -> tpx.Self:
+        # NOTE: This method creates a new obj
         num_labels = len(np.unique(self.labels))
         return self.sample_labels_num(round(num_labels * frac), seed)
 
     def sample_labels_num(self, num: int, seed: tp.Optional[int] = None) -> tpx.Self:
+        # NOTE: This method creates a new obj
         rng = np.random.RandomState(seed)
-        labels = self.dataframe["labels"]
-        selected = labels.drop_duplicates().sample(n=num, random_state=rng)
-        return type(self)(
-            dataframe=self.dataframe[labels.isin(selected)].reset_index(drop=True),
-            vocab=self.vocab,
+        if not self.has_labels:
+            raise ValueError("Can't sample labels if the dataset doesn't have any")
+        labels = self.dataframe.loc[:, "labels"]
+        selected = labels.drop_duplicates(ignore_index=True).sample(
+            n=num, random_state=rng
         )
+        new = self.dataframe.loc[labels.isin(selected), :]
+        new.reset_index(drop=True, inplace=True)
+        return type(self)(dataframe=new, vocab=self.vocab)
 
     # Return a randomly sampled subset of the dataset
     def sample(self, frac: float = 0.1, seed: tp.Optional[int] = None) -> tpx.Self:
+        # NOTE: This method creates a new obj
         num = len(self.dataframe)
         return self.sample_num(round(frac * num), seed)
 
     def sample_num(self, num: int = 10_000, seed: tp.Optional[int] = None) -> tpx.Self:
+        # NOTE: This method creates a new obj
         rng = np.random.RandomState(seed)
-        df = self.dataframe.sample(n=num, random_state=rng).reset_index(drop=True)
+        df = self.dataframe.sample(n=num, random_state=rng)
+        df.reset_index(drop=True, inplace=True)
         return type(self)(dataframe=df, vocab=self.vocab)
 
     def drop_labels(self) -> tpx.Self:
@@ -675,14 +684,15 @@ class SmilesDataset(abc.Sized):
                 raise ValueError(
                     "anchors_only=True not supported for data with no anchor flags"
                 )
-            groups = self.dataframe["smiles"][self.anchor_flags]
-            groups.drop_duplicates(inplace=True)
-            selected_labels = self.dataframe["labels"][groups.index]
-            selected_entries = self.dataframe["labels"].isin(selected_labels)
-            self._df = self.dataframe[selected_entries]
+            if not self.has_labels:
+                raise ValueError("anchors_only=True not supported without labels")
+            groups = self.dataframe.loc[self.anchor_flags, "smiles"]
+            groups.drop_duplicates(inplace=True)  # keeping the index is essential here,
+            selected_labels = self.dataframe.loc[groups.index, "labels"]
+            selected_entries = self.dataframe.loc[:, "labels"].isin(selected_labels)
+            self._df = self.dataframe.loc[selected_entries, :]
             self.dataframe.reset_index(drop=True, inplace=True)
         else:
-            initial_len = len(self)
             self.dataframe.drop_duplicates(
                 subset="smiles", inplace=True, ignore_index=True
             )
@@ -691,10 +701,10 @@ class SmilesDataset(abc.Sized):
         return self
 
     def filter_frags(self, verbose: bool = True) -> tpx.Self:
-        to_keep = self._df["smiles"].apply(lambda s: "." not in s)
+        to_keep = self.dataframe.loc[:, "smiles"].apply(lambda s: "." not in s)
         initial_len = len(self)
-        self._df = self._df[to_keep]
-        self._df.reset_index(drop=True, inplace=True)
+        self._df = self.dataframe.loc[to_keep, :]
+        self.dataframe.reset_index(drop=True, inplace=True)
         if verbose:
             console.print(f"Discarded {initial_len - len(self)} *fragment* smiles")
         return self
@@ -710,10 +720,10 @@ class SmilesDataset(abc.Sized):
         if min_val >= max_val or min_val <= 0:
             raise ValueError("Must be 0 < min < max")
         initial_len = len(self)
-        num = self._df["smiles"].apply(lambda s: smiles_num_atoms(s))
+        num = self.dataframe.loc[:, "smiles"].apply(lambda s: smiles_num_atoms(s))
         to_keep = (min_val <= num) & (num < max_val)
-        self._df = self._df[to_keep]
-        self._df.reset_index(drop=True, inplace=True)
+        self._df = self.dataframe.loc[to_keep, :]
+        self.dataframe.reset_index(drop=True, inplace=True)
         if verbose:
             console.print(
                 f"Discarded {initial_len - len(self)} smiles,"
@@ -728,10 +738,10 @@ class SmilesDataset(abc.Sized):
         if min_val >= max_val or min_val <= 0:
             raise ValueError("Must be 0 < min < max")
         initial_len = len(self)
-        len_ = self._df["smiles"].str.len()
+        len_ = self.dataframe.loc[:, "smiles"].str.len()
         to_keep = (min_val <= len_) & (len_ < max_val)
-        self._df = self._df[to_keep]
-        self._df.reset_index(drop=True, inplace=True)
+        self._df = self.dataframe.loc[to_keep, :]
+        self.dataframe.reset_index(drop=True, inplace=True)
         if verbose:
             console.print(
                 f"Discarded {initial_len - len(self)} smiles,"
@@ -743,9 +753,9 @@ class SmilesDataset(abc.Sized):
         self, threshold: float = 1e-3, verbose: bool = True
     ) -> tpx.Self:
         # As a side effect this filters all const descriptors
-        desc_df = self._df[self._descriptors]  # Only descriptors
-        to_drop = desc_df.columns[desc_df.std() < threshold]
-        self._df.drop(columns=to_drop, inplace=True)
+        descr_dataframe = self.dataframe.loc[:, self._descriptors]  # Only descriptors
+        to_drop = descr_dataframe.columns[descr_dataframe.std() < threshold]
+        self.dataframe.drop(columns=to_drop, inplace=True)
         self._descriptors = [d for d in self._descriptors if d not in to_drop]
         if verbose:
             console.print(f"Discarded descriptors {to_drop}")
@@ -754,7 +764,7 @@ class SmilesDataset(abc.Sized):
     def filter_high_corr_descriptors(
         self, threshold: float = 0.99, verbose: bool = True
     ) -> tpx.Self:
-        corr = self._df[self._descriptors].corr().abs()
+        corr = self.dataframe.loc[:, self._descriptors].corr().abs()
         mask = np.triu(np.ones(corr.shape), k=1).astype(bool)
         # Masked select of only the upper triangle (lower triangle will be NaN)
         rows, cols = np.where(corr.where(mask) > threshold)
@@ -763,7 +773,7 @@ class SmilesDataset(abc.Sized):
         discarded = []
         while pairs:
             _, col = next(iter(pairs))
-            self._df.drop(columns=col, inplace=True)
+            self.dataframe.drop(columns=col, inplace=True)
             pairs = [(r, c) for r, c in pairs if col not in (r, c)]
             discarded.append(col)
         self._descriptors = [d for d in self._descriptors if d not in discarded]
@@ -795,9 +805,11 @@ class SmilesDataset(abc.Sized):
             _descriptors = _descriptors.union(CHI_DESCRIPTORS)
         descriptors = sorted(_descriptors)
         # Pre-allocate all columns with zeros
-        index = range(len(self._df))
-        descr_df = pd.DataFrame(np.float32(0.0), columns=descriptors, index=index)
-        self._df = pd.concat((self._df, descr_df), axis=1)
+        index = range(len(self.dataframe))
+        descr_dataframe = pd.DataFrame(
+            np.float32(0.0), columns=descriptors, index=index
+        )
+        self._df = pd.concat((self.dataframe, descr_dataframe), axis=1)
 
         with ProcessPoolExecutor(max_workers=num_workers) as ex:
             fn = functools.partial(make_descriptor_array, descr_names=descriptors)
@@ -810,9 +822,9 @@ class SmilesDataset(abc.Sized):
             descr_arr = np.concatenate(arrays, axis=1)
 
         for i, d in enumerate(descriptors):
-            self._df[d] = descr_arr[i, :]
+            self.dataframe.loc[:, d] = descr_arr[i, :]
         # Disallow plus and minus infty
-        self._df.replace([np.inf, -np.inf], np.nan, inplace=True)
+        self.dataframe.replace([np.inf, -np.inf], np.nan, inplace=True)
         self._descriptors = descriptors
         if apply_filters:
             self.filter_low_std_descriptors(verbose=verbose)
@@ -826,7 +838,7 @@ class SmilesDataset(abc.Sized):
         if not self.has_descriptors:
             raise RuntimeError("Descriptors are required to calculate the cov matrix")
         if shrink:
-            arr = self._df[self._descriptors].values
+            arr = self.dataframe.loc[:, self._descriptors].values
             # An array with ~200 * 1.2M descriptors is ~2GB mem
             # LedoitWolf uses around x2 (4GB mem)
             lw = LedoitWolf()
@@ -841,7 +853,7 @@ class SmilesDataset(abc.Sized):
             cov = pd.DataFrame(_cov, index=self._descriptors, columns=self._descriptors)
         else:
             # Covariance calculation in pandas automatically disregards NaN values
-            cov = self._df[self._descriptors].cov()
+            cov = self.dataframe.loc[:, self._descriptors].cov()
         cov.to_parquet(path, index=False)
         return self
 
@@ -888,7 +900,7 @@ class SmilesDataset(abc.Sized):
             futures = []
             for i, s in enumerate(self.smiles):
                 if self.has_descriptors:
-                    anchor_vec = self._df.loc[i, self._descriptors].values.astype(
+                    anchor_vec = self.dataframe.loc[i, self._descriptors].values.astype(
                         np.float32
                     )
                 else:
@@ -945,6 +957,8 @@ class SmilesDataset(abc.Sized):
     # Cleanup routines
     # TODO: rdkits canonicalization doesn't seem to work perfectly, in particular,
     # it doesn't round-trip in a very very small percent. of cases
+    # I believe the issue stemmed from using the indices "i" instead of the pandas
+    # idxs, which did not get reset before
     def validate(
         self,
         cleanup_in_place: bool = True,
@@ -999,7 +1013,7 @@ class SmilesDataset(abc.Sized):
 
         if cleanup_in_place:
             for repl_smi in non_canon:
-                self._df.loc[repl_smi.idx, "smiles"] = repl_smi.replacement
+                self.dataframe.loc[repl_smi.idx, "smiles"] = repl_smi.replacement
             bad_idxs = {frag_smi.idx for frag_smi in frag}
             bad_idxs = bad_idxs.union(inv_smi.idx for inv_smi in invalid)
             if verbose:
@@ -1009,7 +1023,8 @@ class SmilesDataset(abc.Sized):
                     f"- Replacing {len(non_canon)} non-canonical smiles"
                 )
             # Drop bad idxs
-            self._df.drop(labels=bad_idxs, axis=0, inplace=True)
+            self.dataframe.drop(index=bad_idxs, inplace=True)
+            self.dataframe.reset_index(drop=True, inplace=True)
             if verbose:
                 console.print("Done!")
         # Re-enable logging
@@ -1023,9 +1038,9 @@ class SmilesDataset(abc.Sized):
                 raise ValueError(
                     "anchors_only=True not supported for data with no anchor flags"
                 )
-            selected_smiles = self.dataframe["smiles"][self.anchor_flags]
+            selected_smiles = self.dataframe.loc[self.anchor_flags, "smiles"]
         else:
-            selected_smiles = self.dataframe["smiles"]
+            selected_smiles = self.dataframe.loc[:, "smiles"]
 
         num = selected_smiles.apply(lambda s: smiles_num_atoms(s))
         fig, ax = plt.subplots()
@@ -1044,9 +1059,9 @@ class SmilesDataset(abc.Sized):
                 raise ValueError(
                     "anchors_only=True not supported for data with no anchor flags"
                 )
-            selected_smiles = self.dataframe["smiles"][self.anchor_flags]
+            selected_smiles = self.dataframe.loc[self.anchor_flags, "smiles"]
         else:
-            selected_smiles = self.dataframe["smiles"]
+            selected_smiles = self.dataframe.loc[:, "smiles"]
 
         smiles_len = selected_smiles.str.len()
         fig, ax = plt.subplots()
