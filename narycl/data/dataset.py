@@ -474,7 +474,7 @@ class SmilesDataset(abc.Sized):
     ) -> tpx.Self:
         fname_map = {
             # Test sets
-            "test5k-less110-unlabeled-salsa": "chembl-salsa-test5k.pq",
+            "test5k-less110-unlabeled-salsa": "test5k-less110-salsa.pq",
             "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-salsa.pq",  # noqa:E501
             # Raw data
             "full-unlabeled-salsa": "full-unlabeled-dedup-salsa.pq",
