@@ -155,14 +155,11 @@ class FixedSampleNumPerLabelBatchSampler:
         self,
         labels: tp.Union[tp.Sequence[int], NDArray[np.int64], Tensor],
         anchor_flags: tp.Union[tp.Sequence[bool], NDArray[np.bool_], Tensor, None],
-        distinct_labels_per_batch: int = 2,
-        samples_per_label: int = 3,
-        always_include_anchor_first: bool = False,
-        randomize_sampled_labels: bool = True,
-        # NOTE: discard_small_classes is required since the Malahanobis filter may
-        # discard most 1-GED mutants for a given anchor, and this means
-        # there won't be enough to put in a batch
-        discard_small_classes: bool = True,
+        distinct_labels_per_batch: int,
+        samples_per_label: int,
+        always_include_anchor_first: bool,
+        randomize_sampled_labels: bool,
+        discard_small_classes: bool = False,
         seed: tp.Optional[int] = None,
     ) -> None:
         if not isinstance(anchor_flags, Tensor):
@@ -177,6 +174,7 @@ class FixedSampleNumPerLabelBatchSampler:
             self._labels = torch.tensor(labels, dtype=torch.long)
         else:
             self._labels = labels
+
         if anchor_flags is None and always_include_anchor_first:
             raise ValueError(
                 "Anchor flags need to be specified if always_include_anchor_first=True"
@@ -191,6 +189,8 @@ class FixedSampleNumPerLabelBatchSampler:
         if any(
             len(idxs) < samples_per_label for idxs in self._label_to_idxs_map.values()
         ):
+            # NOTE: discard_small_classes may be required for datasets that have a
+            # different number of samples per each label.
             if not discard_small_classes:
                 raise ValueError(
                     "Number of data points for each label must be >= samples_per_label"
@@ -282,6 +282,13 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
             raise ValueError(f"Unsupported dataset {ds_id}")
         path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         return cls.from_tokens_file(path)
+
+    @property
+    def sample_num_per_label(self) -> int:
+        _, counts = torch.unique(self.labels, return_counts=True)
+        if len(set(counts.tolist())) != 1:
+            raise ValueError("Found more than one number of labels in dataset")
+        return tp.cast(int, torch.max(counts).item())
 
     @classmethod
     def orig_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:

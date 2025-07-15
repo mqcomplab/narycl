@@ -45,7 +45,7 @@ class TrainConfig:
     model_dim: int = 256
     model_kind: str = "transformer"
     max_epochs: int = 400
-    batch_size: int = 64
+    batch_size: int = 150
     detect_anomaly: bool = False
     test_on_train_end: bool = True
     amp: bool = False
@@ -53,9 +53,9 @@ class TrainConfig:
     lr: float = 1e-3
     lr_step: int = 100
     lr_factor: float = 0.5
-    samples_per_label: int = 1
-    always_include_anchor_first: bool = False
-    randomize_sampled_labels: bool = True
+    samples_per_label: tp.Optional[int] = None
+    always_include_anchor_first: bool = True
+    randomize_sampled_labels: bool = False
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY
     contrast_kind: tp.Optional[ContrastKind] = None
     contrast_tau: float = 0.1
@@ -71,9 +71,9 @@ class TrainConfig:
     nary_out_weighted: bool = False
     nary_add_self_term: bool = True
     nary_make_singletons_zero_norm: bool = False
-    nary_divide_by_num_labels: bool = False
+    nary_divide_by_num_labels: bool = True
     nary_half_inter_msd: bool = True
-    nary_allow_fast_path: bool = False
+    nary_allow_fast_path: bool = True
     # Testing options
     dist_ged_ds_id: str = "test5k-less110-unlabeled-salsa"
     dist_prop_ds_id: str = "less110-unlabeled-salsa"
@@ -143,9 +143,6 @@ class TrainConfig:
     def from_json_file(cls, path: Path) -> tpx.Self:
         with open(path, mode="rt", encoding="utf-8") as f:
             dict_ = json.load(f)
-            # bw compat
-            if dict_.get("samples_per_label", 1) is None:
-                dict_["samples_per_label"] = 1
             if dict_.get("contrast_kind", None) is not None:
                 dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
             if dict_.get("recon_kind", None) is not None:
