@@ -1062,9 +1062,8 @@ def train(
         ff_dim = 2048
         dropout = 0.1
         position_embed = "sin"
-        # SALSA uses an extremely low lr
-        # otherwise norm_first=False makes training unstable
-        lr = 1e-5
+        # SALSA uses a low lr otherwise norm_first=False makes training unstable
+        lr = 1e-4
 
     if debug:
         if not name:
