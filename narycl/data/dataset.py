@@ -18,7 +18,7 @@ from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
 from rdkit import Chem, RDLogger
-from rdkit.Chem import Descriptors
+from rdkit.Chem import Descriptors, rdFingerprintGenerator
 import pandas as pd
 import pyarrow
 from pyarrow import parquet
@@ -317,6 +317,28 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
 
     def get_tokenizer(self) -> Tokenizer:
         return self._tokenizer
+
+    @property
+    def anchor_labels(self) -> Tensor:
+        return self.labels[self.anchor_flags]
+
+    def calc_anchor_fps(self, fp_size: int = 2048, radius: int = 2) -> Tensor:
+        tokenizer = self.get_tokenizer()
+        if self.anchor_flags is None:
+            raise ValueError("Must have anchor flags to get anchor fps")
+        anchor_idxs = self.anchor_flags.nonzero().view(-1)
+        ecfp4_gen = rdFingerprintGenerator.GetMorganGenerator(
+            radius=radius, fpSize=fp_size
+        )
+        anchor_fps = torch.zeros((len(anchor_idxs), fp_size), dtype=torch.bool)
+        for i, idx in enumerate(anchor_idxs):
+            smi = tokenizer.detokenize_one(self.tokens[idx.item()])
+            mol = Chem.MolFromSmiles(smi)
+            if mol is None:
+                raise ValueError(f"Could not reconstruct smiles {smi}")
+            fp = ecfp4_gen.GetFingerprint(mol)
+            anchor_fps[i] = torch.tensor(fp, dtype=torch.bool)
+        return anchor_fps
 
     @property
     def vocab_len(self) -> int:

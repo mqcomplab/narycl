@@ -68,6 +68,58 @@ class SupConLoss(torch.nn.Module):
             return supcon_loss(self.sim(z.float()), labels).to(z.dtype)
 
 
+class SupConTanimotoWeightedLoss(SupConLoss):
+    # This implements weights of the form T ** k + 1 = (1 - S) ** k + 1 for the exp
+    # terms of the supcon loss
+    _all_labels: Tensor
+    _all_fps: Tensor
+
+    def __init__(
+        self,
+        labels: tp.Union[tp.Sequence[int], Tensor],
+        fps: tp.Union[tp.Sequence[list[bool]], Tensor],
+        expo: float = 2.0,
+        alpha: float = 0.25,
+        tau: float = 0.1,
+        sim: tp.Union[str, Sim] = "cos",
+        normalize: bool = True,
+    ) -> None:
+        super().__init__(tau, sim, normalize)
+        if not isinstance(fps, Tensor):
+            fps = torch.tensor(list(fps), dtype=torch.bool)
+        if not isinstance(labels, Tensor):
+            labels = torch.tensor(list(labels), dtype=torch.long)
+
+        if len(labels) != len(fps):
+            raise ValueError("Length of labels and fingerprints must match")
+        if fps.dim() != 2:
+            raise ValueError("fingerprints must be a 2D tensor")
+
+        self.register_buffer("_all_labels", labels.long())
+        self.register_buffer("_all_fps", fps.bool())
+        self._expo = expo
+        if expo <= 0.0:
+            raise ValueError("Exponent must be strict positive")
+        if alpha <= 0.0:
+            raise ValueError("Alpha must be strict positive")
+        self._alpha = alpha
+
+    # Classes given by ints in labels, tensor of shape (N,)
+    # z is the latent embedding, of shape (N, F)
+    def forward(self, z: Tensor, labels: Tensor) -> Tensor:
+        with torch.autocast(z.device.type, enabled=False):
+            label_idxs = (labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
+            fps = self._all_fps[label_idxs]
+            isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
+            union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
+            tani_dist = 1.0 - (isect / union)
+            factor = self._alpha * tani_dist.pow(self._expo) + 1.0
+            # For 0 similarity this adds a penalty of ln(alpha + 1) ~ ln(1.25) ~ 0.2
+            # For 1 similarity this adds no penalty
+            sim = self.sim(z.float()) + torch.log(factor).float()
+            return supcon_loss(sim, labels).to(z.dtype)
+
+
 # This is a variation of the supcon loss that only contrasts with respect to the
 # first element of each label. It is implemented in
 # https://github.com/HobbitLong/SupContrast/blob/master/losses.py

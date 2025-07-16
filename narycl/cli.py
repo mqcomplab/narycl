@@ -112,7 +112,7 @@ def zplot(
 
 @app.command("abc-compare")
 def abc_compare(
-    path: tpx.Annotated[Path, Argument(help="Path to model")],
+    path: tpx.Annotated[tp.Optional[Path], Argument(help="Path to model")] = None,
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -133,13 +133,18 @@ def abc_compare(
         int,
         Option("--muts-num"),
     ] = 5,
+    ecfp4: tpx.Annotated[
+        bool,
+        Option("--ecfp4/--no-ecfp4"),
+    ] = False,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
     import torch
+    from tqdm import tqdm
     from narycl.inference import load_model
     from narycl.data.mutations import SmilesMutator, MutError
     from narycl.data import SmilesDataset
-    from tqdm import tqdm
+    from narycl.ecfp4 import Ecfp4Encoder
 
     if not ds_id:
         if use_supermutants:
@@ -148,7 +153,14 @@ def abc_compare(
             ds_id = DEFAULT.dist_ged_ds_id  # test5k
 
     ds = SmilesDataset.from_hf(ds_id)
-    model = load_model(path, device).eval().requires_grad_(False)
+    if not ecfp4:
+        assert path is not None
+        model = load_model(path, device).eval().requires_grad_(False)
+    else:
+        assert path is None
+        if device is None:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = Ecfp4Encoder(ds.vocab).to(device)
     tokenizer = model.get_tokenizer()
 
     i = 0
@@ -177,10 +189,19 @@ def abc_compare(
             except MutError:
                 i += 2
                 continue
+
             z0 = model.encode(tokenizer.tokenize_one(smi).to(model.device))
             supermut_tkns = [t.to(model.device) for t in tokenizer.tokenize(supermuts)]
-            z1 = model.encode(supermut_tkns[0])
-            zs = torch.stack([model.encode(t) for t in supermut_tkns[1:]])
+            try:
+                z1 = model.encode(supermut_tkns[0])
+                zs = torch.stack([model.encode(t) for t in supermut_tkns[1:]])
+            except ValueError:
+                # This may happen in the case where the supermutants generate [UNK]
+                # tokens in ECFP4
+                if ecfp4:
+                    i += 2
+                    continue
+                raise
             dist01 = torch.linalg.norm(z0 - z1)
             dist_to_muts0 = torch.linalg.norm(zs - z0, dim=1)
             dist_to_muts1 = torch.linalg.norm(zs - z1, dim=1)

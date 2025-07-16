@@ -11,6 +11,7 @@ class ContrastKind(Enum):
     NARYMSD = "narymsd"
     SUPCON = "supcon"
     SUPONE = "supone"
+    SUPCON_TANIW = "suptani"  # Supcon, tanimoto weighted
     NONE = "none"
 
 
