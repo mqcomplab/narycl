@@ -363,8 +363,12 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         )
         if "anchor_flags" in table.column_names:
             assert table["anchor_flags"].type == pyarrow.bool_()
+            # NOTE: torch.bool seems to be different from pyarrow.bool_(),
+            # but equivalent to pyarrow.int8()
+            # so to correctly fetch the buffer a cast is needed
             anchor_flags = torch.frombuffer(
-                table["anchor_flags"].chunks[0].buffers()[-1], dtype=torch.bool
+                table["anchor_flags"].chunks[0].cast(pyarrow.int8()).buffers()[-1],
+                dtype=torch.bool,
             )
         else:
             anchor_flags = None
