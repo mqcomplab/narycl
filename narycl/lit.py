@@ -32,7 +32,13 @@ from narycl.data import (
     collate,
     Tokenizer,
 )
-from narycl.loss import SupConLoss, SupOneLoss, NaryMsdLoss, CrossEntropyFlatLoss
+from narycl.loss import (
+    SupConLoss,
+    SupConTanimotoWeightedLoss,
+    SupOneLoss,
+    NaryMsdLoss,
+    CrossEntropyFlatLoss,
+)
 from narycl.console import console
 from narycl.interpol import calc_group_midpoint_tanimoto_distances
 from narycl.inference import calc_dist_ged_corr, calc_dist_prop_corr
@@ -527,9 +533,9 @@ def run_lit_training(
     model_kind = config.model_kind
     model: Autoenc
     if model_kind in ["gru", "lstm"]:
-        model = RnnAutoenc.from_config(config).to(config.device)
+        model = RnnAutoenc.from_config(config)
     elif model_kind == "transformer":
-        model = TransformerAutoenc.from_config(config).to(config.device)
+        model = TransformerAutoenc.from_config(config)
     else:
         raise ValueError("Unknown model kind")
     model.init_params(config.init_kind)
@@ -558,6 +564,14 @@ def run_lit_training(
             **config.nary_loss_options,
         )
         tags.append("narymsd-contrast")
+    elif config.contrast_kind is ContrastKind.SUPCON_TANIW:
+        contrast_loss = SupConTanimotoWeightedLoss(
+            labels=ds.anchor_labels,
+            fps=ds.calc_anchor_fps(),
+            tau=config.contrast_tau,
+            normalize=False,
+        )
+        tags.append("suptani-contrast")
     else:
         contrast_loss = None
     if config.recon_kind is ReconKind.CROSS_ENTROPY:
@@ -567,6 +581,7 @@ def run_lit_training(
         tags.append("xent-recon")
     else:
         recon_loss = None
+
     recon_factor, contrast_factor = config.get_recon_and_contrast_factors()
     lit_model = LitAutoenc(
         model=model,
@@ -577,7 +592,7 @@ def run_lit_training(
         contrast_factor=contrast_factor,
         contrast_loss=contrast_loss,
         recon_loss=recon_loss,
-    )
+    ).to(config.device)
     loggers: list[Logger] = []
     if log_tb:
         Path(config.out_path, "tb-logs").mkdir(exist_ok=True, parents=True)
