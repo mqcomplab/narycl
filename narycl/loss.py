@@ -116,8 +116,9 @@ class SupConTanimotoWeightedLoss(SupConLoss):
             factor = self._alpha * tani_dist.pow(self._expo) + 1.0
             # For 0 similarity this adds a penalty of ln(alpha + 1) ~ ln(1.25) ~ 0.2
             # For 1 similarity this adds no penalty
-            sim = self.sim(z.float()) + torch.log(factor).float()
-            return supcon_loss(sim, labels).to(z.dtype)
+            sim = self.sim(z.float())
+            penalty = torch.log(factor).float() / self.sim.tau
+            return supcon_loss(sim + penalty, labels).to(z.dtype)
 
 
 # This is a variation of the supcon loss that only contrasts with respect to the

@@ -16,6 +16,10 @@ class Sim(torch.nn.Module):
         self._tau = tau
         self._normalize = normalize
 
+    @property
+    def tau(self) -> float:
+        return self._tau
+
     # Input is shape (batch feat), output is shape (batch batch)
     def forward(self, z: Tensor) -> Tensor:
         raise NotImplementedError()
