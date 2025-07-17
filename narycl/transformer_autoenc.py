@@ -185,7 +185,7 @@ class TransformerAutoenc(Autoenc):
         # a "hint" that lets torch know the generated mask is causal without performing
         # an internal check
         tgt_mask = self._generate_bool_square_subsequent_mask(tkns)
-        pad_mask = (tkns == self._pad_tkn)
+        pad_mask = tkns == self._pad_tkn
         decoded = self._decoder(
             x,
             mem,
