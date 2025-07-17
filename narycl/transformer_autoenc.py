@@ -127,7 +127,7 @@ class TransformerAutoenc(Autoenc):
             layer_num=8,
             head_num=8,
             latent_dim=32,
-            upsample_dim=128,
+            upsample_dim=122,
             activation="relu",
             ff_dim=2048,
             norm_first=False,
@@ -184,11 +184,13 @@ class TransformerAutoenc(Autoenc):
         # NOTE: Torch requires *both* tgt_is_causal and tgt_mask. tgt_is_causal is just
         # a "hint" that lets torch know the generated mask is causal without performing
         # an internal check
+        tgt_mask = self._generate_bool_square_subsequent_mask(tkns)
+        pad_mask = tkns == self._pad_tkn
         decoded = self._decoder(
             x,
             mem,
-            tgt_mask=self._generate_bool_square_subsequent_mask(tkns),
-            tgt_key_padding_mask=(tkns == self._pad_tkn),
+            tgt_mask=tgt_mask,
+            tgt_key_padding_mask=pad_mask,
             tgt_is_causal=True,
         )
         return self._to_logits(decoded)

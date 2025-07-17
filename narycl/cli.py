@@ -782,6 +782,14 @@ def train(
             show_default=False,
         ),
     ] = None,
+    force_retokenization: tpx.Annotated[
+        bool,
+        Option("--force-retokenization/--no-force-retokenization"),
+    ] = False,
+    use_salsa_tokenizer: tpx.Annotated[
+        bool,
+        Option("--use-salsa-tokenizer/--no-use-salsa-tokenizer"),
+    ] = False,
     init_kind: tpx.Annotated[
         str,
         Option("--init-kind", help="default|trunc-normal|bert"),
@@ -1057,13 +1065,20 @@ def train(
         model_dim = 512
         head_num = 8
         contrast_tau = 0.07
-        upsample_dim = 128  # Irrelevant for contra
+        upsample_dim = 122  # Irrelevant for contra
         activation = "relu"
         ff_dim = 2048
         dropout = 0.1
         position_embed = "sin"
         # SALSA uses a low lr otherwise norm_first=False makes training unstable
         lr = 1e-4
+        # Salsa tokenizes by character, so '[N+]' -> ('[', 'N', '+', ']')
+        use_salsa_tokenizer = True
+        # NOTE: Salsa uses some non-standard strange masking in the decoder for the
+        # memory This is the only feature I don't implement, since I believe it is not
+        # really meaningful, and I think it requires padding *all sequences*
+        # to the max length (otherwise memory_mask and memory_key_padding_mask
+        # can't be passed to the transformer)
 
     if debug:
         if not name:
@@ -1155,6 +1170,8 @@ def train(
         out_path=str(out_path),
         ds_path=str(ds_path) if ds_path is not None else "",
         ds_id=ds_id,
+        force_retokenization=force_retokenization,
+        use_salsa_tokenizer=use_salsa_tokenizer,
         dist_ged_ds_id=dist_ged_ds_id,
         dist_prop_ds_id=dist_prop_ds_id,
         ds_vocab=ds_vocab,
