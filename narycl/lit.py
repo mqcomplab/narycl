@@ -31,7 +31,9 @@ from narycl.data import (
     FixedSampleNumPerLabelBatchSampler,
     collate,
     Tokenizer,
+    CharacterTokenizer,
 )
+from narycl.data.vocab import SALSA_VOCAB
 from narycl.loss import (
     SupConLoss,
     SupConTanimotoWeightedLoss,
@@ -492,7 +494,12 @@ def run_lit_training(
     elif config.ds_id:
         ds_id = config.ds_id
         tags.append(ds_id)
-        if vocab:
+        if config.use_salsa_tokenizer:
+            vocab = config.ds_vocab or SALSA_VOCAB
+            tokenizer_cls = CharacterTokenizer
+            # TODO: Using different tokenizer classes is currently clunky
+            ds = SmilesDataset.from_hf(ds_id, vocab, tokenizer_cls).get_tokens_dataset()
+        elif vocab or config.force_retokenization:
             ds = SmilesDataset.from_hf(ds_id, vocab).get_tokens_dataset()
         else:
             ds = TokensDataset.from_hf(ds_id)

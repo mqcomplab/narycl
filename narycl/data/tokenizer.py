@@ -9,7 +9,7 @@ import re
 import torch
 from torch import Tensor
 
-from narycl.data.vocab import CHEMBL_MINI_VOCAB
+from narycl.data.vocab import CHEMBL_MINI_VOCAB, SALSA_VOCAB
 
 # Note that < and ^ are not part of the SMILES syntax
 # NOTE: I believe non-organic elements must go in [] in SMILES. If that is the case
@@ -73,6 +73,9 @@ class Tokenizer(ABC):
     _vocab: list[str]
     _inv_vocab: dict[str, int]
 
+    def __init__(self, vocab: tp.Sequence[str] = ()) -> None:
+        self._vocab = list(vocab)
+
     @abstractmethod
     def raw_tokenize_one(self, smi: str) -> list[str]:
         pass
@@ -126,14 +129,10 @@ class Tokenizer(ABC):
 # Investigate using Huggingface Tokenizers, or making this more efficient
 # Not a priority however, since tokenization is pretty fast
 class RegexTokenizer(Tokenizer):
-    def __init__(
-        self,
-        vocab: tp.Sequence[str] = (),
-        regex: str = "",
-    ) -> None:
+    def __init__(self, vocab: tp.Sequence[str] = ()) -> None:
         self._vocab = list(vocab if vocab else CHEMBL_MINI_VOCAB)
         self._inv_vocab = {k: v for v, k in enumerate(self._vocab)}
-        self._regex = re.compile(regex) if regex else _PATTERN
+        self._regex = _PATTERN
 
     @property
     def vocab_len(self) -> int:
@@ -145,3 +144,22 @@ class RegexTokenizer(Tokenizer):
 
     def raw_tokenize_one(self, smi: str) -> list[str]:
         return list(self._regex.findall(smi))
+
+
+# This emulates SALSA's tokenization procedure
+class CharacterTokenizer(Tokenizer):
+    def __init__(self, vocab: tp.Sequence[str] = ()) -> None:
+        self._vocab = list(vocab if vocab else SALSA_VOCAB)
+        self._inv_vocab = {k: v for v, k in enumerate(self._vocab)}
+
+    @property
+    def vocab_len(self) -> int:
+        return len(self._vocab)
+
+    @property
+    def vocab(self) -> list[str]:
+        return self._vocab
+
+    def raw_tokenize_one(self, smi: str) -> list[str]:
+        smi.replace("Br", "R").replace("Cl", "L")
+        return list(smi)

@@ -258,12 +258,13 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         tokens: tp.Union[list[Tensor], tuple[Tensor, ...], Tensor],
         labels: Tensor,
         anchor_flags: tp.Optional[Tensor] = None,
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> None:
 
         self.tokens = tokens
         self.labels = labels
         self.anchor_flags = anchor_flags
-        self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
+        self._tokenizer = tokenizer_cls(vocab)
 
     @classmethod
     def from_hf(
@@ -349,6 +350,10 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         return self._tokenizer.vocab
 
     def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
+        if not isinstance(self._tokenizer, RegexTokenizer):
+            raise ValueError(
+                "Saving TokensDataset with non-regex tokenizers not supported yet"
+            )
         path = Path(path)
         pydict = {
             "tokens": pyarrow.array(
@@ -442,6 +447,7 @@ class SmilesDataset(abc.Sized):
         descriptors: tp.Optional[dict[str, NDArray[np.float32]]] = None,
         dataframe: tp.Optional[pd.DataFrame] = None,
         vocab: tp.Sequence[str] = (),
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> None:
         if dataframe is not None:
             if "smiles" not in dataframe.columns:
@@ -473,14 +479,15 @@ class SmilesDataset(abc.Sized):
             self._df = pd.DataFrame(df_parts)
 
         if not vocab:
-            vocab = self.get_minimal_vocab()
-        self._tokenizer: Tokenizer = RegexTokenizer(vocab=vocab)
+            vocab = self._get_minimal_vocab(tokenizer_cls)
+        self._tokenizer = tokenizer_cls(vocab=vocab)
 
     @classmethod
     def from_smiles_file(
         cls,
         path: tp.Union[str, Path],
         vocab: tp.Sequence[str] = (),
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
         # Read from a smiles csv or parquet file
         # format is:
@@ -491,23 +498,30 @@ class SmilesDataset(abc.Sized):
             df = pd.read_parquet(path)
         except Exception:
             df = pd.read_csv(path)
-        return cls(dataframe=df, vocab=vocab)
+        return cls(dataframe=df, vocab=vocab, tokenizer_cls=tokenizer_cls)
 
     @classmethod
     def from_chembl_file(
-        cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = (), sep: str = "\t"
+        cls,
+        path: tp.Union[str, Path],
+        vocab: tp.Sequence[str] = (),
+        sep: str = "\t",
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
         # Read from an "unlabeled" chembl smi dataset, tab separated
         # format is (no colnames):
         # <smiles><tab><name>\n
         # <smiles><tab><name>...
-        return cls(smiles=read_chembl_file(path, sep), vocab=vocab)
+        return cls(
+            smiles=read_chembl_file(path, sep), vocab=vocab, tokenizer_cls=tokenizer_cls
+        )
 
     @classmethod
     def from_hf(
         cls,
         ds_id: str = "micro-salsa",
         vocab: tp.Sequence[str] = (),
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
@@ -533,44 +547,62 @@ class SmilesDataset(abc.Sized):
             raise ValueError(f"Unsupported dataset {ds_id}")
         path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
-        return cls(dataframe=fn(path), vocab=vocab)
+        return cls(dataframe=fn(path), vocab=vocab, tokenizer_cls=tokenizer_cls)
 
     @classmethod
     def orig_salsa(
-        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+        cls,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
         # Original data used for training the SALSA model
-        return cls.from_hf("orig-salsa", vocab, hf_token)
+        return cls.from_hf("orig-salsa", vocab, tokenizer_cls, hf_token)
 
     @classmethod
     def big_salsa(
-        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+        cls,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("big-salsa", vocab, hf_token)
+        return cls.from_hf("big-salsa", vocab, tokenizer_cls, hf_token)
 
     @classmethod
     def medium_salsa(
-        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+        cls,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("medium-salsa", vocab, hf_token)
+        return cls.from_hf("medium-salsa", vocab, tokenizer_cls, hf_token)
 
     @classmethod
     def small_salsa(
-        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+        cls,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("small-salsa", vocab, hf_token)
+        return cls.from_hf("small-salsa", vocab, tokenizer_cls, hf_token)
 
     @classmethod
     def mini_salsa(
-        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+        cls,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("mini-salsa", vocab, hf_token)
+        return cls.from_hf("mini-salsa", vocab, tokenizer_cls, hf_token)
 
     @classmethod
     def micro_salsa(
-        cls, vocab: tp.Sequence[str] = (), hf_token: tp.Optional[str] = None
+        cls,
+        vocab: tp.Sequence[str] = (),
+        hf_token: tp.Optional[str] = None,
+        tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("micro-salsa", vocab, hf_token)
+        return cls.from_hf("micro-salsa", vocab, tokenizer_cls, hf_token)
 
     @property
     def dataframe(self) -> pd.DataFrame:
@@ -649,7 +681,11 @@ class SmilesDataset(abc.Sized):
             anchor_flags = None
         tokens = [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
         return TokensDataset(
-            self.vocab, tokens, torch.from_numpy(self.labels), anchor_flags
+            self.vocab,
+            tokens,
+            torch.from_numpy(self.labels),
+            anchor_flags,
+            tokenizer_cls=type(self._tokenizer),
         )
 
     def __len__(self) -> int:
@@ -987,9 +1023,11 @@ class SmilesDataset(abc.Sized):
         self._df = pd.DataFrame(kwargs)
         return self
 
-    def get_minimal_vocab(
-        self,
-    ) -> list[str]:
+    def _get_minimal_vocab(self, tokenizer_cls: tp.Type[Tokenizer]) -> list[str]:
+        if not issubclass(tokenizer_cls, RegexTokenizer):
+            raise ValueError(
+                "Vocabulary inference only supported for the RegexTokenizer"
+            )
         tokens_set: set[str] = set()
         for smi in self.smiles:
             tokens_set.update(raw_tokenize_with_complete_regex(smi))

@@ -49,6 +49,8 @@ class TrainConfig:
     batch_size: int = 154
     detect_anomaly: bool = False
     test_on_train_end: bool = True
+    use_salsa_tokenizer: bool = False
+    force_retokenization: bool = False
     amp: bool = False
     bamp: bool = False
     lr: float = 1e-3

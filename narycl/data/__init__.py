@@ -6,7 +6,7 @@ from narycl.data.dataset import (
     collate,
     FixedSampleNumPerLabelBatchSampler,
 )
-from narycl.data.tokenizer import RegexTokenizer, Tokenizer
+from narycl.data.tokenizer import RegexTokenizer, CharacterTokenizer, Tokenizer
 
 
 __all__ = [
@@ -14,6 +14,7 @@ __all__ = [
     "TokensDataset",
     "FixedSampleNumPerLabelBatchSampler",
     "RegexTokenizer",
+    "CharacterTokenizer",
     "Tokenizer",
     "collate",
     "read_chembl_file",
