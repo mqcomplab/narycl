@@ -144,7 +144,7 @@ def make_dist_hists(
     for j in range(dists.shape[1]):
         axs[j].hist(
             dists[:, j],
-            bins=200,
+            bins=200 if len(dists) > 1000 else 50,
             alpha=0.8,
             histtype="stepfilled",
             density=True,

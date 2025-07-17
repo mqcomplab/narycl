@@ -434,7 +434,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         return self.tokens[idx], self.labels[idx]
 
 
-_SPECIAL_KEYS = ("labels", "smiles", "anchor_flags", "maha_distances")
+_SPECIAL_KEYS = ("labels", "smiles", "anchor_flags", "maha_distances", "num_mutations")
 
 
 class SmilesDataset(abc.Sized):
@@ -448,14 +448,22 @@ class SmilesDataset(abc.Sized):
         dataframe: tp.Optional[pd.DataFrame] = None,
         vocab: tp.Sequence[str] = (),
         tokenizer_cls: tp.Type[Tokenizer] = RegexTokenizer,
+        num_mutations: tp.Sequence[int] = (),
     ) -> None:
         if dataframe is not None:
             if "smiles" not in dataframe.columns:
                 raise ValueError("Input dataframe must contain smiles")
-            if smiles or labels or anchor_flags or descriptors or maha_distances:
+            if (
+                smiles
+                or labels
+                or anchor_flags
+                or descriptors
+                or maha_distances
+                or num_mutations
+            ):
                 raise ValueError(
-                    "smiles, labels, anchor_flags and descriptors disallowed"
-                    " when initializing from a DataFrame"
+                    "smiles, labels, anchor_flags, num_mutations, descriptors"
+                    " disallowed when initializing from a DataFrame"
                 )
             self._df = dataframe
             self._descriptors = [k for k in dataframe.columns if k not in _SPECIAL_KEYS]
@@ -468,9 +476,11 @@ class SmilesDataset(abc.Sized):
             if labels:
                 df_parts["labels"] = list(labels)
             if anchor_flags:
-                df_parts["anchor_flags"] = anchor_flags
+                df_parts["anchor_flags"] = list(anchor_flags)
             if maha_distances:
-                df_parts["maha_distances"] = maha_distances
+                df_parts["maha_distances"] = list(maha_distances)
+            if num_mutations:
+                df_parts["num_mutations"] = list(num_mutations)
             # Add all descriptors to the dataframe
             self._descriptors = []
             if descriptors is not None:
@@ -526,6 +536,7 @@ class SmilesDataset(abc.Sized):
     ) -> tpx.Self:
         fname_map = {
             # Test sets
+            "kat-supermuts-example": "kat-supermutants-parsed.csv",
             "test5k-less110-unlabeled-salsa": "test5k-less110-salsa.pq",
             "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-salsa.pq",  # noqa:E501
             # Raw data
@@ -636,6 +647,10 @@ class SmilesDataset(abc.Sized):
         return self.dataframe.get("anchor_flags", pd.Series()).values.astype(np.bool_)
 
     @property
+    def num_mutations(self) -> NDArray[np.int64]:
+        return self.dataframe.get("num_mutations", pd.Series()).values.astype(np.int64)
+
+    @property
     def maha_distances(self) -> NDArray[np.float32]:
         return self.dataframe.get("maha_distances", pd.Series()).values.astype(
             np.float32
@@ -652,6 +667,10 @@ class SmilesDataset(abc.Sized):
     @property
     def has_maha_distances(self) -> bool:
         return "maha_distances" in self.dataframe.columns
+
+    @property
+    def has_num_mutations(self) -> bool:
+        return "num_mutations" in self.dataframe.columns
 
     @property
     def has_descriptors(self) -> bool:
@@ -752,6 +771,12 @@ class SmilesDataset(abc.Sized):
         if not self.has_maha_distances:
             return self
         self.dataframe.drop(columns="maha_distances", inplace=True)
+        return self
+
+    def drop_num_mutations(self) -> tpx.Self:
+        if not self.has_num_mutations:
+            return self
+        self.dataframe.drop(columns="num_mutations", inplace=True)
         return self
 
     def filter_duplicates(
@@ -964,6 +989,7 @@ class SmilesDataset(abc.Sized):
         new_smiles = []
         anchor_flags = []
         maha_distances = []
+        num_mutations = []
         removed_num = 0
         generated_num = 0
         mutator = SmilesMutator()
@@ -1004,6 +1030,8 @@ class SmilesDataset(abc.Sized):
                 new_smiles.extend(mutants)
                 anchor_flags.append(1)  # Only the first smile is an anchor
                 anchor_flags.extend([0] * len(mutants))
+                num_mutations.append(0)
+                num_mutations.extend([1] * len(mutants))
                 labels.extend([i] * (len(mutants) + 1))
         if verbose:
             console.print(f"Generated a total of {generated_num} smiles")
@@ -1017,6 +1045,7 @@ class SmilesDataset(abc.Sized):
             "labels": labels,
             "smiles": new_smiles,
             "anchor_flags": anchor_flags,
+            "num_mutations": num_mutations,
         }
         if maha_filter is not None:
             kwargs["maha_distances"] = maha_distances
