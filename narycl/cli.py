@@ -252,7 +252,6 @@ def abc_compare(
         console.print(f"Percent negative is {percent:.4f}")
 
 
-# TODO: Allow different ds-id
 @app.command("dist-prop-corr")
 def dist_prop_corr(
     path: tpx.Annotated[
@@ -319,7 +318,67 @@ def dist_prop_corr(
     plt.show()
 
 
-# TODO: Allow different ds-id
+# NOTE: Requires a path to a pre-mutated dataset
+@app.command("premut-dist-ged-corr")
+def premut_dist_ged_corr(
+    path: tpx.Annotated[Path, Argument(help="Path to model to evaluate")],
+    ds_id: tpx.Annotated[
+        str,
+        Option("-d", "--ds-id"),
+    ] = "kat-supermuts-example",
+    dist_kind: tpx.Annotated[
+        str,
+        Option("--dist-kind"),
+    ] = "euclidean",
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+) -> None:
+    import torch
+    from tqdm import tqdm
+    from scipy.stats import spearmanr, kendalltau
+
+    from narycl.data import SmilesDataset
+    from narycl.inference import load_model, make_dist_hists
+
+    if dist_kind != "euclidean":
+        raise ValueError("Incorrect distance kind")
+
+    model = load_model(path, device).eval().requires_grad_(False)
+    tokenizer = model.get_tokenizer()
+    df = SmilesDataset.from_hf(
+        ds_id, vocab=tokenizer.vocab, tokenizer_cls=type(tokenizer)
+    ).dataframe
+    gb = df.groupby("labels")
+    rhos = []
+    taus = []
+    all_dists = []
+    for i, group in tqdm(gb, total=len(gb)):
+        anchor_idx = group["anchor_flags"].values.nonzero()[0]
+        others_idxs = (~group["anchor_flags"].values).nonzero()[0]
+        anchor_tkns = tokenizer.tokenize_one(group["smiles"].values[anchor_idx].item())
+        mut_tokens = tokenizer.tokenize(group["smiles"].values[others_idxs].tolist())
+        anchor_latent = model.encode(anchor_tkns.to(model.device))
+        mut_latents = torch.stack(
+            [model.encode(t.to(model.device)) for t in mut_tokens]
+        )
+        dists = torch.linalg.norm(mut_latents - anchor_latent, dim=-1)
+        geds = group["num_mutations"].values[others_idxs]
+        rho = spearmanr(geds, dists.cpu().detach().numpy()).statistic
+        tau = kendalltau(geds, dists.cpu().detach().numpy()).statistic
+        rhos.append(rho)
+        taus.append(tau)
+        all_dists.append(dists)
+    rho_mean = np.nanmean(np.array(rhos))
+    rho_std = np.nanstd(np.array(rhos))
+    tau_mean = np.nanmean(np.array(taus))
+    tau_std = np.nanstd(np.array(taus))
+    console.print(f"Spearman's ρ: {rho_mean:.3f} ± {rho_std:.3f}")
+    console.print(f"Kendall's τ: {tau_mean:.3f} ± {tau_std:.3f}")
+    _, _ = make_dist_hists(torch.stack(all_dists).float().cpu().numpy(), dist_kind)
+    plt.show()
+
+
 @app.command("dist-ged-corr")
 def dist_ged_corr(
     path: tpx.Annotated[
@@ -546,7 +605,6 @@ def midpoint(
         console.print()
 
 
-# TODO: Make asserts in the next four functions make sense
 @app.command("dscreate")
 def dscreate(
     splits_num: tpx.Annotated[
