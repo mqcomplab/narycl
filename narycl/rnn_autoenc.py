@@ -51,7 +51,7 @@ class RnnAutoenc(Autoenc):
         # during eval, and vice-versa
         self._autoreg = autoreg
         # Create embedder, encoder and decoder
-        _Class: tp.Type[Module]
+        _Class: type[Module]
         if kind == "lstm":
             _Class = torch.nn.LSTM
         elif kind == "gru":
