@@ -163,6 +163,7 @@ class TransformerAutoenc(Autoenc):
         if self._memory_reduction == "mean":
             memory_reduced = memory.sum(dim=1) / (~pad_mask).sum(-1).view(-1, 1)
         elif self._memory_reduction == "max":
+            memory = memory.clone()
             memory[pad_mask] = float("-inf")
             memory_reduced = memory.max(dim=1, keepdim=False).values
         elif self._memory_reduction == "first":
