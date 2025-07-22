@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 
 from narycl.data import SmilesDataset
 from narycl.data.descriptors import DEFAULT_DELTAPROP, make_descriptor_array
+from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.autoenc import Autoenc
 from narycl.rnn_autoenc import RnnAutoenc
 from narycl.transformer_autoenc import TransformerAutoenc
@@ -83,6 +84,7 @@ def calc_dist_ged_corr(
     max_retries: int = 100,
     permissive: bool = True,
     seed: tp.Optional[int] = 1234,
+    maha_filter: tp.Optional[MahalanobisFilter] = None,
     verbose: bool = True,
 ) -> DistGedCorr:
     device = model.device
@@ -101,7 +103,10 @@ def calc_dist_ged_corr(
             latent = model.encode(tkns)
             try:
                 supermuts = mutator.generate_supermutant_history(
-                    smi, muts_num=ged_num, allow_bailout=False
+                    smi,
+                    muts_num=ged_num,
+                    allow_bailout=False,
+                    maha_filter=maha_filter,
                 )
             except MutError:
                 if not permissive:

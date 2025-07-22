@@ -6,6 +6,8 @@ from pathlib import Path
 
 import typing_extensions as tpx
 
+from narycl.data.mahalanobis import MahalanobisFilter, MAX_MAHA_DISTANCE
+
 
 class ContrastKind(Enum):
     NARYMSD = "narymsd"
@@ -84,6 +86,11 @@ class TrainConfig:
     dist_ged_smiles_num: int = 5000
     dist_prop_smiles_num: int = 2000
     interpol_samples_num: int = 100
+    # Mahalanobis filter for dist-ged-corr
+    maha_threshold: float = MAX_MAHA_DISTANCE
+    cov_id: str = ""
+    cov_path: tp.Optional[str] = None
+    use_maha_filter: bool = True
 
     @staticmethod
     def parse_nary_loss_options(opts: str) -> dict[str, bool]:
@@ -180,6 +187,20 @@ class TrainConfig:
         if self.lambda_factor is None:
             return 0.5, 0.5
         return self.lambda_factor, 1 - self.lambda_factor
+
+    def make_maha_filter(self) -> tp.Optional[MahalanobisFilter]:
+        maha_filter: tp.Optional[MahalanobisFilter]
+        if self.cov_path is None:
+            maha_filter = MahalanobisFilter.from_hf(
+                self.cov_id, max_distance=self.maha_threshold
+            )
+        else:
+            maha_filter = MahalanobisFilter.from_parquet(
+                Path(self.cov_path), max_distance=self.maha_threshold
+            )
+        if not self.use_maha_filter:
+            maha_filter = None
+        return maha_filter
 
 
 DEFAULT = TrainConfig(out_path="", ds_vocab=[])
