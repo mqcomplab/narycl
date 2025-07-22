@@ -1001,6 +1001,10 @@ def train(
             case_sensitive=False,
         ),
     ] = None,
+    tanimoto_alpha: tpx.Annotated[
+        float,
+        Option("--tanimoto-alpha"),
+    ] = DEFAULT.tanimoto_alpha,
     contrast_tau: tpx.Annotated[
         float,
         Option("--tau"),
@@ -1232,6 +1236,7 @@ def train(
         use_salsa_tokenizer=use_salsa_tokenizer,
         dist_ged_ds_id=dist_ged_ds_id,
         dist_prop_ds_id=dist_prop_ds_id,
+        tanimoto_alpha=tanimoto_alpha,
         ds_vocab=ds_vocab,
         device=device,
         norm_first=norm_first,
