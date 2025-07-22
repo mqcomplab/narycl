@@ -138,6 +138,22 @@ def abc_compare(
         Option("--ecfp4/--no-ecfp4"),
     ] = False,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
+    cov_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--cov-path", show_default=False),
+    ] = None,
+    cov_id: tpx.Annotated[
+        str,
+        Option("--cov-id"),
+    ] = "",
+    maha_threshold: tpx.Annotated[
+        float,
+        Option("--maha-threshold"),
+    ] = DEFAULT.maha_threshold,
+    use_maha_filter: tpx.Annotated[
+        bool,
+        Option("--use-maha-filter/--no-use-maha-filter"),
+    ] = True,
 ) -> None:
     import torch
     from tqdm import tqdm
@@ -145,6 +161,17 @@ def abc_compare(
     from narycl.data.mutations import SmilesMutator, MutError
     from narycl.data import SmilesDataset
     from narycl.ecfp4 import Ecfp4Encoder
+    from narycl.data.mahalanobis import MahalanobisFilter
+
+    maha_filter: tp.Optional[MahalanobisFilter]
+    if cov_path is None:
+        maha_filter = MahalanobisFilter.from_hf(cov_id, max_distance=maha_threshold)
+    else:
+        maha_filter = MahalanobisFilter.from_parquet(
+            cov_path, max_distance=maha_threshold
+        )
+    if not use_maha_filter:
+        maha_filter = None
 
     if not ds_id:
         if use_supermutants:
@@ -184,7 +211,10 @@ def abc_compare(
                 break
             try:
                 supermuts = mutator.generate_supermutant_history(
-                    smi, muts_num=muts_num, allow_bailout=False
+                    smi,
+                    muts_num=muts_num,
+                    allow_bailout=False,
+                    maha_filter=maha_filter,
                 )
             except MutError:
                 i += 2
@@ -409,10 +439,38 @@ def dist_ged_corr(
         Option("--ds-id"),
     ] = DEFAULT.dist_ged_ds_id,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
+    cov_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--cov-path", show_default=False),
+    ] = None,
+    cov_id: tpx.Annotated[
+        str,
+        Option("--cov-id"),
+    ] = "",
+    maha_threshold: tpx.Annotated[
+        float,
+        Option("--maha-threshold"),
+    ] = DEFAULT.maha_threshold,
+    use_maha_filter: tpx.Annotated[
+        bool,
+        Option("--use-maha-filter/--no-use-maha-filter"),
+    ] = True,
 ) -> None:
     import torch
     from narycl.inference import load_model, calc_dist_ged_corr, make_dist_hists
     from narycl.ecfp4 import Ecfp4Encoder
+    from narycl.data.mahalanobis import MahalanobisFilter
+
+    # TODO: Remove serious code duplication
+    maha_filter: tp.Optional[MahalanobisFilter]
+    if cov_path is None:
+        maha_filter = MahalanobisFilter.from_hf(cov_id, max_distance=maha_threshold)
+    else:
+        maha_filter = MahalanobisFilter.from_parquet(
+            cov_path, max_distance=maha_threshold
+        )
+    if not use_maha_filter:
+        maha_filter = None
 
     model = load_model(path, device)
     if ecfp4:
@@ -420,7 +478,13 @@ def dist_ged_corr(
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     data = calc_dist_ged_corr(
-        model, ds_id, ged_num, dist_kind, permissive=permissive, seed=seed
+        model,
+        ds_id,
+        ged_num,
+        dist_kind,
+        permissive=permissive,
+        seed=seed,
+        maha_filter=maha_filter,
     )
     console.print(f"Spearman's ρ: {data.rho_mean:.3f} ± {data.rho_std:.3f}")
     console.print(f"Kendall's τ: {data.tau_mean:.3f} ± {data.tau_std:.3f}")
@@ -620,9 +684,9 @@ def dscreate(
         Option("--muts-num"),
     ] = 10,
     maha_threshold: tpx.Annotated[
-        tp.Optional[float],
+        float,
         Option("--maha-threshold"),
-    ] = None,
+    ] = DEFAULT.maha_threshold,
     cov_path: tpx.Annotated[
         tp.Optional[Path],
         Option("--cov-path", show_default=False),
@@ -647,11 +711,11 @@ def dscreate(
         str,
         Option("--out-ds-name"),
     ] = "mutated",
+    pre_filter: tpx.Annotated[
+        bool,
+        Option("--pre-filter/--no-pre-filter"),
+    ] = True,
 ) -> None:
-    from narycl.data.mahalanobis import MAX_MAHA_DISTANCE
-
-    if maha_threshold is None:
-        maha_threshold = MAX_MAHA_DISTANCE
     if hpg:
         send_ds_creation_jobs(
             cluster="hpg",
@@ -677,6 +741,7 @@ def dscreate(
         in_ds_id=in_ds_id,
         splits_dir=splits_dir,
         splits_num=splits_num,
+        pre_filter=pre_filter,
     )
     # Sequential execution of all parts
     for i in range(splits_num):
@@ -729,9 +794,9 @@ def dsmut(
         Option("--workers"),
     ] = 2,
     maha_threshold: tpx.Annotated[
-        tp.Optional[float],
+        float,
         Option("--maha-threshold"),
-    ] = None,
+    ] = DEFAULT.maha_threshold,
     max_retries: tpx.Annotated[
         int,
         Option("-m", "--max-retries"),
@@ -750,10 +815,7 @@ def dsmut(
     ] = "",
 ) -> None:
     from narycl.data import SmilesDataset
-    from narycl.data.mahalanobis import MahalanobisFilter, MAX_MAHA_DISTANCE
-
-    if maha_threshold is None:
-        maha_threshold = MAX_MAHA_DISTANCE
+    from narycl.data.mahalanobis import MahalanobisFilter
 
     if cov_path is not None and cov_id:
         console.print("--cov-path and --cov-id are mutually exclusive")
@@ -789,6 +851,10 @@ def dssplit(
     ] = None,
     in_ds_id: tpx.Annotated[str, Option("--in-ds-id")] = "",
     splits_num: tpx.Annotated[int, Option("--splits-num")] = 20,
+    pre_filter: tpx.Annotated[
+        bool,
+        Option("--pre-filter/--no-pre-filter"),
+    ] = True,
 ) -> None:
     from narycl.data import SmilesDataset
 
@@ -803,6 +869,11 @@ def dssplit(
         ds = SmilesDataset.from_smiles_file(in_ds_path)
     else:
         ds = SmilesDataset.from_hf(in_ds_id)
+    if pre_filter:
+        ds.filter_by_heavy_atoms_num()
+        ds.filter_by_len()
+        ds.remove_stereochemistry()
+        ds.filter_duplicates()
     parts = np.array_split(ds.dataframe, splits_num)
     for j, df in enumerate(parts):
         assert isinstance(df, pd.DataFrame)  # mypy
@@ -1109,6 +1180,23 @@ def train(
         bool,
         Option("-g/-G", "--debug/--no-debug"),
     ] = False,
+    # For mahalanobis filtering
+    cov_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option("--cov-path", show_default=False),
+    ] = None,
+    cov_id: tpx.Annotated[
+        str,
+        Option("--cov-id"),
+    ] = "",
+    maha_threshold: tpx.Annotated[
+        float,
+        Option("--maha-threshold"),
+    ] = DEFAULT.maha_threshold,
+    use_maha_filter: tpx.Annotated[
+        bool,
+        Option("--use-maha-filter/--no-use-maha-filter"),
+    ] = True,
 ) -> None:
     from narycl.train import run_training, save_training_result
     from narycl.lit import run_lit_training
@@ -1280,6 +1368,10 @@ def train(
         contrast_factor=contrast_factor,
         forcing_percent=forcing_percent,
         clip_grad_norm=clip_grad_norm,
+        maha_threshold=maha_threshold,
+        use_maha_filter=use_maha_filter,
+        cov_id=cov_id,
+        cov_path=str(cov_path),
         **nary_loss_dict,  # type: ignore
     )
     if use_lightning:

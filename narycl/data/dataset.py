@@ -18,12 +18,11 @@ from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
 from rdkit import Chem, RDLogger
-from rdkit.Chem import Descriptors, rdFingerprintGenerator
+from rdkit.Chem import rdFingerprintGenerator
 import pandas as pd
 import pyarrow
 from pyarrow import parquet
 from tqdm import tqdm
-from scipy import spatial
 from sklearn.covariance import LedoitWolf
 
 from narycl.data.tokenizer import (
@@ -96,29 +95,15 @@ def make_1ged_muts(
             # No filter, just continue to next round
             continue
 
-        fns = [getattr(Descriptors, d) for d in maha_filter.descriptors]
-        _molec = Chem.MolFromSmiles(anchor)
         if anchor_vec is None:
-            anchor_vec = np.array([f(_molec) for f in fns], dtype=np.float32)
+            anchor_vec = maha_filter.descriptor_vector(Chem.MolFromSmiles(anchor))
         for mut_smi in mut_smiles:
             mut_molec = Chem.MolFromSmiles(mut_smi)
             mut_molec.UpdatePropertyCache()
-            vec = np.array([f(mut_molec) for f in fns], dtype=np.float32)
-            # Remove vector entries that are NaN, +inf, -inf
-            diff_vec = vec - anchor_vec
-            valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
-            vec = vec[valid]
-            _anchor_vec = anchor_vec[valid]
-            inv_cov = maha_filter.inv_cov[valid, :][:, valid]
-            # NOTE If the cov array is ill-conditioned (which is the case in
-            # since descriptors are highly correlated) there is a small chance
-            # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
-            # and the value is removed. Probably the best strategy is to use
-            # shrunk variance with OAS or LedoitWolf
-            maha = spatial.distance.mahalanobis(vec, _anchor_vec, inv_cov)
             # Only add the mutations that are below the threshold
+            maha = maha_filter.distance(anchor_vec, mut_molec)
             if maha <= maha_filter.max_distance:
-                all_mut_maha_dists.append(maha.item())
+                all_mut_maha_dists.append(maha)
                 all_mut_filtered.append(mut_smi)
     return (
         anchor,
@@ -777,6 +762,17 @@ class SmilesDataset(abc.Sized):
         if not self.has_num_mutations:
             return self
         self.dataframe.drop(columns="num_mutations", inplace=True)
+        return self
+
+    def remove_stereochemistry(self) -> tpx.Self:
+        def fn(smi: str) -> str:
+            mol = Chem.MolFromSmiles(smi)
+            if mol is None:
+                raise ValueError(f"Could not decode {smi} into mol")
+            Chem.RemoveStereochemistry(mol)
+            return Chem.MolToSmiles(smi, canonical=True)
+
+        self.dataframe.loc[:, "smiles"] = self.dataframe.loc[:, "smiles"].apply(fn)
         return self
 
     def filter_duplicates(

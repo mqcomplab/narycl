@@ -11,6 +11,7 @@ from rdkit import Chem
 from rdkit.Chem import Mol
 
 from narycl.constants import ATOMIC_NUMBER
+from narycl.data.mahalanobis import MahalanobisFilter
 
 
 class MutError(Exception):
@@ -98,6 +99,8 @@ class SmilesMutator:
         num: int = 1,
         muts_num: int = 5,
         allow_bailout: bool = False,
+        maha_filter: tp.Optional[MahalanobisFilter] = None,
+        remove_stereochemistry: bool = True,
     ) -> list[str]:
         assert num >= 0
         supermuts: list[str] = []
@@ -109,7 +112,12 @@ class SmilesMutator:
                     break
                 raise MutError("Maximum number of retries reached")
             for _ in range(muts_num):
-                supermut = self.generate_smiles(supermut, 1)[0]
+                supermut = self.generate_smiles(
+                    supermut,
+                    1,
+                    maha_filter=maha_filter,
+                    remove_stereochemistry=remove_stereochemistry,
+                )[0]
             assert isinstance(supermut, str)  # mypy
             if supermut in supermuts:
                 retry += 1
@@ -125,6 +133,8 @@ class SmilesMutator:
         smi_or_molec: tp.Union[str, Mol],
         muts_num: int = 5,
         allow_bailout: bool = False,
+        maha_filter: tp.Optional[MahalanobisFilter] = None,
+        remove_stereochemistry: bool = True,
     ) -> list[str]:
         if isinstance(smi_or_molec, Mol):
             smi = Chem.MolToSmiles(smi_or_molec)
@@ -138,7 +148,12 @@ class SmilesMutator:
                     break
                 raise MutError("Maximum number of retries reached")
             for _ in range(muts_num):
-                supermut = self.generate_smiles(supermuts[-1], 1)[0]
+                supermut = self.generate_smiles(
+                    supermuts[-1],
+                    1,
+                    maha_filter=maha_filter,
+                    remove_stereochemistry=remove_stereochemistry,
+                )[0]
             assert isinstance(supermut, str)  # mypy
             if supermut in supermuts:
                 retry += 1
@@ -152,6 +167,8 @@ class SmilesMutator:
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
         allow_bailout: bool = False,
+        maha_filter: tp.Optional[MahalanobisFilter] = None,
+        remove_stereochemistry: bool = True,
     ) -> list[str]:
         # TODO A check should be performed if the input is a molecule
         # Maybe call molec.SanitizeMol()?
@@ -221,10 +238,20 @@ class SmilesMutator:
             # All mutations are guaranteed to not break molecs into frags
             if len(Chem.GetMolFrags(new_molec)) > 1:
                 raise MutInternalError("Mutation generated more than 1 fragment")
+            new_molec = new_molec.GetMol()
+            if remove_stereochemistry:
+                Chem.RemoveStereochemistry(new_molec)
             new_smi = Chem.MolToSmiles(new_molec, canonical=True)
             if new_smi in ed_smiles:
                 retry += 1
                 continue
+            if maha_filter is not None:
+                new_molec.UpdatePropertyCache()
+                maha = maha_filter.distance(molec, new_molec)
+                if maha > maha_filter.max_distance:
+                    retry += 1
+                    continue
+
             ed_smiles.append(new_smi)
         return sorted(ed_smiles)
 
