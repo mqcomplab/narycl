@@ -96,12 +96,10 @@ def make_1ged_muts(
             continue
 
         if anchor_vec is None:
-            anchor_vec = maha_filter.descriptor_vector(Chem.MolFromSmiles(anchor))
+            anchor_vec = maha_filter.descriptor_vector(anchor)
+        # Only add the mutations that are below the threshold
         for mut_smi in mut_smiles:
-            mut_molec = Chem.MolFromSmiles(mut_smi)
-            mut_molec.UpdatePropertyCache()
-            # Only add the mutations that are below the threshold
-            maha = maha_filter.distance(anchor_vec, mut_molec)
+            maha = maha_filter.distance(anchor_vec, mut_smi)
             if maha <= maha_filter.max_distance:
                 all_mut_maha_dists.append(maha)
                 all_mut_filtered.append(mut_smi)
@@ -770,7 +768,7 @@ class SmilesDataset(abc.Sized):
             if mol is None:
                 raise ValueError(f"Could not decode {smi} into mol")
             Chem.RemoveStereochemistry(mol)
-            return Chem.MolToSmiles(smi, canonical=True)
+            return Chem.MolToSmiles(smi)
 
         self.dataframe.loc[:, "smiles"] = self.dataframe.loc[:, "smiles"].apply(fn)
         return self
