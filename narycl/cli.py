@@ -163,6 +163,12 @@ def abc_compare(
     from narycl.ecfp4 import Ecfp4Encoder
     from narycl.data.mahalanobis import MahalanobisFilter
 
+    if cov_path is not None and cov_id:
+        console.print("--cov-path and --cov-id are mutually exclusive")
+        raise Abort()
+    if cov_path is None and not cov_id:
+        cov_id = "chembl-salsa"
+
     maha_filter: tp.Optional[MahalanobisFilter]
     if cov_path is None:
         maha_filter = MahalanobisFilter.from_hf(cov_id, max_distance=maha_threshold)
@@ -462,6 +468,12 @@ def dist_ged_corr(
     from narycl.data.mahalanobis import MahalanobisFilter
 
     # TODO: Remove serious code duplication
+    if cov_path is not None and cov_id:
+        console.print("--cov-path and --cov-id are mutually exclusive")
+        raise Abort()
+    if cov_path is None and not cov_id:
+        cov_id = "chembl-salsa"
+
     maha_filter: tp.Optional[MahalanobisFilter]
     if cov_path is None:
         maha_filter = MahalanobisFilter.from_hf(cov_id, max_distance=maha_threshold)
