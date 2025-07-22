@@ -7,6 +7,7 @@ import pandas as pd
 import numpy as np
 from numpy.typing import NDArray
 from rdkit.Chem import Descriptors, Mol
+from rdkit import Chem
 from scipy import spatial
 
 from narycl.data.hfhub import fetch_file, DatasetKind
@@ -57,17 +58,27 @@ class MahalanobisFilter:
         # covariance improves numerical stability of inversion
         return cls(cls._invert(df.values), df.columns.tolist(), max_distance)
 
-    def descriptor_vector(self, molec: Mol) -> NDArray[np.float32]:
-        return np.array([f(molec) for f in self._fns], dtype=np.float32)
+    def descriptor_vector(
+        self, molec_or_smi: tp.Union[Mol, str]
+    ) -> NDArray[np.float32]:
+        if isinstance(molec_or_smi, str):
+            molec = Chem.MolFromSmiles(molec_or_smi)
+            if molec is None:
+                raise ValueError(f"Could not decode smiles {molec_or_smi}")
+        else:
+            molec = molec_or_smi
+            if molec.NeedsUpdatePropertyCache():
+                molec.UpdatePropertyCache()
+        return np.array([fn(molec) for fn in self._fns], dtype=np.float32)
 
     def distance(
         self,
-        vec0: tp.Union[NDArray[np.float32], Mol],
-        vec1: tp.Union[NDArray[np.float32], Mol],
+        vec0: tp.Union[NDArray[np.float32], Mol, str],
+        vec1: tp.Union[NDArray[np.float32], Mol, str],
     ) -> float:
-        if isinstance(vec0, Mol):
+        if isinstance(vec0, (Mol, str)):
             vec0 = self.descriptor_vector(vec0)
-        if isinstance(vec1, Mol):
+        if isinstance(vec1, (Mol, str)):
             vec1 = self.descriptor_vector(vec1)
         diff_vec = vec0 - vec1
         valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
