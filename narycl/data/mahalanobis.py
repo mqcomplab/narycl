@@ -6,6 +6,8 @@ import dataclasses
 import pandas as pd
 import numpy as np
 from numpy.typing import NDArray
+from rdkit.Chem import Descriptors, Mol
+from scipy import spatial
 
 from narycl.data.hfhub import fetch_file, DatasetKind
 
@@ -21,6 +23,7 @@ class MahalanobisFilter:
     def __post_init__(self) -> None:
         if not len(self.inv_cov) == len(self.descriptors):
             raise ValueError("Descriptors must have the same length as inv_cov")
+        self._fns = [getattr(Descriptors, d) for d in self.descriptors]
 
     @classmethod
     def from_hf(
@@ -53,3 +56,27 @@ class MahalanobisFilter:
         # NOTE: Covariance matrix for these datasets is ill-conditioned, using shrunk
         # covariance improves numerical stability of inversion
         return cls(cls._invert(df.values), df.columns.tolist(), max_distance)
+
+    def descriptor_vector(self, molec: Mol) -> NDArray[np.float32]:
+        return np.array([f(molec) for f in self._fns], dtype=np.float32)
+
+    def distance(
+        self,
+        vec0: tp.Union[NDArray[np.float32], Mol],
+        vec1: tp.Union[NDArray[np.float32], Mol],
+    ) -> float:
+        if isinstance(vec0, Mol):
+            vec0 = self.descriptor_vector(vec0)
+        if isinstance(vec1, Mol):
+            vec1 = self.descriptor_vector(vec1)
+        diff_vec = vec0 - vec1
+        valid = ~(np.isnan(diff_vec) | np.isinf(diff_vec))
+        vec0 = vec0[valid]
+        vec1 = vec1[valid]
+        # NOTE If the cov array is ill-conditioned (which is the case in
+        # since descriptors are highly correlated) there is a small chance
+        # this outputs np.sqrt(negative_num) In that case numpy outputs NaN,
+        # and the value is removed. Probably the best strategy is to use
+        # shrunk variance with OAS or LedoitWolf
+        inv_cov = self.inv_cov[valid, :][:, valid]
+        return spatial.distance.mahalanobis(vec0, vec1, inv_cov).item()

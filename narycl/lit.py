@@ -33,6 +33,7 @@ from narycl.data import (
     Tokenizer,
     CharacterTokenizer,
 )
+from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.data.vocab import SALSA_VOCAB
 from narycl.loss import (
     SupConLoss,
@@ -266,12 +267,14 @@ class LogDistGedCorr(Callback):
         smiles_num: int = 5000,
         ged_num: int = 5,
         test_on_train_end: bool = True,
+        maha_filter: tp.Optional[MahalanobisFilter] = None
     ) -> None:
         super().__init__()
         self._ged_num = ged_num
         self._smiles_num = smiles_num
         self._test_on_train_end = test_on_train_end
         self._ds_id = ds_id
+        self._maha_filter = maha_filter
 
     def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         model = pl_module.model
@@ -283,6 +286,7 @@ class LogDistGedCorr(Callback):
             "euclidean",
             max(round(self._smiles_num / 5), 1),
             permissive=True,
+            maha_filter=self._maha_filter,
         )
         pl_module.log_dict(
             {
@@ -307,6 +311,7 @@ class LogDistGedCorr(Callback):
             "euclidean",
             self._smiles_num,
             permissive=True,
+            maha_filter=self._maha_filter,
         )
         for j in range(self._ged_num):
             dists = data.dists[:, j]
@@ -650,6 +655,7 @@ def run_lit_training(
         config.dist_ged_smiles_num,
         ged_num=5,
         test_on_train_end=config.test_on_train_end,
+        maha_filter=config.make_maha_filter(),
     )
     wandb_log_dist_prop_corr = LogDistPropCorr(
         config.dist_prop_ds_id,
