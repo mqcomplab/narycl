@@ -1,3 +1,5 @@
+import pandas as pd
+import functools
 from pathlib import Path
 import typing as tp
 import itertools
@@ -75,10 +77,43 @@ class DistGedCorr:
     dists: NDArray[np.float32]
 
 
+def _supermut_smiles_from_df_group(
+    group: pd.DataFrame,
+) -> tuple[str, list[str], list[int]]:
+    anchor_idx = group["anchor_flags"].values.astype(bool).nonzero()[0]
+    others_idxs = (~group["anchor_flags"].values.astype(bool)).nonzero()[0]
+    smis = group["smiles"].values
+    geds = group["num_mutations"].values[others_idxs].tolist()
+    return smis[anchor_idx].item(), smis[others_idxs].tolist(), geds
+
+
+def _supermut_smiles_from_anchor(
+    mutator: SmilesMutator,
+    anchor: str,
+    ged_num: int,
+    maha_filter: tp.Optional[MahalanobisFilter] = None,
+    permissive: bool = True,
+) -> tuple[str, list[str], list[int]]:
+    # TODO: Probably unk tkn (or better tknization strat) is required, cause
+    # mutations sometimes generate strange tokens
+    try:
+        supermuts, _ = mutator.generate_supermutant_history(
+            anchor,
+            num=ged_num,
+            allow_bailout=False,
+            maha_filter=maha_filter,
+        )
+        return anchor, supermuts, list(range(1, ged_num + 1))
+    except MutError:
+        if not permissive:
+            raise
+        return anchor, [], []
+
+
 def calc_dist_ged_corr(
     model: Autoenc,
     ds_id: str,
-    ged_num: int = 5,
+    ged_num: tp.Optional[int] = None,
     dist_kind: str = "euclidean",
     test_samples_num: int = 5000,
     max_retries: int = 100,
@@ -87,49 +122,68 @@ def calc_dist_ged_corr(
     maha_filter: tp.Optional[MahalanobisFilter] = None,
     verbose: bool = True,
 ) -> DistGedCorr:
-    device = model.device
-    ds = SmilesDataset.from_hf(ds_id).sample_num(test_samples_num, seed)
-    mutator = SmilesMutator(max_retries=max_retries, seed=seed)
-    dists = torch.zeros((len(ds), ged_num), device=device)
+    if dist_kind == "euclidean":
+        dist_fn = functools.partial(torch.linalg.norm, dim=-1)
+    else:
+        raise ValueError(f"Unknown distance kind {dist_kind}")
     tokenizer = model.get_tokenizer()
+    ds = SmilesDataset.from_hf(
+        ds_id, vocab=tokenizer.vocab, tokenizer_cls=type(tokenizer)
+    )
     rhos = []
     taus = []
-    # TODO: Probably unk tkn (or better tknization strat) is required, cause mutations
-    # sometimes generate strange tokens
-    skipped = []
-    with torch.inference_mode():
-        for i, smi in tqdm(enumerate(ds.smiles), total=len(ds), disable=not verbose):
-            tkns = tokenizer.tokenize_one(smi).to(device)
-            latent = model.encode(tkns)
-            try:
-                supermuts, _ = mutator.generate_supermutant_history(
-                    smi,
-                    num=ged_num,
-                    allow_bailout=False,
-                    maha_filter=maha_filter,
-                )
-            except MutError:
-                if not permissive:
-                    raise
-                skipped.append(i)
-                continue
-            for j, supermut in enumerate(supermuts):
-                tkns = tokenizer.tokenize_one(supermut).to(device)
-                if dist_kind == "euclidean":
-                    dists[i, j] = torch.linalg.norm(latent - model.encode(tkns))
-                else:
-                    raise ValueError(f"Unknown distance kind {dist_kind}")
-            geds = np.arange(1, ged_num + 1)
-            rho = spearmanr(geds, dists[i, :].cpu().detach().numpy()).statistic
-            tau = kendalltau(geds, dists[i, :].cpu().detach().numpy()).statistic
-            rhos.append(rho)
-            taus.append(tau)
+    all_dists = []
+    mutator: tp.Optional[SmilesMutator]
+    if not ds.has_num_mutations:
+        if ged_num is None:
+            ged_num = 5
+        ds = ds.sample_num(test_samples_num, seed)
+        sources = ds.smiles
+        mutator = SmilesMutator(max_retries=max_retries, seed=seed)
+    else:
+        # The dataset is pre-mutated, no need to sample
+        ds = ds.sample_labels_num(test_samples_num, seed)
+        sources = ds.dataframe.groupby("labels")
+        mutator = None
+        expected_ged_num = round(len(ds) / test_samples_num) - 1
+        if ged_num is not None and ged_num != expected_ged_num:
+            raise ValueError(
+                f"Expected ged_num={expected_ged_num} (or None), got {ged_num}"
+            )
+        if max_retries != 100 or seed != 1234 or maha_filter is not None:
+            raise ValueError(
+                "Can't specify test_samples_num, mut_num, max_retries, seed,"
+                " permissive or maha_filter"
+                " for a pre-mutated dataset"
+            )
 
-    dists_arr = dists.cpu().numpy()
-    if skipped:
-        dists_arr = np.delete(dists_arr, np.array(skipped), axis=0)
-        if verbose:
-            console.print(f"Skipped {len(skipped)} smiles due to mutation errors")
+    with torch.inference_mode():
+        skipped_num = 0
+        for src in tqdm(sources, total=len(sources), disable=not verbose):
+            if ds.has_num_mutations:
+                anchor_smi, mut_smis, geds = _supermut_smiles_from_df_group(src[1])
+            else:
+                # TODO: Probably unk tkn (or better tknization strat) is required, cause
+                # mutations sometimes generate strange tokens
+                assert mutator is not None  # mypy
+                assert ged_num is not None  # mypy
+                anchor_smi, mut_smis, geds = _supermut_smiles_from_anchor(
+                    mutator, src[1], ged_num, maha_filter, permissive
+                )
+                if not mut_smis:
+                    skipped_num += 1
+                    continue
+            anch_tkn = tokenizer.tokenize_one(anchor_smi)
+            mut_tkns = tokenizer.tokenize(mut_smis)
+            anch_z = model.encode(anch_tkn.to(model.device))
+            mut_zs = torch.stack([model.encode(t.to(model.device)) for t in mut_tkns])
+            dists = dist_fn(mut_zs - anch_z).cpu().detach().numpy()
+            rhos.append(spearmanr(geds, dists).statistic)
+            taus.append(kendalltau(geds, dists).statistic)
+            all_dists.append(dists)
+        if skipped_num > 0 and verbose:
+            console.print(f"Skipped {skipped_num} smiles due to mutation errors")
+    dists_arr = np.stack(all_dists)
     # Calculate average correlations over all smiles
     # Corr of things that are "all equal" is nan, so use nanmean and nanstd to avoid
     # running into trouble in those edge cases
