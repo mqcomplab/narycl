@@ -1,5 +1,6 @@
 r"""Base class for autoencoders"""
 
+import re
 import warnings
 import typing_extensions as tpx
 import typing as tp
@@ -9,7 +10,7 @@ import torch
 from torch import Tensor
 from torch.nn import Module
 
-from narycl.data import RegexTokenizer, Tokenizer
+from narycl.data import RegexTokenizer
 from narycl.utils import add_padding
 
 
@@ -29,7 +30,9 @@ class Autoenc(Module):
     """
 
     def __init__(
-        self, vocab: tp.Sequence[str], logits_clamp_range: tp.Optional[float] = None
+        self,
+        vocab: tp.Sequence[str],
+        regex: tp.Union[str, re.Pattern[str]] = "",
     ) -> None:
         super().__init__()
         self._vocab = list(vocab)
@@ -38,13 +41,7 @@ class Autoenc(Module):
         self._bos_tkn = vocab.index("[BOS]")
         self._eos_tkn = vocab.index("[EOS]")
         self._unk_tkn = vocab.index("[UNK]") if "[UNK]" in vocab else None
-        if logits_clamp_range is not None:
-            if logits_clamp_range <= 0.0:
-                raise ValueError("logits_clamp_range should be > 0")
-            self._logits_clamp_range = logits_clamp_range
-        else:
-            self._logits_clamp_range = 0.0
-        self._tokenizer = RegexTokenizer(self._vocab)
+        self._tokenizer = RegexTokenizer(self._vocab, regex)
 
     @property
     def pad_tkn(self) -> int:
@@ -110,7 +107,7 @@ class Autoenc(Module):
         return self
 
     @property
-    def tokenizer(self) -> Tokenizer:
+    def tokenizer(self) -> RegexTokenizer:
         return self._tokenizer
 
     @property
@@ -156,8 +153,6 @@ class Autoenc(Module):
     def forward(self, tkns: Tensor) -> AutoencResult:
         z = self.encode(tkns)
         logits = self.decode_latent_to_logits(z, tkns)
-        if self._logits_clamp_range > 0.0:
-            logits = logits.clamp(-self._logits_clamp_range, self._logits_clamp_range)
         return AutoencResult(logits, z)
 
     def decode(

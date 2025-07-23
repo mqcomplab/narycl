@@ -1,5 +1,6 @@
 r"""Main dataset class that holds and tokenizes smiles strings"""
 
+import re
 import matplotlib.pyplot as plt
 import json
 import functools
@@ -24,11 +25,7 @@ from pyarrow import parquet
 from tqdm import tqdm
 from sklearn.covariance import LedoitWolf
 
-from narycl.data.tokenizer import (
-    RegexTokenizer,
-    Tokenizer,
-    raw_tokenize_with_complete_regex,
-)
+from narycl.data.tokenizer import RegexTokenizer
 from narycl.constants import SYMBOL
 from narycl.data.descriptors import (
     USEFUL_DESCRIPTORS,
@@ -233,20 +230,21 @@ class FixedSampleNumPerLabelBatchSampler:
 
 
 # NOTE: Saves everything in RAM
+# NOTE: Tokens are int32
 class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def __init__(
         self,
         vocab: tp.Sequence[str],
+        regex: tp.Union[str, re.Pattern[str]],
         tokens: tp.Union[list[Tensor], tuple[Tensor, ...], Tensor],
         labels: Tensor,
         anchor_flags: tp.Optional[Tensor] = None,
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> None:
 
         self.tokens = tokens
         self.labels = labels
         self.anchor_flags = anchor_flags
-        self._tokenizer = tokenizer_cls(vocab)
+        self._tokenizer = RegexTokenizer(vocab, regex)
 
     @classmethod
     def from_hf(
@@ -299,7 +297,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         return cls.from_hf("micro-salsa", hf_token)
 
     @property
-    def tokenizer(self) -> Tokenizer:
+    def tokenizer(self) -> RegexTokenizer:
         return self._tokenizer
 
     @property
@@ -331,15 +329,16 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def vocab(self) -> list[str]:
         return self.tokenizer.vocab
 
+    @property
+    def regex(self) -> str:
+        return self.tokenizer.regex
+
     def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
-        if not isinstance(self._tokenizer, RegexTokenizer):
-            raise ValueError(
-                "Saving TokensDataset with non-regex tokenizers not supported yet"
-            )
         path = Path(path)
         pydict = {
             "tokens": pyarrow.array(
-                [t.numpy() for t in self.tokens], type=pyarrow.list_(pyarrow.int64())
+                [t.numpy() for t in self.tokens],
+                type=pyarrow.list_(pyarrow.int32()),
             )
         }
         pydict["labels"] = pyarrow.array(self.labels.numpy(), type=pyarrow.int64())
@@ -348,22 +347,25 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
                 self.anchor_flags.numpy(), type=pyarrow.bool_()
             )
         table = pyarrow.Table.from_pydict(
-            pydict, metadata={"vocab": json.dumps(self.vocab)}
+            pydict,
+            metadata={
+                "vocab": json.dumps(self.tokenizer.vocab),
+                "regex": json.dumps(self.tokenizer.regex),
+            },
         )
         parquet.write_table(table, path)
         return self
 
     @classmethod
-    def from_tokens_file(
-        cls, path: tp.Union[str, Path], vocab: tp.Sequence[str] = ()
-    ) -> tpx.Self:
+    def from_tokens_file(cls, path: tp.Union[str, Path]) -> tpx.Self:
         # Make table into a single chunk so pytorch can access buffers
         table = parquet.read_table(path).combine_chunks()
-        if not vocab:
-            try:
-                vocab = tp.cast(list[str], json.loads(table.schema.metadata[b"vocab"]))
-            except KeyError:
-                raise KeyError(f"'vocab' missing in {path} schema metadata") from None
+        try:
+            vocab = tp.cast(list[str], json.loads(table.schema.metadata[b"vocab"]))
+            regex = tp.cast(str, json.loads(table.schema.metadata[b"regex"]))
+        except KeyError:
+            msg = f"'vocab' or 'regex' missing in {path} schema metadata"
+            raise KeyError(msg) from None
 
         # PyTorch accesses the underlying buffers directly without copying
         assert table["labels"].type == pyarrow.int64()
@@ -381,9 +383,9 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
             )
         else:
             anchor_flags = None
-        assert table["tokens"].type == pyarrow.list_(pyarrow.int64())
+        assert table["tokens"].type == pyarrow.list_(pyarrow.int32())
         tokens_buf = torch.frombuffer(
-            table["tokens"].chunks[0].buffers()[-1], dtype=torch.long
+            table["tokens"].chunks[0].buffers()[-1], dtype=torch.int32
         )
         offsets = [tkns.values.offset for tkns in table["tokens"]]
         # Note that it is technically possible to store tokens directly as a contiguous
@@ -394,7 +396,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         # NOTE: The following is a memory bottleneck,
         # also note that tensor_split shouldn't take the first offset, which is 0
         tokens = torch.tensor_split(tokens_buf, offsets[1:])
-        return cls(vocab, tokens, labels, anchor_flags=anchor_flags)
+        return cls(vocab, regex, tokens, labels, anchor_flags=anchor_flags)
 
     def __len__(self) -> int:
         return len(self.tokens)
@@ -427,7 +429,7 @@ class SmilesDataset(abc.Sized):
         descriptors: tp.Optional[dict[str, NDArray[np.float32]]] = None,
         dataframe: tp.Optional[pd.DataFrame] = None,
         vocab: tp.Sequence[str] = (),
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
+        regex: tp.Union[str, re.Pattern[str]] = "",
         num_mutations: tp.Sequence[int] = (),
     ) -> None:
         if dataframe is not None:
@@ -469,15 +471,17 @@ class SmilesDataset(abc.Sized):
             self._df = pd.DataFrame(df_parts)
 
         if not vocab:
-            vocab = self._get_minimal_vocab(tokenizer_cls)
-        self._tokenizer = tokenizer_cls(vocab=vocab)
+            vocab = RegexTokenizer.get_minimal_vocab(
+                tp.cast(tp.Sequence[str], self.smiles), regex
+            )
+        self._tokenizer = RegexTokenizer(vocab, regex)
 
     @classmethod
     def from_smiles_file(
         cls,
         path: tp.Union[str, Path],
         vocab: tp.Sequence[str] = (),
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
+        regex: tp.Union[str, re.Pattern[str]] = "",
     ) -> tpx.Self:
         # Read from a smiles csv or parquet file
         # format is:
@@ -488,30 +492,28 @@ class SmilesDataset(abc.Sized):
             df = pd.read_parquet(path)
         except Exception:
             df = pd.read_csv(path)
-        return cls(dataframe=df, vocab=vocab, tokenizer_cls=tokenizer_cls)
+        return cls(dataframe=df, vocab=vocab, regex=regex)
 
     @classmethod
     def from_chembl_file(
         cls,
         path: tp.Union[str, Path],
         vocab: tp.Sequence[str] = (),
+        regex: tp.Union[str, re.Pattern[str]] = "",
         sep: str = "\t",
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
         # Read from an "unlabeled" chembl smi dataset, tab separated
         # format is (no colnames):
         # <smiles><tab><name>\n
         # <smiles><tab><name>...
-        return cls(
-            smiles=read_chembl_file(path, sep), vocab=vocab, tokenizer_cls=tokenizer_cls
-        )
+        return cls(smiles=read_chembl_file(path, sep), vocab=vocab, regex=regex)
 
     @classmethod
     def from_hf(
         cls,
         ds_id: str = "micro-salsa",
         vocab: tp.Sequence[str] = (),
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
+        regex: tp.Union[str, re.Pattern[str]] = "",
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
@@ -540,62 +542,62 @@ class SmilesDataset(abc.Sized):
             raise ValueError(f"Unsupported dataset {ds_id}")
         path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
-        return cls(dataframe=fn(path), vocab=vocab, tokenizer_cls=tokenizer_cls)
+        return cls(dataframe=fn(path), vocab=vocab, regex=regex)
 
     @classmethod
     def orig_salsa(
         cls,
         vocab: tp.Sequence[str] = (),
+        regex: tp.Union[str, re.Pattern[str]] = "",
         hf_token: tp.Optional[str] = None,
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
         # Original data used for training the SALSA model
-        return cls.from_hf("orig-salsa", vocab, tokenizer_cls, hf_token)
+        return cls.from_hf("orig-salsa", vocab, regex, hf_token)
 
     @classmethod
     def big_salsa(
         cls,
         vocab: tp.Sequence[str] = (),
+        regex: tp.Union[str, re.Pattern[str]] = "",
         hf_token: tp.Optional[str] = None,
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("big-salsa", vocab, tokenizer_cls, hf_token)
+        return cls.from_hf("big-salsa", vocab, regex, hf_token)
 
     @classmethod
     def medium_salsa(
         cls,
         vocab: tp.Sequence[str] = (),
+        regex: tp.Union[str, re.Pattern[str]] = "",
         hf_token: tp.Optional[str] = None,
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("medium-salsa", vocab, tokenizer_cls, hf_token)
+        return cls.from_hf("medium-salsa", vocab, regex, hf_token)
 
     @classmethod
     def small_salsa(
         cls,
         vocab: tp.Sequence[str] = (),
+        regex: tp.Union[str, re.Pattern[str]] = "",
         hf_token: tp.Optional[str] = None,
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("small-salsa", vocab, tokenizer_cls, hf_token)
+        return cls.from_hf("small-salsa", vocab, regex, hf_token)
 
     @classmethod
     def mini_salsa(
         cls,
         vocab: tp.Sequence[str] = (),
+        regex: tp.Union[str, re.Pattern[str]] = "",
         hf_token: tp.Optional[str] = None,
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("mini-salsa", vocab, tokenizer_cls, hf_token)
+        return cls.from_hf("mini-salsa", vocab, regex, hf_token)
 
     @classmethod
     def micro_salsa(
         cls,
         vocab: tp.Sequence[str] = (),
+        regex: tp.Union[str, re.Pattern[str]] = "",
         hf_token: tp.Optional[str] = None,
-        tokenizer_cls: type[Tokenizer] = RegexTokenizer,
     ) -> tpx.Self:
-        return cls.from_hf("micro-salsa", vocab, tokenizer_cls, hf_token)
+        return cls.from_hf("micro-salsa", vocab, regex, hf_token)
 
     @property
     def dataframe(self) -> pd.DataFrame:
@@ -613,9 +615,6 @@ class SmilesDataset(abc.Sized):
     @property
     def smiles(self) -> NDArray[np.object_]:
         return self.dataframe.loc[:, "smiles"].values
-
-    def tokenize_all(self) -> list[Tensor]:
-        return [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
 
     @property
     def labels(self) -> NDArray[np.int64]:
@@ -673,17 +672,12 @@ class SmilesDataset(abc.Sized):
     def get_tokens_dataset(self) -> TokensDataset:
         if not self.has_labels:
             raise ValueError("Labels are required to convert to a TokensDataset")
-        if self.has_anchor_flags:
-            anchor_flags = torch.from_numpy(self.anchor_flags)
-        else:
-            anchor_flags = None
-        tokens = [self._tokenizer.tokenize_one(smi) for smi in self.smiles]
         return TokensDataset(
             self.vocab,
-            tokens,
+            self._tokenizer.regex,
+            self._tokenizer.tokenize(self.smiles),
             torch.from_numpy(self.labels),
-            anchor_flags,
-            tokenizer_cls=type(self._tokenizer),
+            torch.from_numpy(self.anchor_flags) if self.has_anchor_flags else None,
         )
 
     def __len__(self) -> int:
@@ -1100,18 +1094,6 @@ class SmilesDataset(abc.Sized):
             kwargs["maha_distances"] = maha_distances
         self._df = pd.DataFrame(kwargs)
         return self
-
-    def _get_minimal_vocab(self, tokenizer_cls: type[Tokenizer]) -> list[str]:
-        if not issubclass(tokenizer_cls, RegexTokenizer):
-            raise ValueError(
-                "Vocabulary inference only supported for the RegexTokenizer"
-            )
-        tokens_set: set[str] = set()
-        for smi in self.smiles:
-            tokens_set.update(raw_tokenize_with_complete_regex(smi))
-        tokens = sorted(tokens_set)
-        tokens[:0] = ["[PAD]", "[BOS]", "[EOS]", "[UNK]"]
-        return tokens
 
     # Cleanup routines
     # TODO: rdkits canonicalization doesn't seem to work perfectly, in particular,

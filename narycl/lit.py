@@ -31,11 +31,10 @@ from narycl.data import (
     TokensDataset,
     FixedSampleNumPerLabelBatchSampler,
     collate,
-    Tokenizer,
-    CharacterTokenizer,
+    RegexTokenizer,
 )
 from narycl.data.mahalanobis import MahalanobisFilter
-from narycl.data.vocab import SALSA_VOCAB
+from narycl.data.tokenizer import SALSA_PATTERN
 from narycl.loss import (
     SupConLoss,
     SupConTanimotoWeightedLoss,
@@ -79,7 +78,7 @@ class LogFirstBatch(Callback):
         tokens, labels = batch
         if batch_idx == 0 and (trainer.current_epoch % self._every_n_epochs == 0):
             tokenizer = pl_module.tokenizer
-            assert isinstance(tokenizer, Tokenizer)  # mypy
+            assert isinstance(tokenizer, RegexTokenizer)  # mypy
             smiles = np.array(tokenizer.detokenize(remove_padding(tokens)))
             # batch_dict is of the form {label: [list-of-smiles], ...}
             _labels = labels.cpu().numpy()
@@ -409,7 +408,7 @@ class LitAutoenc(LightningModule):
         self.contrast_factor = contrast_factor
 
     @property
-    def tokenizer(self) -> Tokenizer:
+    def tokenizer(self) -> RegexTokenizer:
         return self.model.tokenizer
 
     def training_step(
@@ -497,25 +496,24 @@ def run_lit_training(
 
     # Data
     vocab = config.ds_vocab if config.ds_vocab else []
+    regex = config.ds_regex if config.ds_regex else ""
     if config.ds_path:
+        path = config.ds_path
         tags.append("custom-data")
-        ds = SmilesDataset.from_smiles_file(config.ds_path, vocab).get_tokens_dataset()
+        ds = SmilesDataset.from_smiles_file(path, vocab, regex).get_tokens_dataset()
     elif config.ds_id:
         ds_id = config.ds_id
         tags.append(ds_id)
-        if config.use_salsa_tokenizer:
-            vocab = config.ds_vocab or SALSA_VOCAB
-            tokenizer_cls = CharacterTokenizer
-            # TODO: Using different tokenizer classes is currently clunky
-            ds = SmilesDataset.from_hf(ds_id, vocab, tokenizer_cls).get_tokens_dataset()
-        elif vocab or config.force_retokenization:
-            ds = SmilesDataset.from_hf(ds_id, vocab).get_tokens_dataset()
+        regex = SALSA_PATTERN.pattern if config.use_salsa_tokenizer else ""
+        if regex or vocab or config.force_retokenization:
+            ds = SmilesDataset.from_hf(ds_id, vocab, regex).get_tokens_dataset()
         else:
             ds = TokensDataset.from_hf(ds_id)
     else:
         raise ValueError("Either ds_path or ds_id have to be specified")
     # Overwrite the configuration after vocab has been inferred
     config.ds_vocab = ds.vocab
+    config.ds_regex = ds.regex
     samples_per_label = config.samples_per_label
     # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers

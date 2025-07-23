@@ -29,7 +29,7 @@ class CrossEntropyFlatLoss(torch.nn.Module):
         tokens = tokens.view(-1)
         logits = logits.flatten(0, 1)
         with torch.autocast(logits.device.type, enabled=False):
-            return self._fn(logits.float(), target=tokens).to(logits.dtype)
+            return self._fn(logits.float(), target=tokens.long()).to(logits.dtype)
 
 
 # The loss used in SimCLR is actually the same as the SupCon loss,

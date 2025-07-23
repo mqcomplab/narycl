@@ -26,6 +26,7 @@ class ReconKind(Enum):
 class TrainConfig:
     out_path: str
     ds_vocab: list[str]
+    ds_regex: str = ""
     ds_path: str = ""
     ds_id: str = ""
     init_kind: str = "default"
@@ -88,7 +89,7 @@ class TrainConfig:
     interpol_samples_num: int = 100
     # Mahalanobis filter for dist-ged-corr
     maha_threshold: float = MAX_MAHA_DISTANCE
-    cov_id: str = ""
+    cov_id: str = "chembl-salsa"
     cov_path: tp.Optional[str] = None
     use_maha_filter: bool = True
 
