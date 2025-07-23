@@ -153,7 +153,7 @@ def abc_compare(
     use_maha_filter: tpx.Annotated[
         bool,
         Option("--use-maha-filter/--no-use-maha-filter"),
-    ] = True,
+    ] = False,
 ) -> None:
     import torch
     from tqdm import tqdm
@@ -460,7 +460,7 @@ def dist_ged_corr(
     use_maha_filter: tpx.Annotated[
         bool,
         Option("--use-maha-filter/--no-use-maha-filter"),
-    ] = True,
+    ] = False,
 ) -> None:
     import torch
     from narycl.inference import load_model, calc_dist_ged_corr, make_dist_hists
@@ -1208,7 +1208,7 @@ def train(
     use_maha_filter: tpx.Annotated[
         bool,
         Option("--use-maha-filter/--no-use-maha-filter"),
-    ] = True,
+    ] = False,
 ) -> None:
     from narycl.train import run_training, save_training_result
     from narycl.lit import run_lit_training
