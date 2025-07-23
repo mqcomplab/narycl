@@ -332,8 +332,12 @@ DEFAULT_DELTAPROP = {
 
 
 def make_descriptor_array(
-    smi: str, descr_names: tp.Iterable[str] = DEFAULT_DELTAPROP
+    smi: tp.Union[str, list[str]], descr_names: tp.Iterable[str] = DEFAULT_DELTAPROP
 ) -> NDArray[np.float32]:
-    _molec = Chem.MolFromSmiles(smi)
     fns = [getattr(Descriptors, d) for d in descr_names]
-    return np.array([f(_molec) for f in fns], dtype=np.float32)
+    if isinstance(smi, str):
+        return np.array([f(Chem.MolFromSmiles(smi)) for f in fns], dtype=np.float32)
+    num = len(smi)
+    return np.array(
+        [f(Chem.MolFromSmiles(s)) for f in fns for s in smi], dtype=np.float32
+    ).reshape(num, -1)

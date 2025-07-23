@@ -74,15 +74,13 @@ def zplot(
         model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
     device = model.device
     ds = SmilesDataset.from_hf(ds_id).sample_num(num, seed=seed)
-    tokenizer = model.get_tokenizer()
     latents = torch.zeros((num, model.latent_dim), device=device)
     descriptors = torch.zeros(num, device=device)
     fn = getattr(Descriptors, descr)
     model.eval()
     with torch.inference_mode():
         for i, smi in tqdm(enumerate(ds.smiles), total=len(ds)):
-            tkns = tokenizer.tokenize_one(smi).to(device)
-            latents[i, :] = model.encode(tkns)
+            latents[i, :] = model.encode_smiles(smi)
             mol = Chem.MolFromSmiles(smi)
             descriptors[i] = fn(mol)
     # Use standard parameters for the embeddings
@@ -194,8 +192,6 @@ def abc_compare(
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(ds.vocab).to(device)
-    tokenizer = model.get_tokenizer()
-
     i = 0
     # TODO: Reduce code duplication
     if use_supermutants:
@@ -226,11 +222,10 @@ def abc_compare(
                 i += 2
                 continue
 
-            z0 = model.encode(tokenizer.tokenize_one(smi).to(model.device))
-            supermut_tkns = [t.to(model.device) for t in tokenizer.tokenize(supermuts)]
+            z0 = model.encode_smiles(smi)
             try:
-                z1 = model.encode(supermut_tkns[0])
-                zs = torch.stack([model.encode(t) for t in supermut_tkns[1:]])
+                z1 = model.encode_smiles(supermuts[0])
+                zs = model.encode_smiles(supermuts[1:])
             except ValueError:
                 # This may happen in the case where the supermutants generate [UNK]
                 # tokens in ECFP4
@@ -272,12 +267,8 @@ def abc_compare(
                 break
             smiles_a, smiles_b = ds.smiles[ds.labels == pair[0]][:2]
             smiles_c = ds.smiles[ds.labels == pair[1]][0]
-            tkns_a = tokenizer.tokenize_one(smiles_a).to(model.device)
-            tkns_b = tokenizer.tokenize_one(smiles_b).to(model.device)
-            tkns_c = tokenizer.tokenize_one(smiles_c).to(model.device)
-            za = model.encode(tkns_a)
-            zb = model.encode(tkns_b)
-            zc = model.encode(tkns_c)
+            z = model.encode_smiles([smiles_a, smiles_b, smiles_c])
+            za, zb, zc = z.unbind(0)
             dist_ab, dist_ac, dist_bc = torch.linalg.norm(
                 torch.stack((za - zb, za - zc, zb - zc)), dim=1
             ).unbind(0)
@@ -305,9 +296,9 @@ def dist_prop_corr(
         int,
         Option("--smiles-num"),
     ] = 2000,
-    samples: tpx.Annotated[
+    repeats: tpx.Annotated[
         int,
-        Option("--samples"),
+        Option("--repeats"),
     ] = 10,
     low_memory: tpx.Annotated[
         bool,
@@ -321,6 +312,10 @@ def dist_prop_corr(
         str,
         Option("--ds-id"),
     ] = DEFAULT.dist_prop_ds_id,
+    batch_size: tpx.Annotated[
+        int,
+        Option("--batch-size"),
+    ] = 20,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
     import torch
@@ -335,9 +330,11 @@ def dist_prop_corr(
     corrs = calc_dist_prop_corr(
         model,
         ds_id,
+        repeats=repeats,
         smiles_num=smiles_num,
         prop_names=prop_names,
         low_memory=low_memory,
+        batch_size=batch_size,
         seed=seed,
     )
     for k, v in corrs.items():
@@ -535,15 +532,13 @@ def autoenc(
 
     model = load_model(path, device)
     device = model.device
-    tokenizer = model.get_tokenizer()
     model.eval()
     with torch.inference_mode():
         for smi in smiles:
-            tkns = tokenizer.tokenize_one(smi).to(device)
-            z = model.encode(tkns)
+            z = model.encode_smiles(smi)
             # Greedy reconstruction from the latent vector
             tkns_re = model.decode(z)
-            smi_re = tokenizer.detokenize_one(tkns_re)
+            smi_re = model.get_tokenizer().detokenize_one(tkns_re)
             console.print(f"{smi} {smi_re}")
 
 

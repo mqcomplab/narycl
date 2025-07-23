@@ -21,6 +21,7 @@ from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data.mutations import SmilesMutator, MutError
 from narycl.console import console
 from narycl.config import TrainConfig
+from narycl.utils import batched_iterator
 
 
 # Path is meant to be the directory where the training outputs are dumped
@@ -173,10 +174,8 @@ def calc_dist_ged_corr(
                 if not mut_smis:
                     skipped_num += 1
                     continue
-            anch_tkn = tokenizer.tokenize_one(anchor_smi)
-            mut_tkns = tokenizer.tokenize(mut_smis)
-            anch_z = model.encode(anch_tkn.to(model.device))
-            mut_zs = torch.stack([model.encode(t.to(model.device)) for t in mut_tkns])
+            anch_z = model.encode_smiles(anchor_smi)
+            mut_zs = model.encode_smiles(mut_smis)
             dists = dist_fn(mut_zs - anch_z).cpu().detach().numpy()
             rhos.append(spearmanr(geds, dists).statistic)
             taus.append(kendalltau(geds, dists).statistic)
@@ -219,11 +218,12 @@ def make_dist_hists(
 def calc_dist_prop_corr(
     model: Autoenc,
     ds_id: str,
-    smiles_num: int = 5000,
+    smiles_num: int = 2000,
     repeats: int = 10,
     prop_names: tp.Optional[tp.Sequence[str]] = None,
     low_memory: bool = False,
     seed: tp.Optional[int] = 1234,
+    batch_size: int = 50,
     verbose: bool = True,
 ) -> dict[str, NDArray[np.float64]]:
     if prop_names is None:
@@ -231,7 +231,6 @@ def calc_dist_prop_corr(
     _saved_training = model.training
     model.eval()
     prop_num = len(prop_names)
-    tokenizer = model.get_tokenizer()
     device = model.device
     ds = SmilesDataset.from_hf(ds_id).sample_num(smiles_num * repeats, seed)
     corrs: dict[str, list[float]] = {k: [] for i, k in enumerate(prop_names)}
@@ -240,17 +239,21 @@ def calc_dist_prop_corr(
         for j, df in enumerate(dfs):
             props = torch.zeros((smiles_num, prop_num), device=device)
             latents = torch.zeros((smiles_num, model.latent_dim), device=device)
-            for i, smi in tqdm(
-                enumerate(df["smiles"]),
-                total=len(df),
+            smiles_iterator = enumerate(batched_iterator(df["smiles"], batch_size))
+            for i, smis in tqdm(
+                smiles_iterator,
+                total=round(len(df) / batch_size),
                 desc=f"Calculating Dist-Prop corr. sample {j+1}/{repeats}",
                 leave=False,
                 position=0,
                 disable=not verbose,
             ):
-                tkns = tokenizer.tokenize_one(smi).to(device)
-                latents[i, :] = model.encode(tkns)
-                props[i, :] = torch.from_numpy(make_descriptor_array(smi, prop_names))
+                num = len(smis)
+                _slice = slice(i, i + num)
+                latents[_slice, :] = model.encode_smiles(smis)
+                props[_slice, :] = torch.from_numpy(
+                    make_descriptor_array(smis, prop_names)
+                )
             pairs = torch.triu_indices(smiles_num, smiles_num, offset=1, device=device)
             if low_memory:
                 comb_num = latents.size(0) * (latents.size(0) - 1) // 2

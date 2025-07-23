@@ -1,5 +1,6 @@
 r"""Basic training loop"""
 
+import functools
 import typing as tp
 import math
 from pathlib import Path
@@ -66,7 +67,7 @@ def run_training(
     cpus = 0 if config.workers is None else config.workers
     # kwargs for the dataloader
     dl_kwargs: dict[str, tp.Any] = {
-        "collate_fn": collate,
+        "collate_fn": functools.partial(collate, pad_token=model.pad_tkn),
         "num_workers": cpus,
         "pin_memory": True,
     }

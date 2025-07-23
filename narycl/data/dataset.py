@@ -15,7 +15,6 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import torch
 from torch import Tensor
-from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
 from rdkit import Chem, RDLogger
 from rdkit.Chem import rdFingerprintGenerator
@@ -42,16 +41,18 @@ from narycl.data.hfhub import fetch_file, DatasetKind
 from narycl.data.descriptors import make_descriptor_array
 from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.console import console
-from narycl.utils import smiles_num_atoms
+from narycl.utils import smiles_num_atoms, add_padding
 
 
-def collate(batch: list[tuple[Tensor, Tensor]]) -> tuple[Tensor, Tensor]:
+def collate(
+    batch: list[tuple[Tensor, Tensor]], pad_token: int = 0
+) -> tuple[Tensor, Tensor]:
     labels = []
     tokens = []
     for tup in batch:
         tokens.append(tup[0])
         labels.append(tup[1])
-    return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(labels)
+    return add_padding(tokens, pad_token=pad_token), torch.tensor(labels)
 
 
 def dispatch_mutant_generation(

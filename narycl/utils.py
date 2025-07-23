@@ -1,5 +1,9 @@
-from torch import Tensor
+import typing as tp
+import itertools
+
 from rdkit import Chem
+from torch import Tensor
+from torch.nn.utils.rnn import pad_sequence
 
 
 def smiles_num_atoms(smi: str, heavy_only: bool = True) -> int:
@@ -14,3 +18,22 @@ def remove_padding(tokens: Tensor, pad_token: int = 0) -> list[Tensor]:
         tokens = tokens.unsqueeze(0)
     non_pad = tokens != pad_token
     return [tk[non_pad[j]] for j, tk in enumerate(tokens)]
+
+
+def add_padding(tokens: list[Tensor], pad_token: int = 0) -> Tensor:
+    return pad_sequence(tokens, batch_first=True, padding_value=pad_token)
+
+
+_T = tp.TypeVar("_T")
+
+
+# This is part of itertools from 3.12 onwards
+def batched_iterator(iterable: tp.Iterable[_T], n: int) -> tp.Iterator[list[_T]]:
+    # batched('ABCDEFG', 2) → AB CD EF G
+    if n < 1:
+        raise ValueError("n must be at least one")
+    iterator = iter(iterable)
+    batch = list(itertools.islice(iterator, n))
+    while batch:
+        yield batch
+        batch = list(itertools.islice(iterator, n))
