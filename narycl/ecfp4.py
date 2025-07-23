@@ -50,7 +50,7 @@ class Ecfp4Encoder(Autoenc):
     def bottleneck(
         self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
     ) -> Tensor:
-        smiles = self.get_tokenizer().detokenize(
+        smiles = self.tokenizer.detokenize(
             [mem for mem in memory.squeeze(-1).long().cpu()]
         )
         fps = memory.new_empty((memory.size(0), self._fp_size))

@@ -401,13 +401,16 @@ class LitAutoenc(LightningModule):
         self.optim_cls = optim_cls
         self.lrsched_cls = lrsched_cls
         self.model = model
-        self.tokenizer = model.get_tokenizer()
         self.save_hyperparameters(ignore=["model", "recon_loss", "contrast_loss"])
         self._forcing_percent: float = forcing_percent
         self.recon_loss = recon_loss
         self.contrast_loss = contrast_loss
         self.recon_factor = recon_factor
         self.contrast_factor = contrast_factor
+
+    @property
+    def tokenizer(self) -> Tokenizer:
+        return self.model.tokenizer
 
     def training_step(
         self,

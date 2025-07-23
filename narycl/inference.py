@@ -127,9 +127,8 @@ def calc_dist_ged_corr(
         dist_fn = functools.partial(torch.linalg.norm, dim=-1)
     else:
         raise ValueError(f"Unknown distance kind {dist_kind}")
-    tokenizer = model.get_tokenizer()
     ds = SmilesDataset.from_hf(
-        ds_id, vocab=tokenizer.vocab, tokenizer_cls=type(tokenizer)
+        ds_id, vocab=model.tokenizer.vocab, tokenizer_cls=type(model.tokenizer)
     )
     rhos = []
     taus = []

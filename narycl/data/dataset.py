@@ -298,7 +298,8 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def micro_salsa(cls, hf_token: tp.Optional[str] = None) -> tpx.Self:
         return cls.from_hf("micro-salsa", hf_token)
 
-    def get_tokenizer(self) -> Tokenizer:
+    @property
+    def tokenizer(self) -> Tokenizer:
         return self._tokenizer
 
     @property
@@ -306,7 +307,6 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         return self.labels[self.anchor_flags]
 
     def calc_anchor_fps(self, fp_size: int = 2048, radius: int = 2) -> Tensor:
-        tokenizer = self.get_tokenizer()
         if self.anchor_flags is None:
             raise ValueError("Must have anchor flags to get anchor fps")
         anchor_idxs = self.anchor_flags.nonzero().view(-1)
@@ -315,7 +315,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         )
         anchor_fps = torch.zeros((len(anchor_idxs), fp_size), dtype=torch.bool)
         for i, idx in enumerate(anchor_idxs):
-            smi = tokenizer.detokenize_one(self.tokens[idx.item()])
+            smi = self.tokenizer.detokenize_one(self.tokens[idx.item()])
             mol = Chem.MolFromSmiles(smi)
             if mol is None:
                 raise ValueError(f"Could not reconstruct smiles {smi}")
@@ -325,11 +325,11 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
 
     @property
     def vocab_len(self) -> int:
-        return self._tokenizer.vocab_len
+        return self.tokenizer.vocab_len
 
     @property
     def vocab(self) -> list[str]:
-        return self._tokenizer.vocab
+        return self.tokenizer.vocab
 
     def to_tokens_file(self, path: tp.Union[str, Path]) -> tpx.Self:
         if not isinstance(self._tokenizer, RegexTokenizer):
@@ -609,9 +609,6 @@ class SmilesDataset(abc.Sized):
     @property
     def vocab(self) -> list[str]:
         return self._tokenizer.vocab
-
-    def get_tokenizer(self) -> Tokenizer:
-        return self._tokenizer
 
     @property
     def smiles(self) -> NDArray[np.object_]:

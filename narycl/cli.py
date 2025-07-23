@@ -71,7 +71,7 @@ def zplot(
     if ecfp4:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
+        model = Ecfp4Encoder(model.tokenizer.vocab).to(device)
     device = model.device
     ds = SmilesDataset.from_hf(ds_id).sample_num(num, seed=seed)
     latents = torch.zeros((num, model.latent_dim), device=device)
@@ -326,7 +326,7 @@ def dist_prop_corr(
     if ecfp4:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
+        model = Ecfp4Encoder(model.tokenizer.vocab).to(device)
     corrs = calc_dist_prop_corr(
         model,
         ds_id,
@@ -424,7 +424,7 @@ def dist_ged_corr(
     if ecfp4:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = Ecfp4Encoder(model.get_tokenizer().vocab).to(device)
+        model = Ecfp4Encoder(model.tokenizer.vocab).to(device)
     data = calc_dist_ged_corr(
         model,
         ds_id,
@@ -538,7 +538,7 @@ def autoenc(
             z = model.encode_smiles(smi)
             # Greedy reconstruction from the latent vector
             tkns_re = model.decode(z)
-            smi_re = model.get_tokenizer().detokenize_one(tkns_re)
+            smi_re = model.tokenizer.detokenize_one(tkns_re)
             console.print(f"{smi} {smi_re}")
 
 
