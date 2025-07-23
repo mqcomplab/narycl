@@ -123,6 +123,11 @@ class InvalidSmiles(tp.NamedTuple):
     reason: str
 
 
+class StereoSmiles(tp.NamedTuple):
+    idx: int
+    smiles: str
+
+
 # This batch sampler *not* run over the entire dataset in one epoch
 # Note that if "always_include_anchor_first" is False, then the anchor may not
 # be included in the yielded batch
@@ -509,11 +514,13 @@ class SmilesDataset(abc.Sized):
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
-            # Test sets
-            "kat-supermuts-example": "kat-supermutants-parsed.csv",
-            "test5k-less110-unlabeled-salsa": "test5k-less110-salsa.pq",
-            "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-salsa.pq",  # noqa:E501
-            # Raw data
+            # Raw Test sets (de-duplicated)
+            "test5k-less110-unlabeled-salsa": "test5k-less110-unlabeled-salsa.pq",
+            "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-unlabeled-salsa.pq",  # noqa:E501
+            # Pre-mutated test sets
+            "test5k-less110-premut-salsa": "test5k-less110-premut-salsa.pq",
+            "kat-example-premut-salsa": "kat-supermutants-parsed.csv",
+            # Raw data (de-duplicated)
             "full-unlabeled-salsa": "full-unlabeled-dedup-salsa.pq",
             "less110-unlabeled-salsa": "less110-unlabeled-dedup-salsa.pq",
             "less110-max35heavy-unlabeled-salsa": "less110-max35heavy-unlabeled-dedup-salsa.pq",  # noqa:E501
@@ -760,7 +767,7 @@ class SmilesDataset(abc.Sized):
                 raise ValueError(f"Could not decode {smi} into mol")
             if remove_stereochemistry:
                 Chem.RemoveStereochemistry(mol)
-            return Chem.MolToSmiles(smi)
+            return Chem.MolToSmiles(mol)
 
         self.dataframe.loc[:, "smiles"] = self.dataframe.loc[:, "smiles"].apply(
             functools.partial(fn, remove_stereochemistry=remove_stereochemistry)
@@ -779,14 +786,24 @@ class SmilesDataset(abc.Sized):
             if not self.has_labels:
                 raise ValueError("anchors_only=True not supported without labels")
             groups = self.dataframe.loc[self.anchor_flags, "smiles"]
-            groups.drop_duplicates(inplace=True)  # keeping the index is essential here,
+            # keeping the index is essential here,
+            groups.drop_duplicates(keep="first", inplace=True)
             selected_labels = self.dataframe.loc[groups.index, "labels"]
             selected_entries = self.dataframe.loc[:, "labels"].isin(selected_labels)
             self._df = self.dataframe.loc[selected_entries, :]
             self.dataframe.reset_index(drop=True, inplace=True)
         else:
+            if self.has_anchor_flags:
+                warnings.warn(
+                    "Dropping duplicates with anchors_only=False on datasets with"
+                    " anchor flags is not recommeded, since some anchors may be"
+                    " inadvertently dropped"
+                )
             self.dataframe.drop_duplicates(
-                subset="smiles", inplace=True, ignore_index=True
+                subset="smiles",
+                inplace=True,
+                ignore_index=True,
+                keep="first",
             )
         if verbose:
             console.print(f"Discarded {initial_len - len(self)} *duplicate* smiles")
@@ -948,7 +965,7 @@ class SmilesDataset(abc.Sized):
         cov.to_parquet(path, index=False)
         return self
 
-    def create_supermutants(
+    def create_supermutants_and_label(
         self,
         num_muts: int = 5,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
@@ -974,7 +991,7 @@ class SmilesDataset(abc.Sized):
             num_workers,
             max_retries,
             supermutant_history=True,
-            create_labels=False,
+            create_labels=True,
             verbose=verbose,
         )
 
@@ -1039,6 +1056,7 @@ class SmilesDataset(abc.Sized):
                 failure_action=failure_action,
                 mutator=mutator,
                 supermutant_history=supermutant_history,
+                remove_stereochemistry=True,
                 max_retries=max_retries,
             )
             futures = []
@@ -1108,11 +1126,13 @@ class SmilesDataset(abc.Sized):
         canon: bool = True,
         frags: bool = True,
         print_all_changes: bool = False,
+        stereochemistry: bool = True,
         verbose: bool = True,
     ) -> tpx.Self:
         non_canon: list[ReplSmiles] = []
         frag: list[FragSmiles] = []
         invalid: list[InvalidSmiles] = []
+        stereo: list[StereoSmiles] = []
         # Temproarily disable logging
         RDLogger.DisableLog("rdApp.*")  # type: ignore
         for j, smi in tqdm(
@@ -1130,11 +1150,16 @@ class SmilesDataset(abc.Sized):
                 num_frags = len(Chem.GetMolFrags(molec))
                 if num_frags > 1:
                     frag.append(FragSmiles(idx=j, smiles=smi, num_frags=num_frags))
+            if stereochemistry:
+                has_stereo = any(s in smi for s in (r"\\", "/", "@"))
+                if has_stereo:
+                    stereo.append(StereoSmiles(idx=j, smiles=smi))
         if verbose:
             console.print(
                 f"- {len(non_canon)} smiles are non canonical"
-                f"- {len(frag)} smiles have more than 1 frag"
+                f"- {len(frag)} smiles have more than one frag"
                 f"- {len(invalid)} smiles failed sanitization"
+                f"- {len(stereo)} smiles have stereochemistry"
             )
             if print_all_changes:
                 console.print("Invalid:")
@@ -1153,6 +1178,10 @@ class SmilesDataset(abc.Sized):
                     console.print(
                         f"{repl_smi.idx}, {repl_smi.smiles}, {repl_smi.replacement}"
                     )
+                console.print("Stereochemistry:")
+                console.print("idx, smiles")
+                for stereo_smi in stereo:
+                    console.print(f"{stereo_smi.idx}, {stereo_smi.smiles}")
 
         if cleanup_in_place:
             for repl_smi in non_canon:
