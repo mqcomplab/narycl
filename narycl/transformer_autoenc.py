@@ -1,5 +1,6 @@
 r"""Transformer autoencoder"""
 
+import re
 import warnings
 import typing as tp
 import typing_extensions as tpx
@@ -16,6 +17,7 @@ class TransformerAutoenc(Autoenc):
     def __init__(
         self,
         vocab: tp.Sequence[str],
+        regex: tp.Union[str, re.Pattern[str]] = "",
         model_dim: int = 32,
         latent_dim: int = 32,
         ff_dim: tp.Optional[int] = None,
@@ -31,7 +33,7 @@ class TransformerAutoenc(Autoenc):
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
     ) -> None:
-        super().__init__(vocab)
+        super().__init__(vocab, regex)
         if memory_reduction not in ["mean", "max", "first"]:
             raise ValueError(f"Unknown reduction {memory_reduction}")
         if ff_dim is None:
@@ -81,6 +83,7 @@ class TransformerAutoenc(Autoenc):
             raise ValueError("ds_vocab in config required")
         return cls(
             vocab=config.ds_vocab,
+            regex=config.ds_regex,
             layer_num=config.layer_num,
             model_dim=config.model_dim,
             upsample_dim=config.upsample_dim,
@@ -238,7 +241,7 @@ class TransformerAutoenc(Autoenc):
             tgt_len = 200
         mem = self._memory_from_latent(z).view(-1, self._upsample_dim, self._model_dim)
         # Start with BOS always
-        tkns = torch.tensor([[self._bos_tkn]], device=z.device, dtype=torch.long)
+        tkns = torch.tensor([[self._bos_tkn]], device=z.device, dtype=torch.int32)
         for _ in range(1, tgt_len):
             # TODO: Make sure that this decoding mode (with a causal mask) is correct
             x = self.embed_tokens(tkns)

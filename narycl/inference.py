@@ -128,7 +128,9 @@ def calc_dist_ged_corr(
     else:
         raise ValueError(f"Unknown distance kind {dist_kind}")
     ds = SmilesDataset.from_hf(
-        ds_id, vocab=model.tokenizer.vocab, tokenizer_cls=type(model.tokenizer)
+        ds_id,
+        vocab=model.tokenizer.vocab,
+        regex=model.tokenizer.regex,
     )
     rhos = []
     taus = []
@@ -231,7 +233,9 @@ def calc_dist_prop_corr(
     model.eval()
     prop_num = len(prop_names)
     device = model.device
-    ds = SmilesDataset.from_hf(ds_id).sample_num(smiles_num * repeats, seed)
+    ds = SmilesDataset.from_hf(
+        ds_id, vocab=model.tokenizer.vocab, regex=model.tokenizer.regex
+    ).sample_num(smiles_num * repeats, seed)
     corrs: dict[str, list[float]] = {k: [] for i, k in enumerate(prop_names)}
     dfs = np.array_split(ds.dataframe, indices_or_sections=repeats)
     with torch.inference_mode():

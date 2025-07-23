@@ -51,7 +51,7 @@ class Ecfp4Encoder(Autoenc):
         self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
     ) -> Tensor:
         smiles = self.tokenizer.detokenize(
-            [mem for mem in memory.squeeze(-1).long().cpu()]
+            [mem for mem in memory.squeeze(-1).int().cpu()]
         )
         fps = memory.new_empty((memory.size(0), self._fp_size))
         for i, smi in enumerate(smiles):

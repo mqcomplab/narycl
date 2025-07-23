@@ -3,6 +3,7 @@ r"""RNN autoencoder"""
 import typing_extensions as tpx
 import warnings
 import typing as tp
+import re
 
 import torch
 from torch import Tensor
@@ -39,6 +40,7 @@ class RnnAutoenc(Autoenc):
     def __init__(
         self,
         vocab: tp.Sequence[str],
+        regex: tp.Union[str, re.Pattern[str]] = "",
         embed_dim: int = 32,
         hidden_dim: int = 32,
         latent_dim: int = 32,
@@ -46,7 +48,7 @@ class RnnAutoenc(Autoenc):
         kind: str = "lstm",
         autoreg: bool = True,
     ) -> None:
-        super().__init__(vocab)
+        super().__init__(vocab, regex)
         # NOTE: Makes no sense to use a model trained autoreg in a non-autoreg manner
         # during eval, and vice-versa
         self._autoreg = autoreg
@@ -73,6 +75,7 @@ class RnnAutoenc(Autoenc):
             raise ValueError("ds_vocab in config required")
         return cls(
             vocab=config.ds_vocab,
+            regex=config.ds_regex,
             layer_num=config.layer_num,
             latent_dim=config.latent_dim,
             embed_dim=config.model_dim,
@@ -171,7 +174,7 @@ class RnnAutoenc(Autoenc):
 
         if self._teacher_forcing:
             raise RuntimeError("Can't generate sequence if teacher forcing is True")
-        dummy_tkns = z.new_empty((0, tgt_len), dtype=torch.long)
+        dummy_tkns = z.new_empty((0, tgt_len), dtype=torch.int32)
         if self._autoreg:
             logits = self._autoregressive_decoding(
                 z, dummy_tkns, probabilistic=strat == "sample", temperature=temperature

@@ -1146,6 +1146,12 @@ def train(
     from narycl.train import run_training, save_training_result
     from narycl.lit import run_lit_training
 
+    if cov_path is not None and cov_id:
+        console.print("--cov-path and --cov-id are mutually exclusive")
+        raise Abort()
+    if cov_path is None and not cov_id:
+        cov_id = "chembl-salsa"
+
     if contrast_kind is ContrastKind.NONE:
         contrast_kind = None
 
@@ -1316,7 +1322,7 @@ def train(
         maha_threshold=maha_threshold,
         use_maha_filter=use_maha_filter,
         cov_id=cov_id,
-        cov_path=str(cov_path),
+        cov_path=str(cov_path) if cov_path is not None else None,
         **nary_loss_dict,  # type: ignore
     )
     if use_lightning:
