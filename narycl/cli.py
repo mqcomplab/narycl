@@ -216,9 +216,9 @@ def abc_compare(
             if num >= limit:
                 break
             try:
-                supermuts = mutator.generate_supermutant_history(
+                supermuts, _ = mutator.generate_supermutant_history(
                     smi,
-                    muts_num=muts_num,
+                    num=muts_num,
                     allow_bailout=False,
                     maha_filter=maha_filter,
                 )
@@ -554,9 +554,7 @@ def mut(
             sampling_specs=specs, mut_weights={mut_kind: 1.0}, seed=seed
         )
     for smi in smiles:
-        mut_smis = mutator.generate_many_supermutant_smiles(
-            smi, num=samples, muts_num=muts_num
-        )
+        mut_smis, _ = mutator.generate_supermutants(smi, num=samples, muts_num=muts_num)
         console.print(f"{smi}:")
         for m in mut_smis:
             console.print(f"    {m}")
@@ -843,7 +841,7 @@ def dsmut(
         )
     in_ds_path = splits_dir / f"{str(idx).zfill(3)}.pq"
     ds = SmilesDataset.from_smiles_file(in_ds_path)
-    ds.create_1ged_smiles_and_label(
+    ds.create_mutants_and_label(
         num_muts=muts_num,
         num_workers=num_workers,
         maha_filter=maha_filter,
@@ -882,10 +880,11 @@ def dssplit(
     else:
         ds = SmilesDataset.from_hf(in_ds_id)
     if pre_filter:
-        ds.filter_by_heavy_atoms_num()
-        ds.filter_by_len()
-        ds.remove_stereochemistry()
-        ds.filter_duplicates()
+        ds.drop_outside_len_range(1, 111)
+        ds.drop_outside_heavy_atoms_num_range(1, 36)
+        ds.canonicalize(remove_stereochemistry=True)
+        ds.drop_duplicates()
+        ds.drop_frags()
     parts = np.array_split(ds.dataframe, splits_num)
     for j, df in enumerate(parts):
         assert isinstance(df, pd.DataFrame)  # mypy

@@ -102,9 +102,9 @@ def calc_dist_ged_corr(
             tkns = tokenizer.tokenize_one(smi).to(device)
             latent = model.encode(tkns)
             try:
-                supermuts = mutator.generate_supermutant_history(
+                supermuts, _ = mutator.generate_supermutant_history(
                     smi,
-                    muts_num=ged_num,
+                    num=ged_num,
                     allow_bailout=False,
                     maha_filter=maha_filter,
                 )

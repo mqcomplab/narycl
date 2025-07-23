@@ -88,11 +88,9 @@ class SmilesMutator:
         # It is meaningless to do this with P, would give very atypical molecules
         self._avoid_replacing_h_with_p = avoid_replacing_h_with_p
 
-    # NOTE Unclear how the SALSA people exaclty obtain 5 supermutants, do they keep the
-    # full "supermutant history", or do they start with the anchor molecule from scratch
-    # each time? probably not super relevant. It would be more efficient to keep the
-    # history, but then the supermutants would be correlated.
-    def generate_many_supermutant_smiles(
+    # NOTE: SALSA does not do this, instead the full supermutant history is kept.
+    # This is more efficient, but the supermutants are correlated
+    def generate_supermutants(
         self,
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
@@ -100,9 +98,10 @@ class SmilesMutator:
         allow_bailout: bool = False,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         remove_stereochemistry: bool = True,
-    ) -> list[str]:
+    ) -> tuple[list[str], list[float]]:
         assert num >= 0
         supermuts: list[str] = []
+        maha_dists: list[float] = []
         retry = 0
         while len(supermuts) < num:
             supermut = smi_or_molec
@@ -111,64 +110,65 @@ class SmilesMutator:
                     break
                 raise MutError("Maximum number of retries reached")
             for _ in range(muts_num):
-                supermut = self.generate_smiles(
+                gen_supermuts, gen_maha_dists = self.generate_mutants(
                     supermut,
                     1,
                     maha_filter=maha_filter,
                     remove_stereochemistry=remove_stereochemistry,
-                )[0]
-            assert isinstance(supermut, str)  # mypy
-            if supermut in supermuts:
+                )
+            if gen_supermuts[0] in supermuts:
                 retry += 1
                 continue
-            supermuts.append(supermut)
-        return sorted(supermuts)
+            maha_dists.extend(gen_maha_dists)
+            supermuts.extend(gen_supermuts)
+        return supermuts, maha_dists
 
-    # Keep the whole history of the generated supermutants
-    # This still doesn't prevent mutations from going "backwards" in terms of GED.
-    # It does prevent directly undoing previous mutations
+    # Keep the whole history of the generated supermutants. This still doesn't prevent
+    # mutations from going "backwards" in terms of GED, but it does prevent directly
+    # undoing previous mutations
     def generate_supermutant_history(
         self,
         smi_or_molec: tp.Union[str, Mol],
-        muts_num: int = 5,
+        num: int = 5,
         allow_bailout: bool = False,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         remove_stereochemistry: bool = True,
-    ) -> list[str]:
+    ) -> tuple[list[str], list[float]]:
         if isinstance(smi_or_molec, Mol):
             smi = Chem.MolToSmiles(smi_or_molec)
         else:
             smi = smi_or_molec
         supermuts: list[str] = [smi]
+        maha_dists: list[float] = [0.0]
         retry = 0
-        while len(supermuts) < muts_num + 1:
+        while len(supermuts) < num + 1:
             if retry > self._max_retries:
                 if allow_bailout:
                     break
                 raise MutError("Maximum number of retries reached")
-            for _ in range(muts_num):
-                supermut = self.generate_smiles(
+            for _ in range(num):
+                gen_supermuts, gen_maha_dists = self.generate_mutants(
                     supermuts[-1],
                     1,
                     maha_filter=maha_filter,
                     remove_stereochemistry=remove_stereochemistry,
-                )[0]
-            assert isinstance(supermut, str)  # mypy
-            if supermut in supermuts:
+                )
+            if gen_supermuts[0] in supermuts:
                 retry += 1
                 continue
-            supermuts.append(supermut)
+            maha_dists.extend(gen_maha_dists)
+            supermuts.extend(gen_supermuts)
         # Don't return the original smile, only return the mutants
-        return supermuts[1:]
+        return supermuts[1:], maha_dists[1:]
 
-    def generate_smiles(
+    def generate_mutants(
         self,
         smi_or_molec: tp.Union[str, Mol],
         num: int = 1,
         allow_bailout: bool = False,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         remove_stereochemistry: bool = True,
-    ) -> list[str]:
+    ) -> tuple[list[str], list[float]]:
         if isinstance(smi_or_molec, str):
             smi = smi_or_molec
             _molec = Chem.MolFromSmiles(smi_or_molec)
@@ -196,6 +196,7 @@ class SmilesMutator:
         # In principle all edits must succeed, but sometimes two different edits may
         # create the same molecule, in that case retry up to max_retries
         ed_smiles: list[str] = []
+        maha_dists: list[float] = []
         retry = 0
         while len(ed_smiles) < num:
             if retry > self._max_retries:
@@ -206,9 +207,11 @@ class SmilesMutator:
                 if allow_bailout:
                     break
                 raise MutError(f"No mutations are possible for {smi_or_molec}")
-            # NOTE: Due to an rdkit bug, quickCopy=True is required
-            # (quickCopy doesn't copy cached properties)
-            # rest of the molecule is copied
+            # NOTE: IMPORTANT! quickCopy=True is required due to rdkit unintuitive
+            # behavior. rdkit keeps a copy of the cached properties of the molecule in
+            # the RWMol, even if the cache should be invalidated by modifications to the
+            # molecular graph. quickCopy doesn't copy cached properties. The rest of the
+            # molecule is copied
             new_molec = Chem.RWMol(molec, quickCopy=True)
 
             # Pick one kind of mutation to perform
@@ -248,7 +251,8 @@ class SmilesMutator:
             # TODO: What does SanitizeMol do really?
             # seems to be required after mutation since otherwise RingInfo is not
             # initialized. Also, calling SanitizeMol seems to clear pre-computed
-            # properties, which gets rid of the potential bug in RWMol mentioned before
+            # properties, which gets rid of the unintuitive behavior in RWMol mentioned
+            # before
             Chem.SanitizeMol(new_molec)
             if maha_filter is not None:
                 maha = maha_filter.distance(molec, new_molec)
@@ -260,8 +264,10 @@ class SmilesMutator:
                 retry += 1
                 continue
             ed_smiles.append(new_smi)
+            if maha_filter is not None:
+                maha_dists.append(maha)
 
-        return sorted(ed_smiles)
+        return ed_smiles, maha_dists
 
     def _check_avail_mut_idxs(self, molec: Mol) -> dict[Mut, list[int]]:
         avail_idxs: dict[Mut, list[int]] = {m: [] for m in Mut}

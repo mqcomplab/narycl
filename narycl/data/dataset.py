@@ -54,62 +54,55 @@ def collate(batch: list[tuple[Tensor, Tensor]]) -> tuple[Tensor, Tensor]:
     return pad_sequence(tokens, batch_first=True, padding_value=0), torch.tensor(labels)
 
 
-def make_1ged_muts(
-    anchor_and_vec: tuple[str, tp.Optional[NDArray[np.float32]]],
+def dispatch_mutant_generation(
+    anchor: str,
     num_muts: int,
     maha_filter: tp.Optional[MahalanobisFilter],
     mutator: SmilesMutator,
     failure_action: str = "discard",
     max_retries: int = 100,
-) -> tuple[str, list[str], int, int, list[float]]:
+    remove_stereochemistry: bool = True,
+    supermutant_history: bool = False,
+) -> tuple[str, list[str], list[float]]:
     # Num muts are guaranteed to be generated, if this does not happen then
     # failure_action is taken. "discard" discards this smile,
     # "raise" raises an error. "allow" returns less than num_muts smiles
     assert failure_action in ["discard", "raise", "allow"]
-    anchor, anchor_vec = anchor_and_vec
     all_mut_filtered: list[str] = []
     all_mut_maha_dists: list[float] = []
-    gen_num: int = 0
     retries: int = 0
+    wrapped_fn_kwargs: dict[str, tp.Any] = dict(
+        smi_or_molec=anchor,
+        maha_filter=maha_filter,
+        remove_stereochemistry=remove_stereochemistry,
+        allow_bailout=not supermutant_history,
+    )
     while len(all_mut_filtered) < num_muts:
         if retries > max_retries:
             if failure_action == "discard":
-                return "", [], 0, 0, []
+                return "", [], []
             elif failure_action == "allow":
-                return (
-                    anchor,
-                    all_mut_filtered,
-                    gen_num - len(all_mut_filtered),
-                    gen_num,
-                    all_mut_maha_dists,
-                )
+                return anchor, all_mut_filtered, all_mut_maha_dists
             else:
                 raise MutError("Maximum number of retries reached")
         retries += 1
         num_needed = num_muts - len(all_mut_filtered)
-        mut_smiles = mutator.generate_smiles(anchor, num_needed, allow_bailout=True)
+        if supermutant_history:
+            try:
+                mut_smiles, maha_dists = mutator.generate_supermutant_history(
+                    num=num_needed, **wrapped_fn_kwargs
+                )
+            except MutError:
+                mut_smiles = []
+                maha_dists = []
+        else:
+            mut_smiles, maha_dists = mutator.generate_mutants(
+                num=num_needed, **wrapped_fn_kwargs
+            )
         mut_smiles = [m for m in mut_smiles if m not in all_mut_filtered]
-        gen_num += len(mut_smiles)
-        if maha_filter is None:
-            all_mut_filtered.extend(mut_smiles)
-            # No filter, just continue to next round
-            continue
-
-        if anchor_vec is None:
-            anchor_vec = maha_filter.descriptor_vector(anchor)
-        # Only add the mutations that are below the threshold
-        for mut_smi in mut_smiles:
-            maha = maha_filter.distance(anchor_vec, mut_smi)
-            if maha <= maha_filter.max_distance:
-                all_mut_maha_dists.append(maha)
-                all_mut_filtered.append(mut_smi)
-    return (
-        anchor,
-        all_mut_filtered,
-        gen_num - len(all_mut_filtered),
-        gen_num,
-        all_mut_maha_dists,
-    )
+        all_mut_filtered.extend(mut_smiles)
+        all_mut_maha_dists.extend(maha_dists)
+    return anchor, all_mut_filtered, all_mut_maha_dists
 
 
 class ReplSmiles(tp.NamedTuple):
@@ -233,7 +226,7 @@ class FixedSampleNumPerLabelBatchSampler:
             yield idxs
 
 
-# NOTE: Saves everything in RAM for now
+# NOTE: Saves everything in RAM
 class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def __init__(
         self,
@@ -390,9 +383,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         # Note that it is technically possible to store tokens directly as a contiguous
         # tensor and slice during iteration with offsets, but it comes with a prize of a
         # bit more overhead, and significantly more complexity, while the memory usage
-        # is not that different for the dataset sizes we use. If using a batch-sampler
-        # it may be worth it, since we can directly slice an anchor together with all
-        # modifications
+        # is not that different for the dataset sizes we use.
         #
         # NOTE: The following is a memory bottleneck,
         # also note that tensor_split shouldn't take the first offset, which is 0
@@ -762,18 +753,21 @@ class SmilesDataset(abc.Sized):
         self.dataframe.drop(columns="num_mutations", inplace=True)
         return self
 
-    def remove_stereochemistry(self) -> tpx.Self:
-        def fn(smi: str) -> str:
+    def canonicalize(self, remove_stereochemistry: bool = False) -> tpx.Self:
+        def fn(smi: str, remove_stereochemistry: bool = False) -> str:
             mol = Chem.MolFromSmiles(smi)
             if mol is None:
                 raise ValueError(f"Could not decode {smi} into mol")
-            Chem.RemoveStereochemistry(mol)
+            if remove_stereochemistry:
+                Chem.RemoveStereochemistry(mol)
             return Chem.MolToSmiles(smi)
 
-        self.dataframe.loc[:, "smiles"] = self.dataframe.loc[:, "smiles"].apply(fn)
+        self.dataframe.loc[:, "smiles"] = self.dataframe.loc[:, "smiles"].apply(
+            functools.partial(fn, remove_stereochemistry=remove_stereochemistry)
+        )
         return self
 
-    def filter_duplicates(
+    def drop_duplicates(
         self, verbose: bool = True, anchors_only: bool = False
     ) -> tpx.Self:
         initial_len = len(self)
@@ -798,7 +792,7 @@ class SmilesDataset(abc.Sized):
             console.print(f"Discarded {initial_len - len(self)} *duplicate* smiles")
         return self
 
-    def filter_frags(self, verbose: bool = True) -> tpx.Self:
+    def drop_frags(self, verbose: bool = True) -> tpx.Self:
         to_keep = self.dataframe.loc[:, "smiles"].apply(lambda s: "." not in s)
         initial_len = len(self)
         self._df = self.dataframe.loc[to_keep, :]
@@ -807,9 +801,8 @@ class SmilesDataset(abc.Sized):
             console.print(f"Discarded {initial_len - len(self)} *fragment* smiles")
         return self
 
-    def filter_by_heavy_atoms_num(
+    def drop_outside_heavy_atoms_num_range(
         self,
-        /,
         min_val: int = 1,
         max_val: int = 36,
         verbose: bool = True,
@@ -829,8 +822,8 @@ class SmilesDataset(abc.Sized):
             )
         return self
 
-    def filter_by_len(
-        self, /, min_val: int = 1, max_val: int = 111, verbose: bool = True
+    def drop_outside_len_range(
+        self, min_val: int = 1, max_val: int = 111, verbose: bool = True
     ) -> tpx.Self:
         # Min included, max excluded
         if min_val >= max_val or min_val <= 0:
@@ -955,16 +948,69 @@ class SmilesDataset(abc.Sized):
         cov.to_parquet(path, index=False)
         return self
 
-    def create_1ged_smiles_and_label(
+    def create_supermutants(
+        self,
+        num_muts: int = 5,
+        maha_filter: tp.Optional[MahalanobisFilter] = None,
+        failure_action: str = "discard",
+        num_workers: tp.Optional[int] = 2,
+        max_retries: int = 200,
+        verbose: bool = True,
+    ) -> tpx.Self:
+        if (
+            self.has_labels
+            or self.has_anchor_flags
+            or self.has_num_mutations
+            or self.has_maha_distances
+        ):
+            raise ValueError(
+                "Can't create supermutants in a dataset with"
+                " labels, anchor_flags, or mutations"
+            )
+        return self._create_mutant_smiles(
+            num_muts,
+            maha_filter,
+            failure_action,
+            num_workers,
+            max_retries,
+            supermutant_history=True,
+            create_labels=False,
+            verbose=verbose,
+        )
+
+    def create_mutants_and_label(
         self,
         num_muts: int = 10,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         failure_action: str = "discard",
         num_workers: tp.Optional[int] = 2,
-        max_retries: int = 100,
+        max_retries: int = 200,
         verbose: bool = True,
     ) -> tpx.Self:
-        assert failure_action in ["discard", "raise", "allow"]
+        return self._create_mutant_smiles(
+            num_muts,
+            maha_filter,
+            failure_action,
+            num_workers,
+            max_retries,
+            supermutant_history=False,
+            create_labels=True,
+            verbose=verbose,
+        )
+
+    def _create_mutant_smiles(
+        self,
+        num_muts: int,
+        maha_filter: tp.Optional[MahalanobisFilter],
+        failure_action: str,
+        num_workers: tp.Optional[int],
+        max_retries: int,
+        supermutant_history: bool,
+        create_labels: bool,
+        verbose: bool = True,
+    ) -> tpx.Self:
+        if failure_action not in ["discard", "raise", "allow"]:
+            raise ValueError(f"Unknown failure action {failure_action}")
         # For 1.2 M molecules this may take up to 10 GB space, so since we don't
         # really need the descriptors for the 1-GED modifications, it is better to just
         # drop them for now. If they are really needed we can re-run this procedure
@@ -984,39 +1030,32 @@ class SmilesDataset(abc.Sized):
         anchor_flags = []
         maha_distances = []
         num_mutations = []
-        removed_num = 0
-        generated_num = 0
         mutator = SmilesMutator()
         with ProcessPoolExecutor(max_workers=num_workers) as ex:
             fn = functools.partial(
-                make_1ged_muts,
+                dispatch_mutant_generation,
                 num_muts=num_muts,
                 maha_filter=maha_filter,
                 failure_action=failure_action,
                 mutator=mutator,
+                supermutant_history=supermutant_history,
                 max_retries=max_retries,
             )
             futures = []
             for i, s in enumerate(self.smiles):
-                if self.has_descriptors:
-                    anchor_vec = self.dataframe.loc[i, self._descriptors].values.astype(
-                        np.float32
-                    )
-                else:
-                    anchor_vec = None
-                futures.append(ex.submit(fn, (s, anchor_vec)))
+                futures.append(ex.submit(fn, s))
 
+            total = 0
             for i, fut in tqdm(
                 enumerate(as_completed(futures)),
                 total=len(futures),
                 desc="Creating mutants",
             ):
-                anchor, mutants, rm_num, gen_num, maha_dists = fut.result()
+                anchor, mutants, maha_dists = fut.result()
                 # If this failed move on to the next smiles
                 if not anchor:
                     continue
-                removed_num += rm_num
-                generated_num += gen_num
+                total += len(mutants)
                 if maha_filter is not None:
                     maha_distances.append(0.0)  # Anchor
                     maha_distances.extend(maha_dists)  # Mutants
@@ -1025,22 +1064,22 @@ class SmilesDataset(abc.Sized):
                 anchor_flags.append(1)  # Only the first smile is an anchor
                 anchor_flags.extend([0] * len(mutants))
                 num_mutations.append(0)
-                num_mutations.extend([1] * len(mutants))
-                labels.extend([i] * (len(mutants) + 1))
+                if supermutant_history:
+                    num_mutations.extend(list(range(1, num_muts + 1)))
+                else:
+                    num_mutations.extend([1] * len(mutants))
+                if create_labels:
+                    labels.extend([i] * (len(mutants) + 1))
         if verbose:
-            console.print(f"Generated a total of {generated_num} smiles")
-            if maha_filter is not None:
-                console.print(
-                    f"Excluded from these a total of {removed_num}"
-                    " using the Mahalanobis distance filter"
-                )
+            console.print(f"Generated a total of {total} smiles")
         # Re-build the dataframe from scratch, add anchor flags
         kwargs = {
-            "labels": labels,
             "smiles": new_smiles,
             "anchor_flags": anchor_flags,
             "num_mutations": num_mutations,
         }
+        if create_labels:
+            kwargs["labels"] = labels
         if maha_filter is not None:
             kwargs["maha_distances"] = maha_distances
         self._df = pd.DataFrame(kwargs)
