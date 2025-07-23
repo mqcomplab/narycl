@@ -10,7 +10,7 @@ from rdkit.Chem import rdFingerprintGenerator, DataStructs
 
 # NOTE: Can only encode to latent, decoding should raise, so it is not implemented
 # NOTE: Not torchscriptable
-# NOTE: Padding may be wrong here
+# TODO:: Padding may be wrong here
 class Ecfp4Encoder(Autoenc):
 
     _dummy: Tensor
@@ -23,7 +23,6 @@ class Ecfp4Encoder(Autoenc):
         normalize_eps: float = 1.0e-12,
     ) -> None:
         super().__init__(vocab)
-        self._tokenizer = self.get_tokenizer()
         self.register_buffer("_dummy", torch.tensor(1.0))
         self._normalize = normalize
         self._normalize_eps = normalize_eps
@@ -51,7 +50,7 @@ class Ecfp4Encoder(Autoenc):
     def bottleneck(
         self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
     ) -> Tensor:
-        smiles = self._tokenizer.detokenize(
+        smiles = self.get_tokenizer().detokenize(
             [mem for mem in memory.squeeze(-1).long().cpu()]
         )
         fps = memory.new_empty((memory.size(0), self._fp_size))
