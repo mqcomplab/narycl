@@ -81,7 +81,7 @@ class TrainConfig:
     nary_half_inter_msd: bool = True
     nary_allow_fast_path: bool = True
     # Testing options
-    dist_ged_ds_id: str = "test5k-less110-unlabeled-salsa"
+    dist_ged_ds_id: str = "test5k-less110-premut-salsa"
     dist_prop_ds_id: str = "less110-unlabeled-salsa"
     dist_ged_smiles_num: int = 5000
     dist_prop_smiles_num: int = 2000
