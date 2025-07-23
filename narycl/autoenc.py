@@ -10,6 +10,7 @@ from torch import Tensor
 from torch.nn import Module
 
 from narycl.data import RegexTokenizer, Tokenizer
+from narycl.utils import add_padding
 
 
 class AutoencResult(tp.NamedTuple):
@@ -43,6 +44,7 @@ class Autoenc(Module):
             self._logits_clamp_range = logits_clamp_range
         else:
             self._logits_clamp_range = 0.0
+        self._tokenizer = RegexTokenizer(self._vocab)
 
     @property
     def pad_tkn(self) -> int:
@@ -108,7 +110,7 @@ class Autoenc(Module):
         return self
 
     def get_tokenizer(self) -> Tokenizer:
-        return RegexTokenizer(self._vocab)
+        return self._tokenizer
 
     @property
     def latent_dim(self) -> int:
@@ -125,6 +127,18 @@ class Autoenc(Module):
     def teacher_forcing_(self, val: bool = True) -> tpx.Self:
         self._teacher_forcing = val
         return self
+
+    # Non jittable
+    def encode_smiles(self, smiles: tp.Union[str, list[str]]) -> Tensor:
+        tokenizer = self.get_tokenizer()
+        if isinstance(smiles, str):
+            tkns = tokenizer.tokenize_one(smiles).to(self.device)
+        else:
+            tkns = add_padding(
+                [t.to(self.device) for t in tokenizer.tokenize(smiles)],
+                pad_token=self.pad_tkn,
+            )
+        return self.encode(tkns)
 
     def encode(self, tkns: Tensor) -> Tensor:
         r"""Encode tensor of int tokens to a latent (N L) or (L) -> z (N Z) or (Z)"""

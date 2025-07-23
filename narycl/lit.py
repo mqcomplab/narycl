@@ -1,5 +1,6 @@
 r"""Functions and adaptors to train with the lightning library"""
 
+import functools
 import time
 import itertools
 import numpy as np
@@ -515,9 +516,24 @@ def run_lit_training(
     samples_per_label = config.samples_per_label
     # NOTE: Lots of workers may explode RAM due to pytorch "leak-like" dataloader
     cpus = 0 if config.workers is None else config.workers
-    # kwargs for the dataloader
+
+    # Model
+    model_kind = config.model_kind
+    model: Autoenc
+    if model_kind in ["gru", "lstm"]:
+        model = RnnAutoenc.from_config(config)
+    elif model_kind == "transformer":
+        model = TransformerAutoenc.from_config(config)
+    else:
+        raise ValueError("Unknown model kind")
+    model.init_params(config.init_kind)
+    tags.append(model_kind)
+
+    # Dataloader
     dl_kwargs: dict[str, tp.Any] = dict(
-        collate_fn=collate, num_workers=cpus, pin_memory=True
+        collate_fn=functools.partial(collate, pad_token=model.pad_tkn),
+        num_workers=cpus,
+        pin_memory=True,
     )
     if samples_per_label is None:
         samples_per_label = ds.sample_num_per_label
@@ -540,18 +556,6 @@ def run_lit_training(
     else:
         dl_kwargs.update({"batch_size": config.batch_size, "shuffle": True})
     dl = DataLoader(dataset=ds, **dl_kwargs)
-
-    # Model
-    model_kind = config.model_kind
-    model: Autoenc
-    if model_kind in ["gru", "lstm"]:
-        model = RnnAutoenc.from_config(config)
-    elif model_kind == "transformer":
-        model = TransformerAutoenc.from_config(config)
-    else:
-        raise ValueError("Unknown model kind")
-    model.init_params(config.init_kind)
-    tags.append(model_kind)
 
     # Loss functions
     # NOTE: Latent is already normalized inside the model, so normalize=False
