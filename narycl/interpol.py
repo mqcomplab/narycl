@@ -45,13 +45,11 @@ def smiles_midpoint_interpolant(
     temperature: float = 1.0,
     discard_invalid_smiles: bool = True,
 ) -> str:
-    tokenizer = model.get_tokenizer()
-    device = model.device
     _saved_training = model.training
     model.eval()
     with torch.inference_mode():
-        z0 = model.encode(tokenizer.tokenize_one(smi0).to(device))
-        z1 = model.encode(tokenizer.tokenize_one(smi1).to(device))
+        z0 = model.encode_smiles(smi0)
+        z1 = model.encode_smiles(smi1)
         z_mid = slerp(z0.unsqueeze(0), z1.unsqueeze(0), 0.5).squeeze(0)
 
         deterministic = samples == 0
@@ -64,7 +62,7 @@ def smiles_midpoint_interpolant(
             else:
                 tkns_mid = model.decode(z_mid, strat="sample", temperature=temperature)
             try:
-                smi_mid = tokenizer.detokenize_one(tkns_mid)
+                smi_mid = model.tokenizer.detokenize_one(tkns_mid)
             except TokensParseError:
                 continue
             if discard_invalid_smiles:

@@ -109,7 +109,8 @@ class Autoenc(Module):
             warnings.warn(msg)
         return self
 
-    def get_tokenizer(self) -> Tokenizer:
+    @property
+    def tokenizer(self) -> Tokenizer:
         return self._tokenizer
 
     @property
@@ -130,12 +131,11 @@ class Autoenc(Module):
 
     # Non jittable
     def encode_smiles(self, smiles: tp.Union[str, list[str]]) -> Tensor:
-        tokenizer = self.get_tokenizer()
         if isinstance(smiles, str):
-            tkns = tokenizer.tokenize_one(smiles).to(self.device)
+            tkns = self.tokenizer.tokenize_one(smiles).to(self.device)
         else:
             tkns = add_padding(
-                [t.to(self.device) for t in tokenizer.tokenize(smiles)],
+                [t.to(self.device) for t in self.tokenizer.tokenize(smiles)],
                 pad_token=self.pad_tkn,
             )
         return self.encode(tkns)
