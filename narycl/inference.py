@@ -21,6 +21,7 @@ from narycl.transformer_autoenc import TransformerAutoenc
 from narycl.data.mutations import SmilesMutator, MutError
 from narycl.console import console
 from narycl.config import TrainConfig
+from narycl.utils import batched_iterator
 
 
 # Path is meant to be the directory where the training outputs are dumped
@@ -217,11 +218,12 @@ def make_dist_hists(
 def calc_dist_prop_corr(
     model: Autoenc,
     ds_id: str,
-    smiles_num: int = 5000,
+    smiles_num: int = 2000,
     repeats: int = 10,
     prop_names: tp.Optional[tp.Sequence[str]] = None,
     low_memory: bool = False,
     seed: tp.Optional[int] = 1234,
+    batch_size: int = 50,
     verbose: bool = True,
 ) -> dict[str, NDArray[np.float64]]:
     if prop_names is None:
@@ -237,16 +239,21 @@ def calc_dist_prop_corr(
         for j, df in enumerate(dfs):
             props = torch.zeros((smiles_num, prop_num), device=device)
             latents = torch.zeros((smiles_num, model.latent_dim), device=device)
-            for i, smi in tqdm(
-                enumerate(df["smiles"]),
-                total=len(df),
+            smiles_iterator = enumerate(batched_iterator(df["smiles"], batch_size))
+            for i, smis in tqdm(
+                smiles_iterator,
+                total=round(len(df) / batch_size),
                 desc=f"Calculating Dist-Prop corr. sample {j+1}/{repeats}",
                 leave=False,
                 position=0,
                 disable=not verbose,
             ):
-                latents[i, :] = model.encode_smiles(smi)
-                props[i, :] = torch.from_numpy(make_descriptor_array(smi, prop_names))
+                num = len(smis)
+                _slice = slice(i, i + num)
+                latents[_slice, :] = model.encode_smiles(smis)
+                props[_slice, :] = torch.from_numpy(
+                    make_descriptor_array(smis, prop_names)
+                )
             pairs = torch.triu_indices(smiles_num, smiles_num, offset=1, device=device)
             if low_memory:
                 comb_num = latents.size(0) * (latents.size(0) - 1) // 2

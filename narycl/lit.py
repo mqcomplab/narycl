@@ -208,7 +208,7 @@ class LogDistPropCorr(Callback):
         corrs = calc_dist_prop_corr(
             model,
             self._ds_id,
-            smiles_num=max(round(self._smiles_num / 2), 1),
+            smiles_num=self._smiles_num,
             repeats=self._repeats,
             prop_names=self._prop_names,
         )
@@ -285,7 +285,7 @@ class LogDistGedCorr(Callback):
             self._ds_id,
             self._ged_num,
             "euclidean",
-            max(round(self._smiles_num / 5), 1),
+            self._smiles_num,
             permissive=True,
             maha_filter=self._maha_filter,
         )

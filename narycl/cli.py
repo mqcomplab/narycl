@@ -296,9 +296,9 @@ def dist_prop_corr(
         int,
         Option("--smiles-num"),
     ] = 2000,
-    samples: tpx.Annotated[
+    repeats: tpx.Annotated[
         int,
-        Option("--samples"),
+        Option("--repeats"),
     ] = 10,
     low_memory: tpx.Annotated[
         bool,
@@ -312,6 +312,10 @@ def dist_prop_corr(
         str,
         Option("--ds-id"),
     ] = DEFAULT.dist_prop_ds_id,
+    batch_size: tpx.Annotated[
+        int,
+        Option("--batch-size"),
+    ] = 20,
     seed: tpx.Annotated[int, Option("--seed")] = 1234,
 ) -> None:
     import torch
@@ -326,9 +330,11 @@ def dist_prop_corr(
     corrs = calc_dist_prop_corr(
         model,
         ds_id,
+        repeats=repeats,
         smiles_num=smiles_num,
         prop_names=prop_names,
         low_memory=low_memory,
+        batch_size=batch_size,
         seed=seed,
     )
     for k, v in corrs.items():
