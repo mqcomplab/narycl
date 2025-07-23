@@ -24,7 +24,9 @@ class MahalanobisFilter:
     def __post_init__(self) -> None:
         if not len(self.inv_cov) == len(self.descriptors):
             raise ValueError("Descriptors must have the same length as inv_cov")
-        self._fns = [getattr(Descriptors, d) for d in self.descriptors]
+        # Created in first invocation and cached afterwards, since otherwise the
+        # class is non-picklable and can't be passed to other processes
+        self._fns: list[tp.Callable[[Mol], float]] = []
 
     @classmethod
     def from_hf(
@@ -61,6 +63,8 @@ class MahalanobisFilter:
     def descriptor_vector(
         self, molec_or_smi: tp.Union[Mol, str]
     ) -> NDArray[np.float32]:
+        if not self._fns:
+            self._fns = [getattr(Descriptors, d) for d in self.descriptors]
         if isinstance(molec_or_smi, str):
             molec = Chem.MolFromSmiles(molec_or_smi)
             if molec is None:
