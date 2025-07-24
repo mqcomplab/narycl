@@ -915,7 +915,9 @@ class SmilesDataset(abc.Sized):
             if isinstance(executor, ProcessPoolExecutor):
                 futures = as_completed(futures)  # type: ignore
             arrays = []
-            for fut in tqdm(futures, total=len(futures), desc="Creating descriptors"):
+            for fut in tqdm(
+                futures, total=len(self.smiles), desc="Creating descriptors"
+            ):
                 arrays.append(fut.result().reshape(-1, 1))
             descr_arr = np.concatenate(arrays, axis=1)
 
@@ -1064,7 +1066,7 @@ class SmilesDataset(abc.Sized):
                 futures = as_completed(futures)  # type: ignore
             for i, fut in tqdm(
                 enumerate(futures),
-                total=len(futures),
+                total=len(self.smiles),
                 desc="Creating mutants",
             ):
                 anchor, mutants, maha_dists, mut_choices = fut.result()
