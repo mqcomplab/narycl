@@ -34,7 +34,7 @@ from narycl.data.descriptors import (
     CHI_DESCRIPTORS,
 )
 from narycl.data.mutations import SmilesMutator, MutError, Mut
-from narycl.data.hfhub import fetch_file, DatasetKind
+from narycl.data.hfhub import fetch_file
 from narycl.data.descriptors import make_descriptor_array
 from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.data.mock_parallel import DummyExecutor  # type: ignore
@@ -269,7 +269,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         }
         if ds_id not in fname_map:
             raise ValueError(f"Unsupported dataset {ds_id}")
-        path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
+        path = fetch_file(fname_map[ds_id], token=hf_token)
         return cls.from_tokens_file(path)
 
     @property
@@ -546,7 +546,7 @@ class SmilesDataset(abc.Sized):
         }
         if ds_id not in fname_map:
             raise ValueError(f"Unsupported dataset {ds_id}")
-        path = fetch_file(fname_map[ds_id], DatasetKind.CHEMBL_SALSA, token=hf_token)
+        path = fetch_file(fname_map[ds_id], token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
         return cls(dataframe=fn(path))
 
