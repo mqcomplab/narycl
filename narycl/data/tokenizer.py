@@ -1,5 +1,6 @@
 r"""Basic tokenization of smiles"""
 
+import typing_extensions as tpx
 from numpy.typing import NDArray
 import numpy as np
 from abc import abstractmethod, ABC
@@ -164,10 +165,20 @@ class RegexTokenizer(Tokenizer):
     def raw_tokenize_one(self, smi: str) -> list[str]:
         return list(self._regex.findall(smi))
 
+    @classmethod
+    def from_smiles(
+        cls,
+        smiles: tp.Union[tp.Sequence[str], NDArray[np.object_]],
+        regex: tp.Union[str, re.Pattern[str]] = "",
+    ) -> tpx.Self:
+        return cls(cls.get_minimal_vocab(smiles), regex)
+
     @staticmethod
     def get_minimal_vocab(
-        smiles: tp.Sequence[str], regex: tp.Union[str, re.Pattern[str]] = ""
+        smiles: tp.Union[tp.Sequence[str], NDArray[np.object_]],
+        regex: tp.Union[str, re.Pattern[str]] = "",
     ) -> list[str]:
+        smiles = tp.cast(tp.Sequence[str], smiles)
         if not regex:
             regex = COMPLETE_PATTERN
         if isinstance(regex, str):

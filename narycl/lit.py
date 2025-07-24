@@ -34,7 +34,7 @@ from narycl.data import (
     RegexTokenizer,
 )
 from narycl.data.mahalanobis import MahalanobisFilter
-from narycl.data.tokenizer import SALSA_PATTERN
+from narycl.data.tokenizer import SALSA_PATTERN, COMPLETE_PATTERN
 from narycl.loss import (
     SupConLoss,
     SupConTanimotoWeightedLoss,
@@ -495,18 +495,33 @@ def run_lit_training(
     tags = []
 
     # Data
-    vocab = config.ds_vocab if config.ds_vocab else []
-    regex = config.ds_regex if config.ds_regex else ""
+    vocab = config.ds_vocab
+    regex = config.ds_regex
+    if config.force_salsa_tokens:
+        assert not regex
+        regex = SALSA_PATTERN.pattern
+    if config.force_complete_tokens:
+        assert not regex
+        regex = COMPLETE_PATTERN.pattern
     if config.ds_path:
         path = config.ds_path
         tags.append("custom-data")
-        ds = SmilesDataset.from_smiles_file(path, vocab, regex).get_tokens_dataset()
+        smi_ds = SmilesDataset.from_smiles_file(path)
+        if vocab:
+            tokenizer = RegexTokenizer(vocab, regex)
+        else:
+            tokenizer = RegexTokenizer.from_smiles(smi_ds.smiles, regex)
+        ds = smi_ds.get_tokens_dataset(tokenizer)
     elif config.ds_id:
         ds_id = config.ds_id
         tags.append(ds_id)
-        regex = SALSA_PATTERN.pattern if config.use_salsa_tokenizer else ""
-        if regex or vocab or config.force_retokenization:
-            ds = SmilesDataset.from_hf(ds_id, vocab, regex).get_tokens_dataset()
+        if regex or vocab:
+            smi_ds = SmilesDataset.from_hf(ds_id)
+            if vocab:
+                tokenizer = RegexTokenizer(vocab, regex)
+            else:
+                tokenizer = RegexTokenizer.from_smiles(smi_ds.smiles, regex)
+            ds = smi_ds.get_tokens_dataset(tokenizer)
         else:
             ds = TokensDataset.from_hf(ds_id)
     else:
