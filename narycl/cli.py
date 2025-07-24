@@ -1175,7 +1175,6 @@ def train(
         position_embed = "sin"
         # SALSA uses a low lr otherwise norm_first=False makes training unstable
         lr = 1e-4
-        # Salsa tokenizes by character, so '[N+]' -> ('[', 'N', '+', ']')
         # NOTE: Salsa uses some non-standard strange masking in the decoder for the
         # memory This is the only feature I don't implement, since I believe it is not
         # really meaningful, and I think it requires padding *all sequences*
