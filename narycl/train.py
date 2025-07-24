@@ -41,11 +41,11 @@ def run_training(
     # If the vocab is None, it is inferred from the dataset
     vocab = config.ds_vocab if config.ds_vocab else []
     if config.ds_path:
-        ds = SmilesDataset.from_smiles_file(config.ds_path, vocab).get_tokens_dataset()
+        ds = SmilesDataset.from_smiles_file(config.ds_path).get_tokens_dataset()
     elif config.ds_id:
         ds_id = config.ds_id
         if vocab:
-            ds = SmilesDataset.from_hf(ds_id, vocab).get_tokens_dataset()
+            ds = SmilesDataset.from_hf(ds_id).get_tokens_dataset()
         else:
             ds = TokensDataset.from_hf(ds_id)
     else:

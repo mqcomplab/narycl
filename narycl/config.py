@@ -53,8 +53,8 @@ class TrainConfig:
     batch_size: int = 154
     detect_anomaly: bool = False
     test_on_train_end: bool = True
-    use_salsa_tokenizer: bool = False
-    force_retokenization: bool = False
+    force_salsa_tokens: bool = False
+    force_complete_tokens: bool = False
     amp: bool = False
     bamp: bool = False
     lr: float = 1e-3
@@ -155,6 +155,9 @@ class TrainConfig:
     def from_json_file(cls, path: Path) -> tpx.Self:
         with open(path, mode="rt", encoding="utf-8") as f:
             dict_ = json.load(f)
+            # bw compat
+            dict_.pop("force_retokenization")
+            dict_.pop("use_salsa_tokenizer")
             if dict_.get("contrast_kind", None) is not None:
                 dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
             if dict_.get("recon_kind", None) is not None:

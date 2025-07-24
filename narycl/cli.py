@@ -158,6 +158,7 @@ def abc_compare(
     from narycl.inference import load_model
     from narycl.data.mutations import SmilesMutator, MutError
     from narycl.data import SmilesDataset
+    from narycl.data.tokenizer import RegexTokenizer
     from narycl.ecfp4 import Ecfp4Encoder
     from narycl.data.mahalanobis import MahalanobisFilter
 
@@ -191,7 +192,8 @@ def abc_compare(
         assert path is None
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = Ecfp4Encoder(ds.vocab).to(device)
+        tokenizer = RegexTokenizer.from_smiles(ds.smiles)
+        model = Ecfp4Encoder(tokenizer.vocab).to(device)
     i = 0
     # TODO: Reduce code duplication
     if use_supermutants:
@@ -856,13 +858,13 @@ def train(
             show_default=False,
         ),
     ] = None,
-    force_retokenization: tpx.Annotated[
+    force_complete_tokens: tpx.Annotated[
         bool,
-        Option("--force-retokenization/--no-force-retokenization"),
+        Option("--force-complete-tokens/--no-force-complete-tokens"),
     ] = False,
-    use_salsa_tokenizer: tpx.Annotated[
+    force_salsa_tokens: tpx.Annotated[
         bool,
-        Option("--use-salsa-tokenizer/--no-use-salsa-tokenizer"),
+        Option("--force-salsa-tokens/--no-force-salsa-tokens"),
     ] = False,
     init_kind: tpx.Annotated[
         str,
@@ -1174,7 +1176,6 @@ def train(
         # SALSA uses a low lr otherwise norm_first=False makes training unstable
         lr = 1e-4
         # Salsa tokenizes by character, so '[N+]' -> ('[', 'N', '+', ']')
-        use_salsa_tokenizer = True
         # NOTE: Salsa uses some non-standard strange masking in the decoder for the
         # memory This is the only feature I don't implement, since I believe it is not
         # really meaningful, and I think it requires padding *all sequences*
@@ -1271,8 +1272,8 @@ def train(
         out_path=str(out_path),
         ds_path=str(ds_path) if ds_path is not None else "",
         ds_id=ds_id,
-        force_retokenization=force_retokenization,
-        use_salsa_tokenizer=use_salsa_tokenizer,
+        force_salsa_tokens=force_salsa_tokens,
+        force_complete_tokens=force_complete_tokens,
         dist_ged_ds_id=dist_ged_ds_id,
         dist_prop_ds_id=dist_prop_ds_id,
         tanimoto_alpha=tanimoto_alpha,
