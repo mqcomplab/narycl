@@ -214,7 +214,7 @@ def abc_compare(
             if num >= limit:
                 break
             try:
-                supermuts, _ = mutator.generate_supermutant_history(
+                supermuts, _, _ = mutator.generate_supermutant_history(
                     smi,
                     num=muts_num,
                     allow_bailout=False,
@@ -492,7 +492,9 @@ def mut(
             sampling_specs=specs, mut_weights={mut_kind: 1.0}, seed=seed
         )
     for smi in smiles:
-        mut_smis, _ = mutator.generate_supermutants(smi, num=samples, muts_num=muts_num)
+        mut_smis, _, _ = mutator.generate_supermutants(
+            smi, num=samples, muts_num=muts_num
+        )
         console.print(f"{smi}:")
         for m in mut_smis:
             console.print(f"    {m}")
@@ -809,7 +811,7 @@ def dssplit(
         raise Abort()
 
     if in_ds_path is None and not in_ds_id:
-        in_ds_id = "less110-unlabeled-salsa"
+        in_ds_id = "full-unlabeled-salsa"
 
     if in_ds_path is not None:
         ds = SmilesDataset.from_smiles_file(in_ds_path)
