@@ -227,6 +227,7 @@ def send_ds_creation_jobs(
                     "sbatch",
                     f"--dependency=afterok:{job_ids[0]}",
                     f"--job-name={str(i).zfill(3)}-{renderer.suffix}",
+                    f"--output={str(i).zfill(3)}-{renderer.suffix}.slurm.out",
                     mut_script_path.name,
                     str(i),
                 ],
