@@ -81,6 +81,7 @@ class SupConTanimotoWeightedLoss(SupConLoss):
         expo: float = 2.0,
         alpha: float = 0.25,
         tau: float = 0.1,
+        penalize_high_tanimoto: bool = False,
         sim: tp.Union[str, Sim] = "cos",
         normalize: bool = True,
     ) -> None:
@@ -103,6 +104,7 @@ class SupConTanimotoWeightedLoss(SupConLoss):
         if alpha <= 0.0:
             raise ValueError("Alpha must be strict positive")
         self._alpha = alpha
+        self._penalize_high_tanimoto = penalize_high_tanimoto
 
     # Classes given by ints in labels, tensor of shape (N,)
     # z is the latent embedding, of shape (N, F)
@@ -112,8 +114,13 @@ class SupConTanimotoWeightedLoss(SupConLoss):
             fps = self._all_fps[label_idxs]
             isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
             union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
-            tani_dist = 1.0 - (isect / union)
-            factor = self._alpha * tani_dist.pow(self._expo) + 1.0
+            if self._penalize_high_tanimoto:
+                # Use tanimoto similarity as a metric
+                metric = isect / union
+            else:
+                # Use tanimoto distance as a metric
+                metric = 1.0 - (isect / union)
+            factor = self._alpha * metric.pow(self._expo) + 1.0
             # For 0 similarity this adds a penalty of ln(alpha + 1) ~ ln(1.25) ~ 0.2
             # For 1 similarity this adds no penalty
             sim = self.sim(z.float())

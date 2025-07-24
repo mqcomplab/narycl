@@ -34,6 +34,7 @@ class TrainConfig:
     layer_num: int = 3
     latent_dim: int = 32
     tanimoto_alpha: float = 0.25
+    penalize_high_tanimoto: bool = False
     log_step_interval: int = 100
     clip_grad_norm: bool = False
     workers: tp.Optional[int] = None
