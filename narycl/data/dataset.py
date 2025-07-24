@@ -821,7 +821,7 @@ class SmilesDataset(abc.Sized):
         if verbose:
             console.print(
                 f"Discarded {initial_len - len(self)} smiles,"
-                f" outside ({min_val}, {max_val}) range of heavy atoms"
+                f" outside [{min_val}, {max_val}) range of heavy atoms"
             )
         return self
 
@@ -839,7 +839,7 @@ class SmilesDataset(abc.Sized):
         if verbose:
             console.print(
                 f"Discarded {initial_len - len(self)} smiles,"
-                f"outside ({min_val}, {max_val}) range of lengths"
+                f"outside [{min_val}, {max_val}) range of lengths"
             )
         return self
 
