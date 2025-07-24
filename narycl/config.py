@@ -156,8 +156,8 @@ class TrainConfig:
         with open(path, mode="rt", encoding="utf-8") as f:
             dict_ = json.load(f)
             # bw compat
-            dict_.pop("force_retokenization")
-            dict_.pop("use_salsa_tokenizer")
+            dict_.pop("force_retokenization", "")
+            dict_.pop("use_salsa_tokenizer", "")
             if dict_.get("contrast_kind", None) is not None:
                 dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
             if dict_.get("recon_kind", None) is not None:

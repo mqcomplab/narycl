@@ -678,8 +678,8 @@ def run_lit_training(
         maha_filter=config.make_maha_filter(),
     )
     wandb_log_dist_prop_corr = LogDistPropCorr(
-        config.dist_prop_ds_id,
-        config.dist_prop_smiles_num,
+        ds_id=config.dist_prop_ds_id,
+        smiles_num=config.dist_prop_smiles_num,
         repeats=10,
         test_on_train_end=config.test_on_train_end,
     )

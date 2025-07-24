@@ -336,8 +336,10 @@ def make_descriptor_array(
 ) -> NDArray[np.float32]:
     fns = [getattr(Descriptors, d) for d in descr_names]
     if isinstance(smi, str):
-        return np.array([f(Chem.MolFromSmiles(smi)) for f in fns], dtype=np.float32)
-    num = len(smi)
-    return np.array(
-        [f(Chem.MolFromSmiles(s)) for f in fns for s in smi], dtype=np.float32
-    ).reshape(num, -1)
+        mol = Chem.MolFromSmiles(smi)
+        return np.array([f(mol) for f in fns], dtype=np.float32)
+    arr = []
+    for s in smi:
+        mol = Chem.MolFromSmiles(s)
+        arr.append([f(mol) for f in fns])
+    return np.array(arr, dtype=np.float32)

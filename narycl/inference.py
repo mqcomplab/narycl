@@ -98,7 +98,7 @@ def _supermut_smiles_from_anchor(
     # TODO: Probably unk tkn (or better tknization strat) is required, cause
     # mutations sometimes generate strange tokens
     try:
-        supermuts, _ = mutator.generate_supermutant_history(
+        supermuts, _, _ = mutator.generate_supermutant_history(
             anchor,
             num=ged_num,
             allow_bailout=False,
@@ -236,8 +236,9 @@ def calc_dist_prop_corr(
         for j, df in enumerate(dfs):
             props = torch.zeros((smiles_num, prop_num), device=device)
             latents = torch.zeros((smiles_num, model.latent_dim), device=device)
-            smiles_iterator = enumerate(batched_iterator(df["smiles"], batch_size))
-            for i, smis in tqdm(
+            smiles_iterator = batched_iterator(df["smiles"], batch_size)
+            idx = 0
+            for smis in tqdm(
                 smiles_iterator,
                 total=round(len(df) / batch_size),
                 desc=f"Calculating Dist-Prop corr. sample {j+1}/{repeats}",
@@ -246,11 +247,12 @@ def calc_dist_prop_corr(
                 disable=not verbose,
             ):
                 num = len(smis)
-                _slice = slice(i, i + num)
+                _slice = slice(idx, idx + num)
                 latents[_slice, :] = model.encode_smiles(smis)
                 props[_slice, :] = torch.from_numpy(
                     make_descriptor_array(smis, prop_names)
                 )
+                idx += num
             pairs = torch.triu_indices(smiles_num, smiles_num, offset=1, device=device)
             if low_memory:
                 comb_num = latents.size(0) * (latents.size(0) - 1) // 2
