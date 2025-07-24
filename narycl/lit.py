@@ -602,6 +602,7 @@ def run_lit_training(
             fps=ds.calc_anchor_fps(),
             tau=config.contrast_tau,
             alpha=config.tanimoto_alpha,
+            penalize_high_tanimoto=config.penalize_high_tanimoto,
             normalize=False,
         )
         tags.append("suptani-contrast")
