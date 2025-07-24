@@ -10,7 +10,7 @@ from rdkit.Chem import Descriptors, Mol
 from rdkit import Chem
 from scipy import spatial
 
-from narycl.data.hfhub import fetch_file, DatasetKind
+from narycl.data.hfhub import fetch_file
 
 MAX_MAHA_DISTANCE = 7.0
 
@@ -38,7 +38,7 @@ class MahalanobisFilter:
 
         if cov_id != "chembl-salsa":
             raise ValueError(f"Unknown id {cov_id}")
-        path = fetch_file("chembl-salsa-cov.pq", DatasetKind(cov_id), token=hf_token)
+        path = fetch_file("chembl-salsa-cov.pq", token=hf_token)
         fn = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
         df = fn(path)
         out = cls(cls._invert(df), df.columns.tolist(), max_distance)

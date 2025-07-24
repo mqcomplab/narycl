@@ -179,10 +179,11 @@ def send_ds_creation_jobs(
     in_ds_id: str,
 ) -> None:
     if in_ds_path is not None and in_ds_id:
-        console.print("ds_path and ds_id are mutually exclusive")
+        console.print("--ds-path and --ds-id are mutually exclusive")
         raise Abort()
+
     if in_ds_path is None and not in_ds_id:
-        in_ds_id = "chembl-mini"
+        in_ds_id = "full-unlabeled-salsa"
 
     if cov_path is not None and cov_id:
         console.print("cov_path and cov_id are mutually exclusive")

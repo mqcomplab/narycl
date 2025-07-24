@@ -1,7 +1,6 @@
 r"""Utilities to communicate with huggingface-hub"""
 
 import warnings
-from enum import Enum
 from pathlib import Path
 import typing as tp
 
@@ -18,23 +17,16 @@ except Exception:
     CUSTOM_CACHE_DIR = False
 
 
-class DatasetKind(Enum):
-    CHEMBL_SALSA = "chembl-salsa"
-    CHEMBL_MINI = "chembl-mini"
-
-
 def upload_file(
     path: tp.Union[str, Path],
-    dataset: tp.Union[DatasetKind, str],
     token: tp.Optional[str] = None,
 ) -> None:
-    dataset = DatasetKind(dataset) if isinstance(dataset, str) else dataset
     path = Path(path)
     api = HfApi()
     api.upload_file(
         path_or_fileobj=str(path),
         path_in_repo=path.name,
-        repo_id=f"mqcomplab/{dataset.value}",
+        repo_id="mqcomplab/chembl-salsa",
         repo_type="dataset",
         token=token,
     )
@@ -42,13 +34,11 @@ def upload_file(
 
 def fetch_file(
     name: str,
-    dataset: tp.Union[DatasetKind, str],
     token: tp.Optional[str] = None,
 ) -> Path:
-    dataset = DatasetKind(dataset) if isinstance(dataset, str) else dataset
     kwargs = dict(
         filename=name,
-        repo_id=f"mqcomplab/{dataset.value}",
+        repo_id="mqcomplab/chembl-salsa",
         repo_type="dataset",
         revision="main",
         token=token,
