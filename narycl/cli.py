@@ -664,6 +664,12 @@ def dscreate(
         Option("--pre-filter/--no-pre-filter"),
     ] = True,
 ) -> None:
+    if in_ds_path is not None and in_ds_id:
+        console.print("--ds-path and --ds-id are mutually exclusive")
+        raise Abort()
+
+    if in_ds_path is None and not in_ds_id:
+        in_ds_id = "full-unlabeled-salsa"
     if hpg:
         send_ds_creation_jobs(
             cluster="hpg",
@@ -1082,7 +1088,7 @@ def train(
         Option(
             "-i",
             "--ds-id",
-            help="ID of dataset to train on, mutually exclusive with --ds-path. Only 'chembl-mini' and 'chembl-salsa' are currently supported",  # noqa
+            help="ID of dataset to train on, mutually exclusive with --ds-path.",
         ),
     ] = "",
     ds_path: tp.Annotated[
