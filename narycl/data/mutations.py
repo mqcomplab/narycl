@@ -34,6 +34,7 @@ class SamplingSpec:
 
 # Different kinds of samples
 class Mut(Enum):
+    NO_CHANGE = "no-change"
     ADD = "add"
     REPLACE = "replace"
     REMOVE = "remove"
@@ -98,10 +99,11 @@ class SmilesMutator:
         allow_bailout: bool = False,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         remove_stereochemistry: bool = True,
-    ) -> tuple[list[str], list[float]]:
+    ) -> tuple[list[str], list[float], list[Mut]]:
         assert num >= 0
         supermuts: list[str] = []
         maha_dists: list[float] = []
+        selected_choices: list[Mut] = []
         retry = 0
         while len(supermuts) < num:
             supermut = smi_or_molec
@@ -110,7 +112,7 @@ class SmilesMutator:
                     break
                 raise MutError("Maximum number of retries reached")
             for _ in range(muts_num):
-                gen_supermuts, gen_maha_dists = self.generate_mutants(
+                gen_supermuts, gen_maha_dists, gen_choices = self.generate_mutants(
                     supermut,
                     1,
                     maha_filter=maha_filter,
@@ -119,9 +121,10 @@ class SmilesMutator:
             if gen_supermuts[0] in supermuts:
                 retry += 1
                 continue
+            selected_choices.extend(gen_choices)
             maha_dists.extend(gen_maha_dists)
             supermuts.extend(gen_supermuts)
-        return supermuts, maha_dists
+        return supermuts, maha_dists, selected_choices
 
     # Keep the whole history of the generated supermutants. This still doesn't prevent
     # mutations from going "backwards" in terms of GED, but it does prevent directly
@@ -133,13 +136,14 @@ class SmilesMutator:
         allow_bailout: bool = False,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         remove_stereochemistry: bool = True,
-    ) -> tuple[list[str], list[float]]:
+    ) -> tuple[list[str], list[float], list[Mut]]:
         if isinstance(smi_or_molec, Mol):
             smi = Chem.MolToSmiles(smi_or_molec)
         else:
             smi = smi_or_molec
         supermuts: list[str] = [smi]
         maha_dists: list[float] = [0.0]
+        selected_choices: list[Mut] = [Mut.NO_CHANGE]
         retry = 0
         while len(supermuts) < num + 1:
             if retry > self._max_retries:
@@ -147,7 +151,7 @@ class SmilesMutator:
                     break
                 raise MutError("Maximum number of retries reached")
             for _ in range(num):
-                gen_supermuts, gen_maha_dists = self.generate_mutants(
+                gen_supermuts, gen_maha_dists, gen_choices = self.generate_mutants(
                     supermuts[-1],
                     1,
                     maha_filter=maha_filter,
@@ -156,10 +160,11 @@ class SmilesMutator:
             if gen_supermuts[0] in supermuts:
                 retry += 1
                 continue
+            selected_choices.extend(gen_choices)
             maha_dists.extend(gen_maha_dists)
             supermuts.extend(gen_supermuts)
         # Don't return the original smile, only return the mutants
-        return supermuts[1:], maha_dists[1:]
+        return supermuts[1:], maha_dists[1:], selected_choices[1:]
 
     def generate_mutants(
         self,
@@ -168,7 +173,7 @@ class SmilesMutator:
         allow_bailout: bool = False,
         maha_filter: tp.Optional[MahalanobisFilter] = None,
         remove_stereochemistry: bool = True,
-    ) -> tuple[list[str], list[float]]:
+    ) -> tuple[list[str], list[float], list[Mut]]:
         if isinstance(smi_or_molec, str):
             smi = smi_or_molec
             _molec = Chem.MolFromSmiles(smi_or_molec)
@@ -197,6 +202,7 @@ class SmilesMutator:
         # create the same molecule, in that case retry up to max_retries
         ed_smiles: list[str] = []
         maha_dists: list[float] = []
+        selected_choices: list[Mut] = []
         retry = 0
         while len(ed_smiles) < num:
             if retry > self._max_retries:
@@ -266,8 +272,9 @@ class SmilesMutator:
             ed_smiles.append(new_smi)
             if maha_filter is not None:
                 maha_dists.append(maha)
+            selected_choices.append(choice)
 
-        return ed_smiles, maha_dists
+        return ed_smiles, maha_dists, selected_choices
 
     def _check_avail_mut_idxs(self, molec: Mol) -> dict[Mut, list[int]]:
         avail_idxs: dict[Mut, list[int]] = {m: [] for m in Mut}

@@ -33,10 +33,11 @@ from narycl.data.descriptors import (
     FRAG_DESCRIPTORS,
     CHI_DESCRIPTORS,
 )
-from narycl.data.mutations import SmilesMutator, MutError
+from narycl.data.mutations import SmilesMutator, MutError, Mut
 from narycl.data.hfhub import fetch_file, DatasetKind
 from narycl.data.descriptors import make_descriptor_array
 from narycl.data.mahalanobis import MahalanobisFilter
+from narycl.data.mock_parallel import DummyExecutor  # type: ignore
 from narycl.console import console
 from narycl.utils import smiles_num_atoms, add_padding
 
@@ -61,13 +62,14 @@ def dispatch_mutant_generation(
     max_retries: int = 100,
     remove_stereochemistry: bool = True,
     supermutant_history: bool = False,
-) -> tuple[str, list[str], list[float]]:
+) -> tuple[str, list[str], list[float], list[Mut]]:
     # Num muts are guaranteed to be generated, if this does not happen then
     # failure_action is taken. "discard" discards this smile,
     # "raise" raises an error. "allow" returns less than num_muts smiles
     assert failure_action in ["discard", "raise", "allow"]
     all_mut_filtered: list[str] = []
     all_mut_maha_dists: list[float] = []
+    all_choices: list[Mut] = []
     retries: int = 0
     wrapped_fn_kwargs: dict[str, tp.Any] = dict(
         smi_or_molec=anchor,
@@ -78,29 +80,34 @@ def dispatch_mutant_generation(
     while len(all_mut_filtered) < num_muts:
         if retries > max_retries:
             if failure_action == "discard":
-                return "", [], []
+                return "", [], [], []
             elif failure_action == "allow":
-                return anchor, all_mut_filtered, all_mut_maha_dists
+                return anchor, all_mut_filtered, all_mut_maha_dists, all_choices
             else:
                 raise MutError("Maximum number of retries reached")
         retries += 1
         num_needed = num_muts - len(all_mut_filtered)
         if supermutant_history:
             try:
-                mut_smiles, maha_dists = mutator.generate_supermutant_history(
+                mut_smiles, maha_dists, choices = mutator.generate_supermutant_history(
                     num=num_needed, **wrapped_fn_kwargs
                 )
             except MutError:
                 mut_smiles = []
                 maha_dists = []
+                choices = []
         else:
-            mut_smiles, maha_dists = mutator.generate_mutants(
+            mut_smiles, maha_dists, choices = mutator.generate_mutants(
                 num=num_needed, **wrapped_fn_kwargs
             )
-        mut_smiles = [m for m in mut_smiles if m not in all_mut_filtered]
-        all_mut_filtered.extend(mut_smiles)
-        all_mut_maha_dists.extend(maha_dists)
-    return anchor, all_mut_filtered, all_mut_maha_dists
+        prev_mut = set(all_mut_filtered)
+        for i, (m, choice) in enumerate(zip(mut_smiles, choices)):
+            if m not in prev_mut:
+                all_mut_filtered.append(m)
+                if maha_dists:
+                    all_mut_maha_dists.append(maha_dists[i])
+                all_choices.append(choice)
+    return anchor, all_mut_filtered, all_mut_maha_dists, all_choices
 
 
 class ReplSmiles(tp.NamedTuple):
@@ -416,7 +423,14 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         return self.tokens[idx], self.labels[idx]
 
 
-_SPECIAL_KEYS = ("labels", "smiles", "anchor_flags", "maha_distances", "num_mutations")
+_SPECIAL_KEYS = (
+    "labels",
+    "smiles",
+    "anchor_flags",
+    "maha_distances",
+    "num_mutations",
+    "mutation_sources",
+)
 
 
 class SmilesDataset(abc.Sized):
@@ -429,6 +443,7 @@ class SmilesDataset(abc.Sized):
         descriptors: tp.Optional[dict[str, NDArray[np.float32]]] = None,
         dataframe: tp.Optional[pd.DataFrame] = None,
         num_mutations: tp.Sequence[int] = (),
+        mutation_sources: tp.Sequence[Mut] = (),
     ) -> None:
         if dataframe is not None:
             if "smiles" not in dataframe.columns:
@@ -440,6 +455,7 @@ class SmilesDataset(abc.Sized):
                 or descriptors
                 or maha_distances
                 or num_mutations
+                or mutation_sources
             ):
                 raise ValueError(
                     "smiles, labels, anchor_flags, num_mutations, descriptors"
@@ -461,6 +477,10 @@ class SmilesDataset(abc.Sized):
                 df_parts["maha_distances"] = list(maha_distances)
             if num_mutations:
                 df_parts["num_mutations"] = list(num_mutations)
+            if mutation_sources:
+                df_parts["mutation_sources"] = pd.Series(
+                    [c.value for c in mutation_sources], dtype="category"
+                )
             # Add all descriptors to the dataframe
             self._descriptors = []
             if descriptors is not None:
@@ -482,6 +502,8 @@ class SmilesDataset(abc.Sized):
             df = pd.read_parquet(path)
         except Exception:
             df = pd.read_csv(path)
+            if "mutation_sources" in df.columns:
+                df["mutation_sources"] = df["mutation_sources"].astype("category")
         return cls(dataframe=df)
 
     @classmethod
@@ -575,6 +597,10 @@ class SmilesDataset(abc.Sized):
         return self.dataframe.get("num_mutations", pd.Series()).values.astype(np.int64)
 
     @property
+    def mutation_sources(self) -> NDArray[np.str_]:
+        return self.dataframe.get("mutation_sources", pd.Series()).values.astype(str)
+
+    @property
     def maha_distances(self) -> NDArray[np.float32]:
         return self.dataframe.get("maha_distances", pd.Series()).values.astype(
             np.float32
@@ -595,6 +621,10 @@ class SmilesDataset(abc.Sized):
     @property
     def has_num_mutations(self) -> bool:
         return "num_mutations" in self.dataframe.columns
+
+    @property
+    def has_mutation_sources(self) -> bool:
+        return "mutation_sources" in self.dataframe.columns
 
     @property
     def has_descriptors(self) -> bool:
@@ -709,10 +739,11 @@ class SmilesDataset(abc.Sized):
         self.dataframe.drop(columns="maha_distances", inplace=True)
         return self
 
-    def drop_num_mutations(self) -> tpx.Self:
-        if not self.has_num_mutations:
-            return self
-        self.dataframe.drop(columns="num_mutations", inplace=True)
+    def drop_mutations_data(self) -> tpx.Self:
+        if self.has_num_mutations:
+            self.dataframe.drop(columns="num_mutations", inplace=True)
+        if self.has_mutation_sources:
+            self.dataframe.drop(columns="mutation_sources", inplace=True)
         return self
 
     def canonicalize(self, remove_stereochemistry: bool = False) -> tpx.Self:
@@ -873,14 +904,18 @@ class SmilesDataset(abc.Sized):
             np.float32(0.0), columns=descriptors, index=index
         )
         self._df = pd.concat((self.dataframe, descr_dataframe), axis=1)
+        if num_workers == 1:
+            executor = DummyExecutor()
+        else:
+            executor = ProcessPoolExecutor(max_workers=num_workers)
 
-        with ProcessPoolExecutor(max_workers=num_workers) as ex:
+        with executor as ex:
             fn = functools.partial(make_descriptor_array, descr_names=descriptors)
             futures = [ex.submit(fn, s) for s in self.smiles]
+            if isinstance(executor, ProcessPoolExecutor):
+                futures = as_completed(futures)  # type: ignore
             arrays = []
-            for fut in tqdm(
-                as_completed(futures), total=len(futures), desc="Creating descriptors"
-            ):
+            for fut in tqdm(futures, total=len(futures), desc="Creating descriptors"):
                 arrays.append(fut.result().reshape(-1, 1))
             descr_arr = np.concatenate(arrays, axis=1)
 
@@ -933,6 +968,7 @@ class SmilesDataset(abc.Sized):
             self.has_labels
             or self.has_anchor_flags
             or self.has_num_mutations
+            or self.has_mutation_sources
             or self.has_maha_distances
         ):
             raise ValueError(
@@ -1002,8 +1038,13 @@ class SmilesDataset(abc.Sized):
         anchor_flags = []
         maha_distances = []
         num_mutations = []
+        mutation_sources = []
         mutator = SmilesMutator()
-        with ProcessPoolExecutor(max_workers=num_workers) as ex:
+        if num_workers == 1:
+            executor = DummyExecutor()
+        else:
+            executor = ProcessPoolExecutor(max_workers=num_workers)
+        with executor as ex:
             fn = functools.partial(
                 dispatch_mutant_generation,
                 num_muts=num_muts,
@@ -1019,12 +1060,14 @@ class SmilesDataset(abc.Sized):
                 futures.append(ex.submit(fn, s))
 
             total = 0
+            if isinstance(executor, ProcessPoolExecutor):
+                futures = as_completed(futures)  # type: ignore
             for i, fut in tqdm(
-                enumerate(as_completed(futures)),
+                enumerate(futures),
                 total=len(futures),
                 desc="Creating mutants",
             ):
-                anchor, mutants, maha_dists = fut.result()
+                anchor, mutants, maha_dists, mut_choices = fut.result()
                 # If this failed move on to the next smiles
                 if not anchor:
                     continue
@@ -1043,14 +1086,18 @@ class SmilesDataset(abc.Sized):
                     num_mutations.extend([1] * len(mutants))
                 if create_labels:
                     labels.extend([i] * (len(mutants) + 1))
+                mutation_sources.append(Mut.NO_CHANGE.value)
+                mutation_sources.extend(c.value for c in mut_choices)
         if verbose:
             console.print(f"Generated a total of {total} smiles")
         # Re-build the dataframe from scratch, add anchor flags
         kwargs = {
+            "mutation_sources": mutation_sources,
             "smiles": new_smiles,
             "anchor_flags": anchor_flags,
             "num_mutations": num_mutations,
         }
+        kwargs["mutation_sources"] = pd.Series(mutation_sources, dtype="category")
         if create_labels:
             kwargs["labels"] = labels
         if maha_filter is not None:
@@ -1166,6 +1213,23 @@ class SmilesDataset(abc.Sized):
         ax.set_ylabel(r"Density")
         plt.show()
         return self
+
+    def mutation_stats(
+        self, exclude_anchors: bool = True, percent: bool = True
+    ) -> dict[Mut, float]:
+        if not self.has_mutation_sources:
+            raise ValueError("Mutation sources required to get mut stats")
+        df = self.dataframe
+        if exclude_anchors:
+            if not self.has_anchor_flags:
+                raise ValueError("Anchor flags required to get mut stats")
+            df = df[~self.anchor_flags]
+
+        counts = df.value_counts(subset="mutation_sources").to_dict()
+        if exclude_anchors:
+            counts.pop("no-change")
+        total = sum(counts.values()) / 100 if percent else 1
+        return {Mut(k): v / total for k, v in counts.items()}
 
     def plot_strlen_hist(self, anchors_only: bool = True) -> tpx.Self:
         # Plot histograms for distribution of smiles lengths
