@@ -15,6 +15,7 @@ from tqdm import tqdm
 from narycl.constants import MOLECULE_GROUPS
 from narycl.autoenc import Autoenc
 from narycl.data.tokenizer import TokensParseError
+from narycl.utils import to_mol
 
 
 # Spherical linear interpolation in N-dimensional space
@@ -96,17 +97,21 @@ class Ecfp4TanimotoCalculator:
             radius=2, fpSize=fp_size
         )
 
-    def distance(self, smi0: str, smi1: str) -> float:
-        # Tanimoto distance using ECF4 fingerprints
-        mol0 = Chem.MolFromSmiles(smi0)
-        mol1 = Chem.MolFromSmiles(smi1)
-        if mol0 is None:
-            raise ValueError(f"Could not decode smiles {smi0}")
-        if mol1 is None:
-            raise ValueError(f"Could not decode smiles {smi1}")
-        fp0 = self._ecfp4_gen.GetFingerprint(mol0)
-        fp1 = self._ecfp4_gen.GetFingerprint(mol1)
+    def distance(
+        self,
+        x: tp.Union[str, DataStructs.ExplicitBitVect, Chem.Mol],
+        y: tp.Union[str, DataStructs.ExplicitBitVect, Chem.Mol],
+    ) -> float:
+        fp0 = self._to_fp(x)
+        fp1 = self._to_fp(y)
         return 1 - DataStructs.TanimotoSimilarity(fp0, fp1)
+
+    def _to_fp(
+        self, obj: tp.Union[str, DataStructs.ExplicitBitVect, Chem.Mol]
+    ) -> DataStructs.ExplicitBitVect:
+        if isinstance(obj, (str, Chem.Mol)):
+            return self._ecfp4_gen.GetFingerprint(to_mol(obj))
+        return obj
 
     def pairwise_midpoint_distances(
         self,
@@ -125,11 +130,13 @@ class Ecfp4TanimotoCalculator:
         # Given a set of smiles, calculate all the pairwise interpolants
         # and the tanimoto distance of each endpoint to the interpolant
         triples: list[SmilesTriple] = []
-        combinations = list(itertools.combinations(smis, 2))
+        fps = self._ecfp4_gen.GetFingerprints([to_mol(s) for s in smis])
+        smis_combinations = list(itertools.combinations(smis, 2))
+        fps_combinations = list(itertools.combinations(fps, 2))
         invalid_num = 0
-        for smi0, smi1 in tqdm(
-            combinations,
-            total=len(combinations),
+        for (smi0, smi1), (fp0, fp1) in tqdm(
+            zip(smis_combinations, fps_combinations),
+            total=len(smis_combinations),
             desc=f"Calculating interpolants for {group_name}",
             disable=not verbose,
             position=0,
@@ -147,8 +154,8 @@ class Ecfp4TanimotoCalculator:
                 invalid_num += 1
                 if discard_invalid_midpoints:
                     continue
-                dist_0_mid = self.distance(smi0, smi_mid)
-                dist_1_mid = self.distance(smi1, smi_mid)
+                dist_0_mid = self.distance(fp0, smi_mid)
+                dist_1_mid = self.distance(fp1, smi_mid)
                 is_invalid = True
             if not smi_mid:
                 invalid_num += 1
@@ -158,8 +165,8 @@ class Ecfp4TanimotoCalculator:
                 dist_1_mid = 1.0
                 is_invalid = True
             else:
-                dist_0_mid = self.distance(smi0, smi_mid)
-                dist_1_mid = self.distance(smi1, smi_mid)
+                dist_0_mid = self.distance(fp0, smi_mid)
+                dist_1_mid = self.distance(fp1, smi_mid)
                 is_invalid = False
             triples.append(
                 SmilesTriple(

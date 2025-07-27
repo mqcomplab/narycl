@@ -39,7 +39,7 @@ from narycl.data.descriptors import make_descriptor_array
 from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.data.mock_parallel import DummyExecutor  # type: ignore
 from narycl.console import console
-from narycl.utils import smiles_num_atoms, add_padding
+from narycl.utils import smiles_num_atoms, add_padding, to_mol
 
 
 def collate(
@@ -321,9 +321,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         anchor_fps = torch.zeros((len(anchor_idxs), fp_size), dtype=torch.bool)
         for i, idx in enumerate(anchor_idxs):
             smi = self.tokenizer.detokenize_one(self.tokens[idx.item()])
-            mol = Chem.MolFromSmiles(smi)
-            if mol is None:
-                raise ValueError(f"Could not reconstruct smiles {smi}")
+            mol = to_mol(smi)
             fp = ecfp4_gen.GetFingerprint(mol)
             anchor_fps[i] = torch.tensor(fp, dtype=torch.bool)
         return anchor_fps
@@ -685,8 +683,7 @@ class SmilesDataset(abc.Sized):
     def element_counts(self) -> dict[str, int]:
         znums: tp.Counter[int] = Counter()
         for smi in self.smiles:
-            molec = Chem.MolFromSmiles(smi)
-            znums.update(a.GetAtomicNum() for a in molec.GetAtoms())
+            znums.update(a.GetAtomicNum() for a in to_mol(smi).GetAtoms())
         return {SYMBOL[k]: v for k, v in znums.items()}
 
     def sample_labels_frac(
@@ -749,9 +746,7 @@ class SmilesDataset(abc.Sized):
 
     def canonicalize(self, remove_stereochemistry: bool = False) -> tpx.Self:
         def fn(smi: str, remove_stereochemistry: bool = False) -> str:
-            mol = Chem.MolFromSmiles(smi)
-            if mol is None:
-                raise ValueError(f"Could not decode {smi} into mol")
+            mol = to_mol(smi)
             if remove_stereochemistry:
                 Chem.RemoveStereochemistry(mol)
             return Chem.MolToSmiles(mol)

@@ -6,6 +6,15 @@ from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
 
 
+def to_mol(obj: tp.Union[str, Chem.Mol]) -> Chem.Mol:
+    if isinstance(obj, str):
+        mol = Chem.MolFromSmiles(obj)
+        if mol is None:
+            raise ValueError(f"Could not parse Chem.Mol from smiles {obj}")
+        return mol
+    return obj
+
+
 def smiles_num_atoms(smi: str, heavy_only: bool = True) -> int:
     mol = Chem.MolFromSmiles(smi)
     if mol is None:

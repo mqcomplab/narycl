@@ -7,10 +7,10 @@ import pandas as pd
 import numpy as np
 from numpy.typing import NDArray
 from rdkit.Chem import Descriptors, Mol
-from rdkit import Chem
 from scipy import spatial
 
 from narycl.data.hfhub import fetch_file
+from narycl.utils import to_mol
 
 MAX_MAHA_DISTANCE = 7.0
 
@@ -65,14 +65,9 @@ class MahalanobisFilter:
     ) -> NDArray[np.float32]:
         if not self._fns:
             self._fns = [getattr(Descriptors, d) for d in self.descriptors]
-        if isinstance(molec_or_smi, str):
-            molec = Chem.MolFromSmiles(molec_or_smi)
-            if molec is None:
-                raise ValueError(f"Could not decode smiles {molec_or_smi}")
-        else:
-            molec = molec_or_smi
-            if molec.NeedsUpdatePropertyCache():
-                molec.UpdatePropertyCache()
+        molec = to_mol(molec_or_smi)
+        if molec.NeedsUpdatePropertyCache():
+            molec.UpdatePropertyCache()
         return np.array([fn(molec) for fn in self._fns], dtype=np.float32)
 
     def distance(
