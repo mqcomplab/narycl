@@ -539,6 +539,7 @@ class SmilesDataset(abc.Sized):
             # less110-unlabeled-salsa (not the max35heavy) and performing 10-graph-edit
             # mutations
             "big-salsa": "big-salsa-10ge.pq",
+            "hot-salsa": "hot-salsa-10ge.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.pq",
             "small-salsa": "small-salsa-10ge-25pct.pq",
             "mini-salsa": "mini-salsa-10ge-10pct.pq",
