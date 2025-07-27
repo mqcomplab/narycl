@@ -58,6 +58,7 @@ class Ecfp4Encoder(Autoenc):
             mol = Chem.MolFromSmiles(smi)
             if mol is None:
                 raise ValueError(f"Could not decode smiles {smi}")
+            # By default rdkit returns arrays of dtype u8
             fp = self._ecfp4_gen.GetFingerprintAsNumPy(mol)
             fps[i, :] = torch.from_numpy(fp).to(
                 device=self._dummy.device, dtype=self._dummy.dtype
