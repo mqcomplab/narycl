@@ -2,10 +2,10 @@ import typing as tp
 
 import torch
 from torch import Tensor
-from rdkit import Chem
 from rdkit.Chem import rdFingerprintGenerator
 
 from narycl.autoenc import Autoenc
+from narycl.utils import to_mol
 
 
 # NOTE: Can only encode to latent, decoding should raise, so it is not implemented
@@ -26,14 +26,13 @@ class Ecfp4Encoder(Autoenc):
         self.register_buffer("_dummy", torch.tensor(1.0))
         self._normalize = normalize
         self._normalize_eps = normalize_eps
-        self._fp_size = fp_size
         self._ecfp4_gen = rdFingerprintGenerator.GetMorganGenerator(
             radius=2, fpSize=fp_size
         )
 
     @property
     def latent_dim(self) -> int:
-        return self._fp_size
+        return self._ecfp4_gen.GetOptions().fpSize
 
     @property
     def device(self) -> str:
@@ -53,13 +52,10 @@ class Ecfp4Encoder(Autoenc):
         smiles = self.tokenizer.detokenize(
             [mem for mem in memory.squeeze(-1).int().cpu()]
         )
-        fps = memory.new_empty((memory.size(0), self._fp_size))
+        fps = memory.new_empty((memory.size(0), self.latent_dim))
         for i, smi in enumerate(smiles):
-            mol = Chem.MolFromSmiles(smi)
-            if mol is None:
-                raise ValueError(f"Could not decode smiles {smi}")
             # By default rdkit returns arrays of dtype u8
-            fp = self._ecfp4_gen.GetFingerprintAsNumPy(mol)
+            fp = self._ecfp4_gen.GetFingerprintAsNumPy(to_mol(smi))
             fps[i, :] = torch.from_numpy(fp).to(
                 device=self._dummy.device, dtype=self._dummy.dtype
             )

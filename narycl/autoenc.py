@@ -56,7 +56,7 @@ class Autoenc(Module):
         self, kind: str = "default", raise_on_uninit: bool = True
     ) -> tpx.Self:
         # trunc-normal is useful for transformers
-        if kind in ["trunc-normal", "normal", "bert"]:
+        if kind in ["trunc-normal", "normal", "bert", "repro"]:
             init_names = set()
             std = 0.02
             lo = -2.0
@@ -67,6 +67,13 @@ class Autoenc(Module):
                 normal_ = partial(torch.nn.init.trunc_normal_, a=lo * std, b=hi * std)
             elif kind == "normal":
                 normal_ = partial(torch.nn.init.normal_)
+            elif kind == "repro":
+
+                def repro_normal(x: Tensor, **kwargs: tp.Any) -> None:
+                    rng = torch.Generator().manual_seed(1234)
+                    torch.nn.init.normal_(x, generator=rng, **kwargs)
+
+                normal_ = tp.cast(partial[Tensor], repro_normal)
             for name, m in self.named_modules():
                 if isinstance(m, torch.nn.Linear):
                     normal_(m.weight, mean=0.0, std=std)

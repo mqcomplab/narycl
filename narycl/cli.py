@@ -886,6 +886,10 @@ def train(
         bool,
         Option("--test/--no-test"),
     ] = True,
+    break_encoder: tpx.Annotated[
+        bool,
+        Option("--break-encoder/--no-break-encoder"),
+    ] = False,
     log_tb: tpx.Annotated[
         bool,
         Option("--tensorboard/--no-tensorboard"),
@@ -1290,6 +1294,7 @@ def train(
         penalize_high_tanimoto=penalize_high_tanimoto,
         tanimoto_alpha=tanimoto_alpha,
         ds_vocab=ds_vocab,
+        break_encoder=break_encoder,
         device=device,
         norm_first=norm_first,
         init_kind=init_kind,
