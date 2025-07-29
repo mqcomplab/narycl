@@ -32,15 +32,26 @@ class TransformerAutoenc(Autoenc):
         memory_reduction: str = "mean",
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
+        break_encoder: bool = False,
+        max_seq_len: int = 1000,
     ) -> None:
         super().__init__(vocab, regex)
         if memory_reduction not in ["mean", "max", "first"]:
             raise ValueError(f"Unknown reduction {memory_reduction}")
+        if break_encoder:
+            warnings.warn(
+                "NEVER use this option unless you are reproducing SALSA results"
+            )
+        self._break_encoder = break_encoder
         if ff_dim is None:
             ff_dim = model_dim
         self._teacher_forcing = True
         self._embedder = Embedding.from_vocab(
-            self._vocab, model_dim, position=position, dropout=dropout
+            self._vocab,
+            model_dim,
+            position=position,
+            dropout=dropout,
+            max_seq_len=max_seq_len,
         )
         encoder_layer = torch.nn.TransformerEncoderLayer(
             d_model=model_dim,
@@ -91,6 +102,7 @@ class TransformerAutoenc(Autoenc):
             head_num=config.head_num,
             dropout=config.dropout,
             latent_dim=config.latent_dim,
+            break_encoder=config.break_encoder,
             activation=config.activation,
             ff_dim=config.ff_dim,
             position=config.position_embed,
@@ -107,6 +119,9 @@ class TransformerAutoenc(Autoenc):
     def like_salsa(
         cls,
         vocab: list[str],
+        regex: tp.Union[str, re.Pattern[str]] = "",
+        max_seq_len: int = 1000,
+        break_encoder: bool = False,
         normalize_eps: float = 1.0e-12,
         layer_norm_eps: float = 1.0e-5,
     ) -> tpx.Self:
@@ -127,15 +142,18 @@ class TransformerAutoenc(Autoenc):
         # - The vocab is obtained from the dataset here, but it is fixed in SALSA
         return cls(
             vocab=vocab,
+            regex=regex,
             layer_num=8,
             head_num=8,
             latent_dim=32,
+            max_seq_len=max_seq_len,
             upsample_dim=122,
             activation="relu",
             ff_dim=2048,
             norm_first=False,
             model_dim=512,
             normalize=True,
+            break_encoder=break_encoder,
             position="sin",
             dropout=0.1,
             normalize_eps=normalize_eps,
@@ -150,7 +168,14 @@ class TransformerAutoenc(Autoenc):
     ) -> Tensor:
         if pad_mask is None:
             pad_mask = x.new_zeros((x.size(0), x.size(1)), dtype=torch.bool)
-        memory = self._encoder(x, src_key_padding_mask=pad_mask)
+        if self._break_encoder:
+            memory = self._encoder(
+                x,
+                src_key_padding_mask=pad_mask,
+                mask=self._generate_bool_square_subsequent_mask(x),
+            )
+        else:
+            memory = self._encoder(x, src_key_padding_mask=pad_mask)
         # Padding positions are zeroed to ensure correct averaging
         memory.masked_fill_(pad_mask.unsqueeze(-1), 0.0)
         return memory

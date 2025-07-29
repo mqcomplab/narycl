@@ -56,6 +56,7 @@ class TrainConfig:
     test_on_train_end: bool = True
     force_salsa_tokens: bool = False
     force_complete_tokens: bool = False
+    break_encoder: bool = False
     amp: bool = False
     bamp: bool = False
     lr: float = 1e-3
