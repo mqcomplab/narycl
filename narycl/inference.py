@@ -77,6 +77,193 @@ class DistGedCorr:
     tau_std: float
     dists: NDArray[np.float32]
 
+@dataclasses.dataclass
+class KNNResults:
+    accuracy: float
+    precision: float
+    recall: float
+    f1_score: float
+    confusion_matrix: NDArray[np.int32]
+    k_values: list[int]
+    accuracies_by_k: list[float]
+    num_classes: int
+    train_size: int
+    test_size: int
+
+def calc_knn_accuracy(
+    model: Autoenc,
+    ds_id: str,
+    k_values: list[int] = [1, 3, 5, 10],
+    test_samples_num: int = 1000,
+    train_samples_num: int = 5000,
+    dist_kind: str = "euclidean",
+    seed: tp.Optional[int] = 1234,
+    verbose: bool = True,
+    batch_size: int = 50,
+) -> KNNResults:
+    """
+    Calculate k-NN classification accuracy on molecular embeddings.
+    
+    1. loads dataset of molecules   
+    2. creates labels via clustering based on molecular descriptors
+    3. splits into training sets 
+    4. encodes molecules through trained model
+    5. k-NN classification is performed for each k-value
+    6. returns accuracy metrics   
+
+    Arguments:
+        model: trained autoencoder 
+        ds_id: dataset identifier borrowed from Hugging Face
+        k_values: list of k values to test (1,3,5,10)
+        test_samples_num: number of test samples
+        train_samples_num: number of training samples
+        dist_kind: distance kind (euclidean)
+        seed: random seed
+        verbose: whether to print progress
+        batch_size: batch size for encoding
+
+    Returns:
+        KNNResults object containing accuracy metrics
+    """
+    from sklearn.cluster import KMeans
+    from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
+    from sklearn.neighbors import KNeighborsClassifier
+    from narycl.data.descriptors import make_descriptor_array
+
+    if dist_kind == "euclidean":
+        dist_fn = functools.partial(torch.linalg.norm, dim=-1)
+    elif dist_kind == "cosine":
+        def cosine_dist_fn(x, y):
+            return 1 - torch.nn.functional.cosine_similarity(x, y, dim=-1)
+        dist_fn = cosine_dist_fn
+    else:
+        raise ValueError(f"Unknown distance kind {dist_kind}")
+    
+    ds = SmilesDataset.from_hf(ds_id)
+    total_samples = train_samples_num + test_samples_num
+    
+    if len(ds) < total_samples:
+        console.print(f"Warning: Dataset has only {len(ds)} samples, using all available")
+        ds = ds.sample_num(len(ds), seed)
+    else:
+        ds = ds.sample_num(total_samples, seed)
+    
+    smiles = ds.smiles
+    console.print(f"Loaded {len(smiles)} molecules")
+
+    console.print("Creating labels using molecular descriptor clustering...")
+    descriptors = make_descriptor_array(smiles, None)
+    num_classes = min(10, max(3, len(smiles) // 100))
+    console.print(f"Using {num_classes} clusters for labeling")
+    
+    kmeans = KMeans(n_clusters=num_classes, random_state=seed, n_init=10)
+    labels = kmeans.fit_predict(descriptors)
+    
+    train_size = min(train_samples_num, len(smiles) - test_samples_num)
+    test_size = min(test_samples_num, len(smiles) - train_size)
+    
+    np.random.seed(seed)
+    indices = np.random.permutation(len(smiles))
+    train_indices = indices[:train_size]
+    test_indices = indices[train_size:train_size + test_size]
+    
+    train_smiles = smiles[train_indices]
+    test_smiles = smiles[test_indices]
+    train_labels = labels[train_indices]
+    test_labels = labels[test_indices]
+    
+    console.print(f"Train set: {len(train_smiles)} molecules")
+    console.print(f"Test set: {len(test_smiles)} molecules")
+
+    _saved_training = model.training
+    model.eval()
+    device = model.device
+    
+    console.print("Encoding training molecules...")
+    train_embeddings = []
+    for batch in tqdm(
+        batched_iterator(train_smiles, batch_size),
+        total=round(len(train_smiles) / batch_size),
+        disable=not verbose,
+        desc="Encoding train set"
+    ):
+        with torch.inference_mode():
+            batch_embeddings = model.encode_smiles(batch)
+            train_embeddings.append(batch_embeddings.cpu())
+    
+    console.print("Encoding test molecules...")
+    test_embeddings = []
+    for batch in tqdm(
+        batched_iterator(test_smiles, batch_size),
+        total=round(len(test_smiles) / batch_size),
+        disable=not verbose,
+        desc="Encoding test set"
+    ):
+        with torch.inference_mode():
+            batch_embeddings = model.encode_smiles(batch)
+            test_embeddings.append(batch_embeddings.cpu())
+
+    train_embeddings = torch.cat(train_embeddings, dim=0)
+    test_embeddings = torch.cat(test_embeddings, dim=0)
+    console.print(f"Train embeddings shape: {train_embeddings.shape}")
+    console.print(f"Test embeddings shape: {test_embeddings.shape}")
+
+    accuracies_by_k = []
+    best_k = k_values[0]
+    best_accuracy = 0.0
+    best_predictions = None
+    best_knn_model = None
+    
+    for k in k_values:
+        console.print(f"Testing k={k}...")
+        
+        knn = KNeighborsClassifier(n_neighbors=k, metric='euclidean')
+        knn.fit(train_embeddings.numpy(), train_labels)
+        predictions = knn.predict(test_embeddings.numpy())
+        
+        accuracy = accuracy_score(test_labels, predictions)
+        accuracies_by_k.append(accuracy)
+        
+        console.print(f"k={k}: Accuracy = {accuracy:.3f}")
+
+        if accuracy > best_accuracy:
+            best_accuracy = accuracy
+            best_k = k
+            best_predictions = predictions
+            best_knn_model = knn
+
+    precision = precision_score(test_labels, best_predictions, average='weighted')
+    recall = recall_score(test_labels, best_predictions, average='weighted')
+    f1 = f1_score(test_labels, best_predictions, average='weighted')
+    cm = confusion_matrix(test_labels, best_predictions)
+    
+    console.print(f"\nBest k={best_k} with accuracy={best_accuracy:.3f}")
+    console.print(f"Precision: {precision:.3f}")
+    console.print(f"Recall: {recall:.3f}")
+    console.print(f"F1-score: {f1:.3f}")
+
+    model.train(_saved_training)
+    
+    return KNNResults(
+        accuracy=best_accuracy,
+        precision=precision,
+        recall=recall,
+        f1_score=f1,
+        confusion_matrix=cm,
+        k_values=k_values,
+        accuracies_by_k=accuracies_by_k,
+        num_classes=num_classes,
+        train_size=len(train_smiles),
+        test_size=len(test_smiles)
+    )
+
+
+
+
+
+
+
+
 
 def _supermut_smiles_from_df_group(
     group: pd.DataFrame,

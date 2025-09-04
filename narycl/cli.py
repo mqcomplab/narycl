@@ -441,6 +441,106 @@ def dist_ged_corr(
     _, _ = make_dist_hists(data.dists, dist_kind)
     plt.show()
 
+@app.command("knn-test")
+def knn_test(
+    path: tpx.Annotated[
+        Path,
+        Option(..., "-m", "--model", show_default=False),
+    ],
+    device: tp.Annotated[
+        tp.Optional[str], Option(help="Device to use (cuda|cpu)")
+    ] = None,
+    ds_id: tpx.Annotated[
+        str,
+        Option("--ds-id"),
+    ] = "micro-salsa",
+    k_values: tpx.Annotated[
+        list[int],
+        Option("--k-values"),
+    ] = [1, 3, 5, 10],
+    test_samples: tpx.Annotated[
+        int,
+        Option("--test-samples"),
+    ] = 1000,
+    train_samples: tpx.Annotated[
+        int,
+        Option("--train-samples"),
+    ] = 5000,
+    dist_kind: tpx.Annotated[
+        str,
+        Option("-d", "--dist-kind"),
+    ] = "euclidean",
+    seed: tpx.Annotated[
+        int,
+        Option("--seed"),
+    ] = 1234,
+    batch_size: tpx.Annotated[
+        int,
+        Option("--batch-size"),
+    ] = 50,
+) -> None:
+    from narycl.inference import load_model, calc_knn_accuracy
+    import matplotlib.pyplot as plt
+    
+    model = load_model(path, device)
+    console.print(f"Loaded model from {path}")
+    
+    results = calc_knn_accuracy(
+        model=model,
+        ds_id=ds_id,
+        k_values=k_values,
+        test_samples_num=test_samples,
+        train_samples_num=train_samples,
+        dist_kind=dist_kind,
+        seed=seed,
+        batch_size=batch_size,
+    )
+    
+    console.print("\n" + "="*50)
+    console.print("k-NN Classification Results")
+    console.print("="*50)
+    console.print(f"Dataset: {ds_id}")
+    console.print(f"Train samples: {results.train_size}")
+    console.print(f"Test samples: {results.test_size}")
+    console.print(f"Number of classes: {results.num_classes}")
+    console.print(f"Distance metric: {dist_kind}")
+    console.print("")
+    
+    console.print("Accuracy by k:")
+    for k, acc in zip(results.k_values, results.accuracies_by_k):
+        console.print(f"  k={k:2d}: {acc:.3f}")
+    
+    console.print("")
+    console.print(f"Best k: {results.k_values[results.accuracies_by_k.index(max(results.accuracies_by_k))]}")
+    console.print(f"Best accuracy: {results.accuracy:.3f}")
+    console.print(f"Precision: {results.precision:.3f}")
+    console.print(f"Recall: {results.recall:.3f}")
+    console.print(f"F1-score: {results.f1_score:.3f}")
+    
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+    
+    ax1.plot(results.k_values, results.accuracies_by_k, 'bo-', linewidth=2, markersize=8)
+    ax1.set_xlabel('k (number of neighbors)')
+    ax1.set_ylabel('Accuracy')
+    ax1.set_title('k-NN Accuracy vs k')
+    ax1.grid(True, alpha=0.3)
+    ax1.set_ylim(0, 1)
+    
+    im = ax2.imshow(results.confusion_matrix, interpolation='nearest', cmap=plt.cm.Blues)
+    ax2.set_title('Confusion Matrix')
+    ax2.set_xlabel('Predicted Label')
+    ax2.set_ylabel('True Label')
+    
+    plt.colorbar(im, ax=ax2)
+    
+    for i in range(results.confusion_matrix.shape[0]):
+        for j in range(results.confusion_matrix.shape[1]):
+            ax2.text(j, i, str(results.confusion_matrix[i, j]),
+                    ha="center", va="center", 
+                    color="white" if results.confusion_matrix[i, j] > results.confusion_matrix.max()/2 else "black")
+    
+    plt.tight_layout()
+    plt.show()
 
 @app.command()
 def mut(
