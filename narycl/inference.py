@@ -123,6 +123,7 @@ def calc_dist_ged_corr(
     maha_filter: tp.Optional[MahalanobisFilter] = None,
     verbose: bool = True,
 ) -> DistGedCorr:
+    model.eval()
     if dist_kind == "euclidean":
         dist_fn = functools.partial(torch.linalg.norm, dim=-1)
     else:

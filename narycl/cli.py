@@ -284,9 +284,17 @@ def abc_compare(
 @app.command("dist-prop-corr")
 def dist_prop_corr(
     path: tpx.Annotated[
-        Path,
-        Option(..., "-m", "--model", show_default=False),
-    ],
+        tp.Optional[Path],
+        Option("-m", "--model", show_default=False),
+    ] = None,
+    repro_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option(
+            "--repro-path",
+            show_default=False,
+            help="Path to original salsa model state dict file",
+        ),
+    ] = None,
     ecfp4: tpx.Annotated[
         bool,
         Option("--ecfp4/--no-ecfp4"),
@@ -323,12 +331,31 @@ def dist_prop_corr(
     import torch
     from narycl.inference import load_model, calc_dist_prop_corr
     from narycl.ecfp4 import Ecfp4Encoder
+    from narycl.autoenc import Autoenc
 
-    model = load_model(path, device)
-    if ecfp4:
+    model: Autoenc
+    if repro_path is not None:
+        assert not ecfp4
+        from narycl._repro import SalsaNet
+
+        state_dict = torch.load(repro_path)
+        for k in list(state_dict.keys()):
+            if k.startswith("pma.") or k.startswith("proj_net."):
+                state_dict.pop(k)
+        # SalsaNet is not an Autoenc, but it still follows the protocol
+        # Setting layer_norm_eps to 0.6 seems to have no effect
+        model = tp.cast(tp.Any, SalsaNet())
+        model.load_state_dict(state_dict)
+    elif ecfp4:
+        assert path is not None, "path is required for ecfp4"
+        model = load_model(path, device)
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.tokenizer.vocab).to(device)
+    else:
+        assert path is not None, "path is required"
+        model = load_model(path, device)
+
     corrs = calc_dist_prop_corr(
         model,
         ds_id,
@@ -356,9 +383,9 @@ def dist_prop_corr(
 @app.command("dist-ged-corr")
 def dist_ged_corr(
     path: tpx.Annotated[
-        Path,
-        Option(..., "-m", "--model", show_default=False),
-    ],
+        tp.Optional[Path],
+        Option("-m", "--model", show_default=False),
+    ] = None,
     device: tp.Annotated[
         tp.Optional[str], Option(help="Device to use (cuda|cpu)")
     ] = None,
@@ -366,6 +393,14 @@ def dist_ged_corr(
         bool,
         Option("--ecfp4/--no-ecfp4"),
     ] = False,
+    repro_path: tpx.Annotated[
+        tp.Optional[Path],
+        Option(
+            "--repro-path",
+            show_default=False,
+            help="Path to original salsa model state dict file",
+        ),
+    ] = None,
     ged_num: tpx.Annotated[
         int,
         Option("--ged-num"),
@@ -403,6 +438,7 @@ def dist_ged_corr(
     import torch
     from narycl.inference import load_model, calc_dist_ged_corr, make_dist_hists
     from narycl.ecfp4 import Ecfp4Encoder
+    from narycl.autoenc import Autoenc
     from narycl.data.mahalanobis import MahalanobisFilter
 
     # TODO: Remove serious code duplication
@@ -422,11 +458,30 @@ def dist_ged_corr(
     if not use_maha_filter:
         maha_filter = None
 
-    model = load_model(path, device)
-    if ecfp4:
+    # repro attempts to reproduce the salsa results
+    model: Autoenc
+    if repro_path is not None:
+        assert not ecfp4
+        from narycl._repro import SalsaNet
+
+        state_dict = torch.load(repro_path)
+        for k in list(state_dict.keys()):
+            if k.startswith("pma.") or k.startswith("proj_net."):
+                state_dict.pop(k)
+        # SalsaNet is not an Autoenc, but it still follows the protocol
+        # Setting layer_norm_eps to 0.6 seems to have no effect
+        model = tp.cast(tp.Any, SalsaNet())
+        model.load_state_dict(state_dict)
+    elif ecfp4:
+        assert path is not None, "path is required for ecfp4"
+        model = load_model(path, device)
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         model = Ecfp4Encoder(model.tokenizer.vocab).to(device)
+    else:
+        assert path is not None, "path is required"
+        model = load_model(path, device)
+
     data = calc_dist_ged_corr(
         model,
         ds_id,
