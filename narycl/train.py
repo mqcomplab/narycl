@@ -198,6 +198,7 @@ def save_training_result(
     model: torch.nn.Module,
     metrics: dict[str, list[float]],
     config: TrainConfig,
+    *,
     name: str,
 ) -> None:
     # TODO: Improve logging, use tensorboard / wandb, lightning, etc
