@@ -332,7 +332,8 @@ DEFAULT_DELTAPROP = {
 
 
 def make_descriptor_array(
-    smi: tp.Union[str, list[str]], descr_names: tp.Iterable[str] = DEFAULT_DELTAPROP
+    smi: tp.Union[str, tp.Iterable[str], NDArray[np.str_]],
+    descr_names: tp.Iterable[str] = DEFAULT_DELTAPROP,
 ) -> NDArray[np.float32]:
     fns = [getattr(Descriptors, d) for d in descr_names]
     if isinstance(smi, str):
