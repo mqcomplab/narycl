@@ -422,3 +422,54 @@ def parallel_nary_msd_loss(
     if divide_by_num_labels:
         loss = loss / num_labels
     return -loss
+
+def tanimoto_nary_msd_loss(
+        z: Tensor, 
+        labels: Tensor,
+        tau: float = 0.1
+)-> Tensor:
+    """A version of the nary-msd loss that uses tanimoto distance.
+
+    Args:
+        z: embeddings of N data points and F features
+        labels: tensor of N data points
+        tau: temperature
+    Returns:
+        Loss value as a scalar tensor
+    """
+    #Calculate the N-ary msd loss
+    msd_loss = parallel_nary_msd_loss(z, labels, tau)
+
+    #compute w_c^iJT for each label
+    all_labels = torch.unique(labels)
+    w_c_factor = {c.item(): compute_w_iJT(z[labels == c]) for c in all_labels}
+
+    #compute w_c,c'^iJT
+    w_cc_factor = {}
+    for c in all_labels:
+        for c_prime in all_labels:
+            if c != c_prime:
+                z_c = z[labels == c]
+                z_c_prime = z[labels == c_prime]
+                z_combined = torch.cat([z_c, z_c_prime], dim=0)
+                w_cc_factor[(c.item(), c_prime.item())] = (
+                    compute_w_iJT(z_combined) - compute_w_iJT(z_c_prime) - compute_w_iJT(z_c)
+                )
+
+    return msd_loss * (sum(w_c_factor.values()) / sum(w_cc_factor.values()))
+
+def compute_w_iJT(z: Tensor) -> Tensor:
+    """Compute the iJT factor according to the iJT(Z_iq) equation
+
+    Args:
+        z: embeddings tensor of N data points and F features
+    Returns:
+        iJT factor as a tensor
+    """
+    mean_z = z.mean(dim=0)
+    N = z.size(0)
+    
+    numerator = (0.5 * mean_z * (mean_z - 1)).sum()
+    denominator = numerator + (mean_z * (N - mean_z)).sum()
+    
+    return numerator / denominator
