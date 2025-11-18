@@ -289,15 +289,11 @@ def simple_nary_msd_loss(
         for j, b in enumerate(other_labels):
             labels_b = labels == b
             zb = z[labels_b]
-            z_ab = z[labels_a | labels_b]
+            z_ab = torch.cat((za, zb))
             denom = za.size(0) * zb.size(0) * tau
             if half_inter_msd:
-                denom = denom / 2
+                denom = denom * 2
             terms[j] = inter_msd(z_ab, za, zb, make_singletons_zero_norm) / denom
-            # TODO: There is a discrepancy between the parallel impl and the simple impl
-            # norm_msds may need a -sign either here or in the parallel impl
-            if b == a:
-                terms[j] = -1 * terms[j]
         raw_loss_term = _msd - torch.logsumexp(terms, dim=0)
         if out_weighted:
             raw_loss_term = raw_loss_term / za.size(0)
