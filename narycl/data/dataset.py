@@ -260,6 +260,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
+            "hot-salsa": "hot-salsa-10ge.tokenized.pq",
             "orig-salsa": "orig-salsa-10ge.tokenized.pq",
             "big-salsa": "big-salsa-10ge.tokenized.pq",
             "medium-salsa": "medium-salsa-10ge.tokenized.pq",  # 50%
@@ -311,20 +312,42 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
     def anchor_labels(self) -> Tensor:
         return self.labels[self.anchor_flags]
 
-    def calc_anchor_fps(self, fp_size: int = 2048, radius: int = 2) -> Tensor:
+    def calc_anchor_fps(
+        self, fp_size: int = 2048, radius: int = 2, kind: str = "ecfp4"
+    ) -> Tensor:
         if self.anchor_flags is None:
             raise ValueError("Must have anchor flags to get anchor fps")
         anchor_idxs = self.anchor_flags.nonzero().view(-1)
-        ecfp4_gen = rdFingerprintGenerator.GetMorganGenerator(
-            radius=radius, fpSize=fp_size
-        )
+        if kind == "rdkit":
+            fpg = rdFingerprintGenerator.GetRDKitFPGenerator(fpSize=fp_size)
+        elif kind == "ecfp4":
+            fpg = rdFingerprintGenerator.GetMorganGenerator(
+                radius=radius, fpSize=fp_size
+            )
         anchor_fps = torch.zeros((len(anchor_idxs), fp_size), dtype=torch.bool)
         for i, idx in enumerate(anchor_idxs):
             smi = self.tokenizer.detokenize_one(self.tokens[idx.item()])
             mol = to_mol(smi)
-            fp = ecfp4_gen.GetFingerprint(mol)
+            fp = fpg.GetFingerprint(mol)
             anchor_fps[i] = torch.tensor(fp, dtype=torch.bool)
         return anchor_fps
+
+    def calc_all_fps(
+        self, fp_size: int = 2048, radius: int = 2, kind: str = "ecfp4"
+    ) -> Tensor:
+        if kind == "rdkit":
+            fpg = rdFingerprintGenerator.GetRDKitFPGenerator(fpSize=fp_size)
+        elif kind == "ecfp4":
+            fpg = rdFingerprintGenerator.GetMorganGenerator(
+                radius=radius, fpSize=fp_size
+            )
+        all_fps = torch.zeros((len(self.tokens), fp_size), dtype=torch.bool)
+        for i, token in enumerate(self.tokens):
+            smi = self.tokenizer.detokenize_one(token)
+            mol = to_mol(smi)
+            fp = fpg.GetFingerprint(mol)
+            all_fps[i] = torch.tensor(fp, dtype=torch.bool)
+        return all_fps
 
     @property
     def vocab_len(self) -> int:
