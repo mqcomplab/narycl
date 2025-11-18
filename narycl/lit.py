@@ -563,7 +563,7 @@ def run_lit_training(
                 f" then batch_size {batch_size} must be divisible "
                 f" by samples_per_label {samples_per_label}. \n"
                 " A close batch size will be chosen instead"
-                " In this case this is {batch_size - extra}"
+                f" In this case this is {batch_size - extra}"
             )
             batch_size = batch_size - extra
         distinct_labels_per_batch = batch_size // samples_per_label
