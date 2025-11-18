@@ -52,7 +52,7 @@ class TrainConfig:
     model_dim: int = 256
     model_kind: str = "transformer"
     max_epochs: int = 400
-    batch_size: int = 154
+    batch_size: int = 198
     detect_anomaly: bool = False
     test_on_train_end: bool = True
     force_salsa_tokens: bool = False
