@@ -292,7 +292,7 @@ def simple_nary_msd_loss(
             z_ab = z[labels_a | labels_b]
             denom = za.size(0) * zb.size(0) * tau
             if half_inter_msd:
-                denom = denom / 2
+                denom = denom * 2
             terms[j] = inter_msd(z_ab, za, zb, make_singletons_zero_norm) / denom
             # TODO: There is a discrepancy between the parallel impl and the simple impl
             # norm_msds may need a -sign either here or in the parallel impl

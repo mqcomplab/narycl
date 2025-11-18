@@ -524,20 +524,23 @@ class SmilesDataset(abc.Sized):
             # Raw Test sets (de-duplicated)
             "test5k-less110-unlabeled-salsa": "test5k-less110-unlabeled-salsa.pq",
             "test5k-less110-max35heavy-unlabeled-salsa": "test5k-less110-max35heavy-unlabeled-salsa.pq",  # noqa:E501
-            # Pre-mutated test sets
-            "test5k-less110-premut-salsa": "test5k-less110-premut-salsa.pq",
-            "kat-example-premut-salsa": "kat-supermutants-parsed.csv",
+            # Pre-mutated test sets (labeled)
+            "kat-example-premut-salsa": "kat-supermutants-parsed.csv",  # noqa Yes max35 filter
+            "test5k-less110-max35heavy-premut-salsa": "test5k-less110-max35heavy-premut-salsa.pq",  # noqa Yes max35 filter
+            "test5k-less110-premut-salsa": "test5k-less110-premut-salsa.pq",  # noqa No max35 filter
             # Raw data (de-duplicated)
             "full-unlabeled-salsa": "full-unlabeled-dedup-salsa.pq",
             "less110-unlabeled-salsa": "less110-unlabeled-dedup-salsa.pq",
             "less110-max35heavy-unlabeled-salsa": "less110-max35heavy-unlabeled-dedup-salsa.pq",  # noqa:E501
+            # Best to train on these and use the max35heavy test sets (defaults)
             # Original salsa training data
-            "orig-salsa": "orig-salsa-10ge.pq",
+            "orig-salsa": "orig-salsa-10ge.pq",  # Yes max35heavy filter
+            # New narycl dataset: This was generated with the max35 filter
+            "hot-salsa": "hot-salsa-10ge.pq",  # noqa Yes max35heavy filter (similar to orig-salsa)
             # New narycl data: These were generated starting from
             # less110-unlabeled-salsa (not the max35heavy) and performing 10-graph-edit
             # mutations
             "big-salsa": "big-salsa-10ge.pq",
-            "hot-salsa": "hot-salsa-10ge.pq",
             "medium-salsa": "medium-salsa-10ge-50pct.pq",
             "small-salsa": "small-salsa-10ge-25pct.pq",
             "mini-salsa": "mini-salsa-10ge-10pct.pq",

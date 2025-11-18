@@ -1118,7 +1118,7 @@ def train(
                 " self-term, half-inter, zero-norm, out-weight, div-labels, fast-path"
             ),
         ),
-    ] = "half-inter;div-labels;self-term;fast-path",
+    ] = "half-inter;div-labels;self-term;fast-path",  # This is the most sane default
     xent: tp.Annotated[
         bool,
         Option("--xent/--no-xent", help="Toggle cross-entropy (reconstruction) loss"),
