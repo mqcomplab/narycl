@@ -40,6 +40,7 @@ from narycl.loss import (
     SupConTanimotoWeightedLoss,
     SupOneLoss,
     NaryMsdLoss,
+    NaryMsdTanimotoWeightedLoss,
     CrossEntropyFlatLoss,
 )
 from narycl.console import console
@@ -596,6 +597,16 @@ def run_lit_training(
             **config.nary_loss_options,
         )
         tags.append("narymsd-contrast")
+    elif config.contrast_kind is ContrastKind.NARYMSD_TANIW:
+        contrast_loss = NaryMsdTanimotoWeightedLoss(
+            labels=ds.anchor_labels,
+            fps=ds.calc_anchor_fps(),
+            tau=config.contrast_tau,
+            alpha=config.tanimoto_alpha,
+            penalize_high_tanimoto=config.penalize_high_tanimoto,
+            normalize=False,
+        )
+        tags.append("narytani-contrast")
     elif config.contrast_kind is ContrastKind.SUPCON_TANIW:
         contrast_loss = SupConTanimotoWeightedLoss(
             labels=ds.anchor_labels,

@@ -5,6 +5,7 @@ import pytorch_lightning
 
 from narycl.loss import (
     NaryMsdLoss,
+    NaryMsdTanimotoWeightedLoss,
     SupOneLoss,
     SupConLoss,
     supcon_cos_loss,
@@ -30,6 +31,17 @@ _parallel_nary_msd_loss = functools.partial(
     divide_by_num_labels=False,
     make_singletons_zero_norm=True,
 )
+
+
+# TODO: Just acceptance test, not confirmed to be correct
+def test_acceptance_narymsdtani() -> None:
+    labels = torch.repeat_interleave(torch.arange(5), 2)
+    fps = torch.randn((10, 1024), generator=torch.Generator().manual_seed(42)) > 0.0
+    loss = NaryMsdTanimotoWeightedLoss(labels, fps)
+
+    z = torch.randn((7, 6), generator=torch.Generator().manual_seed(42))
+    labels = torch.tensor([0, 0, 1, 1, 2, 2, 2])
+    torch.testing.assert_allclose(loss(z, labels), torch.tensor(0.08832558244466782))
 
 
 def test_reference_narymsd() -> None:
