@@ -168,73 +168,73 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
         self._alpha = alpha
         self._penalize_high_tanimoto = penalize_high_tanimoto
 
-        # Classes given by ints in labels, tensor of shape (N,)
-        # z is the latent embedding, of shape (N, F)
-
     def forward(
         self,
         z: Tensor,
         labels: Tensor,
     ) -> Tensor:
-        tau = self._tau
-        normalize = self._normalize
-        all_labels = torch.unique(labels)
-        num_labels = len(all_labels)
-        if num_labels <= 1:
-            return torch.tensor(0.0, device=z.device, dtype=z.dtype)
+        with torch.autocast(z.device.type, enabled=False):
+            tau = self._tau
+            normalize = self._normalize
+            all_labels = torch.unique(labels)
+            num_labels = len(all_labels)
+            if num_labels <= 1:
+                return torch.tensor(0.0, device=z.device, dtype=z.dtype)
 
-        z = z.unsqueeze(1)
-        if normalize:
-            z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
+            z = z.unsqueeze(1)
+            if normalize:
+                z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
 
-        label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
-        cnts = label_mask.sum(0)
-        z = z * label_mask.unsqueeze(-1)
+            label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
+            cnts = label_mask.sum(0)
+            z = z * label_mask.unsqueeze(-1)
 
-        # MSD has shape (L,) since there is one per label, all calculated in
-        msds = parallel_msd(z, cnts, False)
-        label_pairs = torch.triu_indices(
-            num_labels, num_labels, device=z.device, offset=1
-        )
-        cnts_a = cnts[label_pairs[0]]
-        cnts_b = cnts[label_pairs[1]]
-        total_za = z[:, label_pairs[0], :].sum(0)
-        total_zb = z[:, label_pairs[1], :].sum(0)
-        inter = 2 * (total_za * total_zb).sum(-1)  # shape is (LP,)
-        norm_inter = inter / cnts_a / cnts_b / tau / 2
-        # Should add penalty to norm_inter here, the penalty for all label pairs
-        # has to be calculated
+            # MSD has shape (L,) since there is one per label, all calculated in
+            msds = parallel_msd(z, cnts, False)
+            label_pairs = torch.triu_indices(
+                num_labels, num_labels, device=z.device, offset=1
+            )
+            cnts_a = cnts[label_pairs[0]]
+            cnts_b = cnts[label_pairs[1]]
+            total_za = z[:, label_pairs[0], :].sum(0)
+            total_zb = z[:, label_pairs[1], :].sum(0)
+            inter = 2 * (total_za * total_zb).sum(-1)  # shape is (LP,)
+            norm_inter = inter / cnts_a / cnts_b / tau / 2
+            # Should add penalty to norm_inter here, the penalty for all label pairs
+            # has to be calculated
 
-        label_idxs = (all_labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
-        fps = self._all_fps[label_idxs]
-        isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
-        union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
-        if self._penalize_high_tanimoto:
-            # Use tanimoto similarity as a metric
-            metric = isect / union
-        else:
-            # Use tanimoto distance as a metric
-            metric = 1.0 - (isect / union)
-        factor = self._alpha * metric.pow(self._expo) + 1.0
-        penalty = torch.log(factor).float() / tau
-        penalty = penalty[label_pairs[0], label_pairs[1]]
-        norm_inter = norm_inter + penalty
+            label_idxs = (
+                (all_labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
+            )
+            fps = self._all_fps[label_idxs]
+            isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
+            union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
+            if self._penalize_high_tanimoto:
+                # Use tanimoto similarity as a metric
+                metric = isect / union
+            else:
+                # Use tanimoto distance as a metric
+                metric = 1.0 - (isect / union)
+            factor = self._alpha * metric.pow(self._expo) + 1.0
+            penalty = torch.log(factor).float() / tau
+            penalty = penalty[label_pairs[0], label_pairs[1]]
+            norm_inter = norm_inter + penalty
 
-        # Divide by 2 to correct normalization
-        pairs_mask = (
-            all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
-        ).all(dim=1)
-        norm_inter = norm_inter.view(1, -1).repeat(pairs_mask.size(0), 1)
-        norm_inter.masked_fill_(pairs_mask, float("-inf"))
+            # Divide by 2 to correct normalization
+            pairs_mask = (
+                all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
+            ).all(dim=1)
+            norm_inter = norm_inter.view(1, -1).repeat(pairs_mask.size(0), 1)
+            norm_inter.masked_fill_(pairs_mask, float("-inf"))
 
-        # Self term added here
-        norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
-        norm_inter = torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1)
+            # Self term added here
+            norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
+            norm_inter = torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1)
 
-        loss = norm_msds - torch.logsumexp(norm_inter, dim=1)
-        loss = loss.sum()
-        loss = loss / num_labels
-        return -loss
+            loss = norm_msds - torch.logsumexp(norm_inter, dim=1)
+            loss = loss.sum()
+            loss = loss / num_labels
+            return -loss.to(z.dtype)
 
 
 # This is a variation of the supcon loss that only contrasts with respect to the
