@@ -1012,7 +1012,7 @@ def train(
     ] = 100,
     max_epochs: tp.Annotated[
         int, Option("--max-epochs", "-e", help="Maximum number of training epochs")
-    ] = 400,
+    ] = 30,
     samples_per_label: tpx.Annotated[
         tp.Optional[int],
         Option(
@@ -1043,20 +1043,20 @@ def train(
     model_kind: tp.Annotated[
         str, Option("-m", "--model", help="Type of model (gru|lstm|transformer)")
     ] = "transformer",
-    layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 2,
-    model_dim: tp.Annotated[int, Option(help="Hidden dimension size")] = 256,
+    layer_num: tp.Annotated[int, Option(help="Number of layers in the model")] = 6,
+    model_dim: tp.Annotated[int, Option(help="Hidden dimension size")] = 512,
     latent_dim: tpx.Annotated[
         int,
         Option("--latent-dim"),
     ] = DEFAULT.latent_dim,
-    upsample_dim: tp.Annotated[int, Option(help="Upsample dim (for transformers)")] = 4,
+    upsample_dim: tp.Annotated[int, Option(help="Upsample dim (for transformers)")] = 8,
     head_num: tp.Annotated[
         int, Option(help="Num. heads in model (for transformers)")
     ] = DEFAULT.head_num,
     ff_dim: tpx.Annotated[
-        tp.Optional[int],
+        int,
         Option("--ff-dim"),
-    ] = None,
+    ] = 1024,
     activation: tpx.Annotated[
         str,
         Option("--activation"),
@@ -1076,7 +1076,9 @@ def train(
     # TODO: Investigate LR warmup regimes to train transformer better (may not be
     # necessary with the default pre-LN transformer)
     lr: tp.Annotated[float, Option("-l", "--lr", help="Learning rate")] = 1e-3,
-    lr_step: tp.Annotated[int, Option(help="Step size for learning rate decay")] = 100,
+    lr_step: tp.Annotated[
+        tp.Optional[int], Option(help="Step size for learning rate decay")
+    ] = None,
     lr_factor: tp.Annotated[float, Option(help="Factor for learning rate decay")] = 0.5,
     contrast_kind: tp.Annotated[
         tp.Optional[ContrastKind],
@@ -1218,6 +1220,9 @@ def train(
 ) -> None:
     from narycl.train import run_training, save_training_result
     from narycl.lit import run_lit_training
+
+    if lr_step is None:
+        lr_step = max_epochs
 
     if cov_path is not None and cov_id:
         console.print("--cov-path and --cov-id are mutually exclusive")

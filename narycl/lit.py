@@ -555,13 +555,18 @@ def run_lit_training(
     if samples_per_label is None:
         samples_per_label = ds.sample_num_per_label
     if samples_per_label > 1:
-        if not (config.batch_size % samples_per_label == 0):
-            raise ValueError(
+        batch_size = config.batch_size
+        extra = batch_size % samples_per_label
+        if extra != 0:
+            warnings.warn(
                 "If training with a fixed sample num per label,"
-                f" then batch_size {config.batch_size} must be divisible "
-                f" by samples_per_label {samples_per_label}"
+                f" then batch_size {batch_size} must be divisible "
+                f" by samples_per_label {samples_per_label}. \n"
+                " A close batch size will be chosen instead"
+                " In this case this is {batch_size - extra}"
             )
-        distinct_labels_per_batch = config.batch_size // samples_per_label
+            batch_size = batch_size - extra
+        distinct_labels_per_batch = batch_size // samples_per_label
         dl_kwargs["batch_sampler"] = FixedSampleNumPerLabelBatchSampler(
             labels=ds.labels,
             anchor_flags=ds.anchor_flags,
