@@ -70,3 +70,4 @@ nohup.out
 .ipynb_checkpoints/
 *.ipynb
 !example_*.ipynb
+.DS_Store
