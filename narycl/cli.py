@@ -718,6 +718,10 @@ def dscreate(
         bool,
         Option("--pre-filter/--no-pre-filter"),
     ] = True,
+    cleanup: tpx.Annotated[
+        bool,
+        Option("--cleanup/--no-cleanup"),
+    ] = True,
 ) -> None:
     if in_ds_path is not None and in_ds_id:
         console.print("--ds-path and --ds-id are mutually exclusive")
@@ -764,7 +768,8 @@ def dscreate(
             cov_id=cov_id,
         )
     dsmerge(out_ds_dir=out_ds_dir, splits_dir=splits_dir)
-    shutil.rmtree(splits_dir)
+    if cleanup:
+        shutil.rmtree(splits_dir)
     console.print("Done!")
 
 
