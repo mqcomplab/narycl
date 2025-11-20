@@ -871,6 +871,18 @@ def dssplit(
         bool,
         Option("--pre-filter/--no-pre-filter"),
     ] = True,
+    max_heavy: tpx.Annotated[
+        int,
+        Option("-m", "--max-heavy"),
+    ] = 35,
+    max_len: tpx.Annotated[
+        int,
+        Option("-m", "--max-len"),
+    ] = 110,
+    keep_stereochem: tpx.Annotated[
+        bool,
+        Option("-k/-K", "--keep-stereochem/--no-keep-stereochem"),
+    ] = False,
 ) -> None:
     from narycl.data import SmilesDataset
 
@@ -886,9 +898,9 @@ def dssplit(
     else:
         ds = SmilesDataset.from_hf(in_ds_id)
     if pre_filter:
-        ds.drop_outside_len_range(1, 111)
-        ds.drop_outside_heavy_atoms_num_range(1, 36)
-        ds.canonicalize(remove_stereochemistry=True)
+        ds.drop_outside_len_range(1, max_len + 1)
+        ds.drop_outside_heavy_atoms_num_range(1, max_heavy + 1)
+        ds.canonicalize(remove_stereochemistry=not keep_stereochem)
         ds.drop_duplicates()
         ds.drop_frags()
     parts = np.array_split(ds.dataframe, splits_num)
