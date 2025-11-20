@@ -441,7 +441,9 @@ class LitAutoenc(LightningModule):
             for name, p in self.model.named_parameters():
                 nans = torch.isnan(p)
                 if nans.any():
-                    console.print(f"{name} has NaN in idxs {nans.nonzero().view(-1)}")
+                    console.print(
+                        f"{name} has NaN in idxs {nans.nonzero().reshape(-1)}"
+                    )
             self.log_dict(loss)
             raise RuntimeError("Stopping training, Loss is NaN")
         self.log_dict(loss)
