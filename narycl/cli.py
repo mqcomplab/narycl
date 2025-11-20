@@ -779,8 +779,10 @@ def dsmerge(
     size = 0
     for f in sorted(splits_dir.glob("*.pq")):
         df = SmilesDataset.from_smiles_file(f).dataframe
+        if df.empty:
+            continue
         df["labels"] = df["labels"] + size
-        size += len(np.unique(df.labels)) + 1
+        size = df["labels"].max() + 1
         dfs.append(df)
     df = pd.concat(dfs)
     ds = SmilesDataset(dataframe=df)
