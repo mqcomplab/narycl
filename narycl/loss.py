@@ -15,6 +15,10 @@ from torch.nn import CrossEntropyLoss
 from narycl.sim import Sim, CosSim, MsdSim, pairwise_cos_sim, pairwise_msd_sim
 
 
+class ContrastiveLoss(torch.nn.Module):
+    is_fingerprint_weighted: tp.ClassVar[bool] = False
+
+
 # Automatically casts to float32, and handles flattening of logits
 class CrossEntropyFlatLoss(torch.nn.Module):
     def __init__(self, pad_tkn: int = 0) -> None:
@@ -40,7 +44,7 @@ class CrossEntropyFlatLoss(torch.nn.Module):
 # In Kohlsa et. al. 2020 they use temperature = 0.1
 # SALSA uses temperature 0.7 (possibly a typo, likely to be 0.07)
 # SimCLR uses 0.07
-class SupConLoss(torch.nn.Module):
+class SupConLoss(ContrastiveLoss):
     def __init__(
         self,
         tau: float = 0.1,
@@ -73,6 +77,7 @@ class SupConTanimotoWeightedLoss(SupConLoss):
     # terms of the supcon loss
     _all_labels: Tensor
     _all_fps: Tensor
+    is_fingerprint_weighted = True
 
     def __init__(
         self,
@@ -84,6 +89,7 @@ class SupConTanimotoWeightedLoss(SupConLoss):
         penalize_high_tanimoto: bool = False,
         sim: tp.Union[str, Sim] = "cos",
         normalize: bool = True,
+        fps_are_anchors: bool = True,
     ) -> None:
         super().__init__(tau, sim, normalize)
         if not isinstance(fps, Tensor):
@@ -91,12 +97,14 @@ class SupConTanimotoWeightedLoss(SupConLoss):
         if not isinstance(labels, Tensor):
             labels = torch.tensor(list(labels), dtype=torch.long)
 
-        if len(labels) != len(fps):
-            raise ValueError("Length of labels and fingerprints must match")
+        if fps_are_anchors:
+            if len(labels) != len(fps):
+                raise ValueError(
+                    "Length of labels and fingerprints must match if using centroid fps"
+                )
         if fps.dim() != 2:
             raise ValueError("fingerprints must be a 2D tensor")
 
-        self.register_buffer("_all_labels", labels.long())
         self.register_buffer("_all_fps", fps.bool())
         self._expo = expo
         if expo <= 0.0:
@@ -105,13 +113,22 @@ class SupConTanimotoWeightedLoss(SupConLoss):
             raise ValueError("Alpha must be strict positive")
         self._alpha = alpha
         self._penalize_high_tanimoto = penalize_high_tanimoto
+        self._fps_are_anchors = fps_are_anchors
 
     # Classes given by ints in labels, tensor of shape (N,)
     # z is the latent embedding, of shape (N, F)
-    def forward(self, z: Tensor, labels: Tensor) -> Tensor:
+    def forward(
+        self, z: Tensor, labels: Tensor, dataset_idxs: Tensor | None = None
+    ) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
-            label_idxs = (labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
-            fps = self._all_fps[label_idxs]
+            if self._fps_are_anchors:
+                label_idxs = (
+                    (labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
+                )
+                fps = self._all_fps[label_idxs]
+            else:
+                assert dataset_idxs is not None, "Must use dataset idxs"
+                fps = self._all_fps[dataset_idxs]
             isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
             union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
             if self._penalize_high_tanimoto:
@@ -128,11 +145,12 @@ class SupConTanimotoWeightedLoss(SupConLoss):
             return supcon_loss(sim + penalty, labels).to(z.dtype)
 
 
-class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
+class NaryMsdTanimotoWeightedLoss(ContrastiveLoss):
     # This implements weights of the form T ** k + 1 = (1 - S) ** k + 1 for the exp
     # terms of the supcon loss
     _all_labels: Tensor
     _all_fps: Tensor
+    is_fingerprint_weighted = True
 
     def __init__(
         self,
@@ -143,6 +161,7 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
         tau: float = 0.1,
         penalize_high_tanimoto: bool = False,
         normalize: bool = True,
+        fps_are_anchors: bool = True,
     ) -> None:
         super().__init__()
         self._tau = tau
@@ -152,9 +171,11 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
             fps = torch.tensor(list(fps), dtype=torch.bool)
         if not isinstance(labels, Tensor):
             labels = torch.tensor(list(labels), dtype=torch.long)
-
-        if len(labels) != len(fps):
-            raise ValueError("Length of labels and fingerprints must match")
+        if fps_are_anchors:
+            if len(labels) != len(fps):
+                raise ValueError(
+                    "Length of labels and fingerprints must match if using centroid fps"
+                )
         if fps.dim() != 2:
             raise ValueError("fingerprints must be a 2D tensor")
 
@@ -167,11 +188,13 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
             raise ValueError("Alpha must be strict positive")
         self._alpha = alpha
         self._penalize_high_tanimoto = penalize_high_tanimoto
+        self._fps_are_anchors = fps_are_anchors
 
     def forward(
         self,
         z: Tensor,
         labels: Tensor,
+        dataset_idxs: Tensor | None = None,
     ) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
             tau = self._tau
@@ -202,11 +225,14 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
             norm_inter = inter / cnts_a / cnts_b / tau / 2
             # Should add penalty to norm_inter here, the penalty for all label pairs
             # has to be calculated
-
-            label_idxs = (
-                (all_labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
-            )
-            fps = self._all_fps[label_idxs]
+            if self._fps_are_anchors:
+                label_idxs = (
+                    (all_labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
+                )
+                fps = self._all_fps[label_idxs]
+            else:
+                assert dataset_idxs is not None, "Must use dataset idxs"
+                fps = self._all_fps[dataset_idxs]
             isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
             union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
             if self._penalize_high_tanimoto:
@@ -297,7 +323,7 @@ def supcon_loss(sim: Tensor, labels: Tensor, contrast_all: bool = True) -> Tenso
     return loss_terms[idxs[selected_anchors]].mean()
 
 
-class NaryMsdLoss(torch.nn.Module):
+class NaryMsdLoss(ContrastiveLoss):
     def __init__(
         self,
         tau: float = 0.1,

@@ -36,6 +36,7 @@ from narycl.data import (
 from narycl.data.mahalanobis import MahalanobisFilter
 from narycl.data.tokenizer import SALSA_PATTERN, COMPLETE_PATTERN
 from narycl.loss import (
+    ContrastiveLoss,
     SupConLoss,
     SupConTanimotoWeightedLoss,
     SupOneLoss,
@@ -385,7 +386,7 @@ class LitAutoenc(LightningModule):
         recon_factor: float = 1.0,
         contrast_factor: float = 1.0,
         recon_loss: tp.Optional[torch.nn.Module] = None,
-        contrast_loss: tp.Optional[torch.nn.Module] = None,
+        contrast_loss: tp.Optional[ContrastiveLoss] = None,
     ) -> None:
         super().__init__()
         if lrsched_opts is None:
@@ -414,14 +415,14 @@ class LitAutoenc(LightningModule):
 
     def training_step(
         self,
-        batch: tuple[Tensor, Tensor],
+        batch: tuple[Tensor, Tensor, Tensor],
         batch_idx: int,
     ) -> Tensor:
         # Setup teacher forcing
         forcing_percent = torch.tensor(self._forcing_percent)
         self.model.teacher_forcing_(torch.bernoulli(forcing_percent).item() == 1)
 
-        tokens, labels = batch
+        tokens, labels, dataset_idxs = batch
         if self.recon_loss is None:
             # Encoder only
             latent = self.model.encode(tokens)
@@ -430,7 +431,7 @@ class LitAutoenc(LightningModule):
             # Encoder-Decoder
             logits, latent = self.model(tokens)
 
-        loss = self.loss(logits, latent, tokens, labels)
+        loss = self.loss(logits, latent, tokens, labels, dataset_idxs)
         if torch.isnan(loss["total_loss"]):
             if wandb.run is not None:
                 wandb.alert(  # type: ignore
@@ -450,7 +451,12 @@ class LitAutoenc(LightningModule):
         return loss["total_loss"]
 
     def loss(
-        self, logits: Tensor, latent: Tensor, tokens: Tensor, labels: Tensor
+        self,
+        logits: Tensor,
+        latent: Tensor,
+        tokens: Tensor,
+        labels: Tensor,
+        dataset_idxs: Tensor,
     ) -> dict[str, Tensor]:
         # Tensors are auto-created on the correct device by lightning
         # using torch's context managers
@@ -459,7 +465,10 @@ class LitAutoenc(LightningModule):
             recon = self.recon_loss(logits, tokens)
         contrast = torch.tensor(0.0)
         if self.contrast_loss is not None:
-            contrast = self.contrast_loss(latent, labels)
+            if self.contrast_loss.is_fingerprint_weighted:
+                contrast = self.contrast_loss(latent, labels, dataset_idxs)
+            else:
+                contrast = self.contrast_loss(latent, labels)
         total = recon * self.recon_factor + contrast * self.contrast_factor
         return dict(total_loss=total, recon_loss=recon, contrast_loss=contrast)
 
@@ -585,7 +594,7 @@ def run_lit_training(
     # NOTE: Latent is already normalized inside the model, so normalize=False
     # prevents a second, redundant normalization pre-sim calculation
     if config.contrast_kind is ContrastKind.SUPCON:
-        contrast_loss: tp.Optional[torch.nn.Module] = SupConLoss(
+        contrast_loss: tp.Optional[ContrastiveLoss] = SupConLoss(
             tau=config.contrast_tau,
             normalize=False,
         )
@@ -607,21 +616,23 @@ def run_lit_training(
     elif config.contrast_kind is ContrastKind.NARYMSD_TANIW:
         contrast_loss = NaryMsdTanimotoWeightedLoss(
             labels=ds.anchor_labels,
-            fps=ds.calc_anchor_fps(),
+            fps=ds.calc_anchor_fps() if config.fps_are_anchors else ds.calc_all_fps(),
             tau=config.contrast_tau,
             alpha=config.tanimoto_alpha,
             penalize_high_tanimoto=config.penalize_high_tanimoto,
             normalize=False,
+            fps_are_anchors=config.fps_are_anchors,
         )
         tags.append("narytani-contrast")
     elif config.contrast_kind is ContrastKind.SUPCON_TANIW:
         contrast_loss = SupConTanimotoWeightedLoss(
             labels=ds.anchor_labels,
-            fps=ds.calc_anchor_fps(),
+            fps=ds.calc_anchor_fps() if config.fps_are_anchors else ds.calc_all_fps(),
             tau=config.contrast_tau,
             alpha=config.tanimoto_alpha,
             penalize_high_tanimoto=config.penalize_high_tanimoto,
             normalize=False,
+            fps_are_anchors=config.fps_are_anchors,
         )
         tags.append("suptani-contrast")
     else:

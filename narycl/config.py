@@ -36,6 +36,7 @@ class TrainConfig:
     latent_dim: int = 32
     tanimoto_alpha: float = 0.25
     penalize_high_tanimoto: bool = False
+    fps_are_anchors: bool = True
     log_step_interval: int = 100
     clip_grad_norm: bool = False
     workers: tp.Optional[int] = None

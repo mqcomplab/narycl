@@ -238,14 +238,14 @@ class FixedSampleNumPerLabelBatchSampler:
 
 # NOTE: Saves everything in RAM
 # NOTE: Tokens are int32
-class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
+class TokensDataset(Dataset[tuple[Tensor, Tensor, Tensor]]):
     def __init__(
         self,
         vocab: tp.Sequence[str],
         regex: tp.Union[str, re.Pattern[str]],
         tokens: tp.Union[list[Tensor], tuple[Tensor, ...], Tensor],
         labels: Tensor,
-        anchor_flags: tp.Optional[Tensor] = None,
+        anchor_flags: Tensor | None = None,
     ) -> None:
 
         self.tokens = tokens
@@ -430,7 +430,7 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         return len(self.tokens)
 
     # Explicit implementation of __iter__ to avoid relying on python's legacy behavior
-    def __iter__(self) -> tp.Iterator[tuple[Tensor, Tensor]]:
+    def __iter__(self) -> tp.Iterator[tuple[Tensor, Tensor, Tensor]]:
         j = 0
         while True:
             try:
@@ -439,9 +439,9 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
             except IndexError:
                 break
 
-    def __getitem__(self, idx: int) -> tuple[Tensor, Tensor]:
+    def __getitem__(self, idx: int) -> tuple[Tensor, Tensor, Tensor]:
         # This is pretty much as fast as it gets, if things are kept in RAM
-        return self.tokens[idx], self.labels[idx]
+        return self.tokens[idx], self.labels[idx], torch.tensor(idx, dtype=torch.long)
 
 
 _SPECIAL_KEYS = (
