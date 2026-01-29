@@ -260,6 +260,8 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
         hf_token: tp.Optional[str] = None,
     ) -> tpx.Self:
         fname_map = {
+            "hot-salsa-bb": "hot-salsa-bb.tokenized.pq",
+            "orig-salsa-bb": "orig-salsa-bb.tokenized.pq",
             "hot-salsa": "hot-salsa-10ge.tokenized.pq",
             "orig-salsa": "orig-salsa-10ge.tokenized.pq",
             "big-salsa": "big-salsa-10ge.tokenized.pq",

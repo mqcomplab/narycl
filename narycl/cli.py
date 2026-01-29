@@ -873,7 +873,7 @@ def dssplit(
     ] = True,
     max_heavy: tpx.Annotated[
         int,
-        Option("-m", "--max-heavy"),
+        Option("--max-heavy"),
     ] = 35,
     max_len: tpx.Annotated[
         int,
