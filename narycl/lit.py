@@ -575,6 +575,7 @@ def run_lit_training(
             distinct_labels_per_batch=distinct_labels_per_batch,
             samples_per_label=samples_per_label,
             always_include_anchor_first=config.always_include_anchor_first,
+            discard_small_classes=config.discard_small_classes,
             randomize_sampled_labels=config.randomize_sampled_labels,
         )
     else:

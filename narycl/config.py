@@ -64,6 +64,7 @@ class TrainConfig:
     lr_step: int = 100
     lr_factor: float = 0.5
     samples_per_label: tp.Optional[int] = None
+    discard_small_classes: bool = False
     always_include_anchor_first: bool = True
     randomize_sampled_labels: bool = False
     recon_kind: tp.Optional[ReconKind] = ReconKind.CROSS_ENTROPY

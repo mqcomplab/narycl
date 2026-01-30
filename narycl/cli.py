@@ -1,5 +1,6 @@
 r"""Command line interface entrypoints"""
 
+from typing import Annotated
 import shutil
 import pandas as pd
 import re
@@ -1056,6 +1057,10 @@ def train(
             help="False for exact repro of SALSA",
         ),
     ] = DEFAULT.randomize_sampled_labels,
+    discard_small_classes: Annotated[
+        bool,
+        Option("--discard-small-classes/--no-discard-small-classes"),
+    ] = False,
     batch_size: tp.Annotated[
         int, Option("-b", "--batch-size", help="Batch size for training")
     ] = DEFAULT.batch_size,
@@ -1405,6 +1410,7 @@ def train(
         samples_per_label=samples_per_label,
         always_include_anchor_first=always_include_anchor_first,
         randomize_sampled_labels=randomize_sampled_labels,
+        discard_small_classes=discard_small_classes,
         lr=lr,
         lr_step=lr_step,
         lr_factor=lr_factor,
