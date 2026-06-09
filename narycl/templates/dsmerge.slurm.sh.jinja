@@ -12,7 +12,7 @@
 
 module purge
 if [ "$USER" = ipickering ]; then
-    CONDA_LOC='/blue/roitberg/ipickering/'
+    CONDA_LOC='/blue/rmirandaquintana/ipickering/'
     eval "$("$CONDA_LOC/Conda/bin/conda" 'shell.bash' 'hook')"
     export MAMBA_EXE="$CONDA_LOC/Conda/bin/mamba";
     export MAMBA_ROOT_PREFIX="$CONDA_LOC/Conda";
