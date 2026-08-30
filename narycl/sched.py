@@ -56,7 +56,7 @@ def send_to_scheduler(
         hours=hours,
     )
     j = 0
-    input_root = Path(Path.home(), ".local", "share", "narycl", "sched-scripts")
+    input_root = Path.home() / "Sched" / "narycl"
     input_root.mkdir(exist_ok=True, parents=True)
     input_dir = input_root / f"{unique_id}_v{j}"
     while input_dir.is_dir():
@@ -88,9 +88,7 @@ class ScriptRenderer:
             lstrip_blocks=True,
         )
         if scripts_dir is None:
-            scripts_dir = Path(
-                Path.home(), ".local", "share", "narycl", "sched-scripts"
-            )
+            scripts_dir = Path.home() / "Sched" / "narycl"
         if out_ds_dir is None:
             out_ds_dir = Path(Path.home(), ".local", "share", "narycl", "created-ds")
         if tmp_dir is None:
