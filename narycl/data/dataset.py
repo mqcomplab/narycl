@@ -185,6 +185,14 @@ class FixedSampleNumPerLabelBatchSampler:
                 if len(v) < samples_per_label:
                     self._label_to_idxs_map.pop(k)
         self._all_labels = torch.unique(torch.tensor(list(self._label_to_idxs_map)))
+        if not randomize_sampled_labels and any(
+            len(idxs) > samples_per_label for idxs in self._label_to_idxs_map.values()
+        ):
+            warnings.warn(
+                "Some labels have more than samples_per_label samples, and"
+                " randomize_sampled_labels=False, so the same samples will be drawn"
+                " for each label every epoch, and the rest will never be used"
+            )
 
         if len(unique) < distinct_labels_per_batch:
             raise ValueError(
@@ -193,19 +201,23 @@ class FixedSampleNumPerLabelBatchSampler:
         self._labels_per_batch = distinct_labels_per_batch
         self._samples_per_label = samples_per_label
         # NOTE: This probably needs care if in multiprocessing / distributed ctx
-        rng = torch.Generator()
-        self._rng = rng if seed is None else rng.manual_seed(seed)
+        if seed is None:
+            seed = int(torch.randint(0, 2**62, ()).item())
+        self._rng = torch.Generator().manual_seed(seed)
 
     def __len__(self) -> int:
-        return (
-            len(self._label_to_idxs_map) + self._labels_per_batch - 1
-        ) // self._labels_per_batch
+        full_batches_num = len(self._all_labels) // self._labels_per_batch
+        remaining_labels_num = len(self._all_labels) % self._labels_per_batch
+        return full_batches_num + int(remaining_labels_num > 1)
 
     def __iter__(self) -> tp.Iterator[list[int]]:
         all_labels_perm = self._all_labels[
             torch.randperm(len(self._all_labels), generator=self._rng)
         ]
-        batches = torch.split(all_labels_perm, self._labels_per_batch)
+        batches = list(torch.split(all_labels_perm, self._labels_per_batch))
+        # A final batch with a single label can't be contrasted, so it is dropped
+        if len(batches[-1]) == 1 and self._labels_per_batch > 1:
+            batches.pop()
         for batch in batches:
             idxs = []
             for label in batch:
@@ -936,8 +948,6 @@ class SmilesDataset(abc.Sized):
         with executor as ex:
             fn = functools.partial(make_descriptor_array, descr_names=descriptors)
             futures = [ex.submit(fn, s) for s in self.smiles]
-            if isinstance(executor, ProcessPoolExecutor):
-                futures = as_completed(futures)  # type: ignore
             arrays = []
             for fut in tqdm(
                 futures, total=len(self.smiles), desc="Creating descriptors"
@@ -1107,7 +1117,7 @@ class SmilesDataset(abc.Sized):
                 anchor_flags.extend([0] * len(mutants))
                 num_mutations.append(0)
                 if supermutant_history:
-                    num_mutations.extend(list(range(1, num_muts + 1)))
+                    num_mutations.extend(list(range(1, len(mutants) + 1)))
                 else:
                     num_mutations.extend([1] * len(mutants))
                 if create_labels:
@@ -1167,7 +1177,7 @@ class SmilesDataset(abc.Sized):
                 if num_frags > 1:
                     frag.append(FragSmiles(idx=j, smiles=smi, num_frags=num_frags))
             if stereochemistry:
-                has_stereo = any(s in smi for s in (r"\\", "/", "@"))
+                has_stereo = any(s in smi for s in ("\\", "/", "@"))
                 if has_stereo:
                     stereo.append(StereoSmiles(idx=j, smiles=smi))
         if verbose:

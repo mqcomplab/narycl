@@ -401,11 +401,10 @@ def simple_nary_msd_loss(
             zb = z[labels_b]
             z_ab = z[labels_a | labels_b]
             denom = za.size(0) * zb.size(0) * tau
-            if half_inter_msd:
+            # The self-term (b == a) has no factor of 2 to correct
+            if half_inter_msd and b != a:
                 denom = denom * 2
             terms[j] = inter_msd(z_ab, za, zb, make_singletons_zero_norm) / denom
-            # TODO: There is a discrepancy between the parallel impl and the simple impl
-            # norm_msds may need a -sign either here or in the parallel impl
             if b == a:
                 terms[j] = -1 * terms[j]
         raw_loss_term = _msd - torch.logsumexp(terms, dim=0)
@@ -515,6 +514,8 @@ def parallel_nary_msd_loss(
     norm_inter = inter / cnts_a / cnts_b / tau
 
     # Divide by 2 to correct normalization
+    # NOTE: If half_inter_msd=False, cross terms are on 2x the scale of the self-term
+    # (like using tau / 2 for them), so the logits are not on a common scale
     if half_inter_msd:
         norm_inter = norm_inter / 2
     pairs_mask = (

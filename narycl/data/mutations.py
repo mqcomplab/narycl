@@ -118,6 +118,7 @@ class SmilesMutator:
                     maha_filter=maha_filter,
                     remove_stereochemistry=remove_stereochemistry,
                 )
+                supermut = gen_supermuts[0]
             if gen_supermuts[0] in supermuts:
                 retry += 1
                 continue
@@ -150,13 +151,12 @@ class SmilesMutator:
                 if allow_bailout:
                     break
                 raise MutError("Maximum number of retries reached")
-            for _ in range(num):
-                gen_supermuts, gen_maha_dists, gen_choices = self.generate_mutants(
-                    supermuts[-1],
-                    1,
-                    maha_filter=maha_filter,
-                    remove_stereochemistry=remove_stereochemistry,
-                )
+            gen_supermuts, gen_maha_dists, gen_choices = self.generate_mutants(
+                supermuts[-1],
+                1,
+                maha_filter=maha_filter,
+                remove_stereochemistry=remove_stereochemistry,
+            )
             if gen_supermuts[0] in supermuts:
                 retry += 1
                 continue

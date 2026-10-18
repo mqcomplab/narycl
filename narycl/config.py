@@ -95,7 +95,7 @@ class TrainConfig:
     maha_threshold: float = MAX_MAHA_DISTANCE
     cov_id: str = "chembl-salsa"
     cov_path: tp.Optional[str] = None
-    use_maha_filter: bool = True
+    use_maha_filter: bool = False
 
     @staticmethod
     def parse_nary_loss_options(opts: str) -> dict[str, bool]:

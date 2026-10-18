@@ -18,40 +18,19 @@ salsa_regex_parts = [
     r"\+|-|=|#|%",  # Bond type and charge (- single, = dbl, # tri, : arom, . vdw)
     r"c|n|o|p|s",  # Lowercase aromatic atoms
     r"[0-9]",  # Single-digit ring closures
-    "[FHINOS]",
+    "[FHINOPS]",
     "B[r]?",
     "C[l]?",
 ]
 
 # NOTE: < and ^ are not part of the SMILES syntax
-# NOTE: I believe non-organic elements must go in [] in SMILES. If that is the case
-# this regex should be modified accordingly
+# NOTE: In SMILES only the organic subset may appear outside [], all other elements
+# must go in []
 regex_parts = [
     r"\[PAD\]|\[BOS\]|\[EOS\]|\[UNK\]",  # Match special first, unconditionally
     # Tokens in brackets, incl. chirality with @ and @@ e.g. [Fe], [C@H]
     r"\[[^\]]+\]",
-    # Symbols (Sc, Cn, In, Sn, Ho, Co, No, Np, Ds Cs, Hs, Os not incl. to disambiguate)
-    # This has potential problems with Sc, In, Sn, Co, Cs since those could appear
-    # But that problem we can deal with in the future
-    r"A[cglmrstu]",
-    r"B[aehikr]?",
-    r"C[adeflmru]?",
-    r"D[by]?",
-    r"E[rsu]",
-    r"F[elmr]?",
-    r"G[ade]",
-    r"H[efg]?",
-    r"I[r]?",
-    r"Kr?",
-    r"L[airu]",
-    r"M[dgnot]",
-    r"N[abdehi]?",
-    r"O[g]?",
-    r"P[abdmortu]?",
-    r"R[abefghnu]",
-    r"S[begimr]?",
-    r"T[abcehilm]",
-    r"U|V|W|Xe|Yb?|Z[nr]",
+    r"Br?|Cl?|N|O|P|S|F|I",  # Organic subset
     r"c|n|o|p|s",  # Lowercase aromatic atoms
     r"\(|\)",  # Parentheses for branching
     r"\+|-|=|#|:|\.",  # Bond type and charge (- single, = dbl, # tri, : arom, . vdw)
@@ -71,7 +50,7 @@ regex_parts = [
 
 
 COMPLETE_PATTERN = re.compile("|".join(regex_parts))
-SALSA_PATTERN = re.compile("|".join(regex_parts))
+SALSA_PATTERN = re.compile("|".join(salsa_regex_parts))
 
 
 class TokensParseError(ValueError):
@@ -119,7 +98,7 @@ class Tokenizer(ABC):
         # Input token must not end with '[EOS]'. 'EOS' is automatically added
         str_tokens = self.raw_tokenize_one(smi)
         tokens = [self.inv_vocab.get(s, self.inv_vocab["[UNK]"]) for s in str_tokens]
-        if raise_if_ends_in_eos and tokens[-1] == self.inv_vocab["[EOS]"]:
+        if raise_if_ends_in_eos and tokens and tokens[-1] == self.inv_vocab["[EOS]"]:
             raise TokensParseError("Input smiles should not end with [EOS]")
         # Post-processing
         tokens.append(self.inv_vocab["[EOS]"])
@@ -163,7 +142,8 @@ class RegexTokenizer(Tokenizer):
         return self._vocab
 
     def raw_tokenize_one(self, smi: str) -> list[str]:
-        return list(self._regex.findall(smi))
+        # Unmatched chars are kept as single-char tokens, so they map to [UNK]
+        return re.findall(f"{self._regex.pattern}|.", smi)
 
     @classmethod
     def from_smiles(
@@ -171,7 +151,7 @@ class RegexTokenizer(Tokenizer):
         smiles: tp.Union[tp.Sequence[str], NDArray[np.object_]],
         regex: tp.Union[str, re.Pattern[str]] = "",
     ) -> tpx.Self:
-        return cls(cls.get_minimal_vocab(smiles), regex)
+        return cls(cls.get_minimal_vocab(smiles, regex), regex)
 
     @staticmethod
     def get_minimal_vocab(
@@ -185,7 +165,7 @@ class RegexTokenizer(Tokenizer):
             regex = re.compile(regex)
         tokens_set: set[str] = set()
         for smi in smiles:
-            tokens_set.update(list(COMPLETE_PATTERN.findall(smi)))
+            tokens_set.update(list(regex.findall(smi)))
         tokens = sorted(tokens_set)
         tokens[:0] = ["[PAD]", "[BOS]", "[EOS]", "[UNK]"]
         return tokens
@@ -206,5 +186,5 @@ class CharacterTokenizer(Tokenizer):
         return self._vocab
 
     def raw_tokenize_one(self, smi: str) -> list[str]:
-        smi.replace("Br", "R").replace("Cl", "L")
+        smi = smi.replace("Br", "R").replace("Cl", "L")
         return list(smi)

@@ -447,6 +447,7 @@ class LitAutoenc(LightningModule):
             self.log_dict(loss)
             raise RuntimeError("Stopping training, Loss is NaN")
         self.log_dict(loss)
+        self.log("epoch_total_loss", loss["total_loss"], on_step=False, on_epoch=True)
         return loss["total_loss"]
 
     def loss(
@@ -477,17 +478,13 @@ class LitAutoenc(LightningModule):
             scheduler=lrsched,
             interval="epoch",
             strict=True,
-            monitor="total_loss",
+            monitor="epoch_total_loss",
         )
         return tp.cast(
             OptimizerLRScheduler, {"optimizer": optim, "lr_scheduler": lrsched_config}
         )
 
 
-# TODO: Eliminate code duplication between lit-train and train
-# Probably a good idea to keep both files and move common functions to a central file,
-# since it is useful to have a "vanilla" training to try out if lightning breaks
-# (lightning can be opaque and has strange design decisions)
 def run_lit_training(
     config: TrainConfig,
     log_tb: bool = True,
@@ -677,7 +674,7 @@ def run_lit_training(
         save_top_k=1,
         enable_version_counter=False,
         # Specific configuration for saving the best model
-        monitor="total_loss",
+        monitor="epoch_total_loss",
         mode="min",
         save_weights_only=True,
     )

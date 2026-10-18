@@ -899,9 +899,9 @@ def dssplit(
     else:
         ds = SmilesDataset.from_hf(in_ds_id)
     if pre_filter:
+        ds.canonicalize(remove_stereochemistry=not keep_stereochem)
         ds.drop_outside_len_range(1, max_len + 1)
         ds.drop_outside_heavy_atoms_num_range(1, max_heavy + 1)
-        ds.canonicalize(remove_stereochemistry=not keep_stereochem)
         ds.drop_duplicates()
         ds.drop_frags()
     parts = np.array_split(ds.dataframe, splits_num)
@@ -1141,7 +1141,8 @@ def train(
             "--nary-opts",
             help=(
                 ";-separated list of flags. Flags can be:"
-                " self-term, half-inter, zero-norm, out-weight, div-labels, fast-path"
+                " self-term, half-inter, zero-norm, out-weight, div-labels, fast-path."
+                " The list is exhaustive: flags that are not listed are disabled"
             ),
         ),
     ] = "half-inter;div-labels;self-term;fast-path",  # This is the most sane default
@@ -1201,10 +1202,6 @@ def train(
             " Medium uses BF16 if an algorithm for fast computation is available",
         ),
     ] = None,
-    use_lightning: tpx.Annotated[
-        bool,
-        Option("--lightning/--no-lightning"),
-    ] = True,
     like_salsa: tpx.Annotated[
         bool,
         Option(
@@ -1242,7 +1239,6 @@ def train(
         Option("--use-maha-filter/--no-use-maha-filter"),
     ] = False,
 ) -> None:
-    from narycl.train import run_training, save_training_result
     from narycl.lit import run_lit_training
 
     if lr_step is None:
@@ -1428,15 +1424,4 @@ def train(
         cov_path=str(cov_path) if cov_path is not None else None,
         **nary_loss_dict,  # type: ignore
     )
-    if use_lightning:
-        run_lit_training(config, log_wandb=log_wandb, log_tb=log_tb)
-    else:
-        try:
-            result = run_training(config)
-        except KeyboardInterrupt as e:
-            console.print("Training interrupted, saving model and exiting")
-            # NOTE: This is an ugly hack for rapid iteration
-            # Get previous frame
-            _vars = e.__traceback__.tb_next.tb_frame.f_locals  # type: ignore
-            result = (_vars["model"], {"losses": _vars["losses"]}, _vars["config"])
-        save_training_result(*result, name=name)
+    run_lit_training(config, log_wandb=log_wandb, log_tb=log_tb)
