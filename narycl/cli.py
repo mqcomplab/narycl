@@ -1120,6 +1120,10 @@ def train(
         bool,
         Option("--penalize-high-tanimoto/--no-penalize-high-tanimoto"),
     ] = DEFAULT.penalize_high_tanimoto,
+    penalize_high_tanimoto_v2: tpx.Annotated[
+        bool,
+        Option("--penalize-high-tanimoto-v2/--no-penalize-high-tanimoto-v2"),
+    ] = DEFAULT.penalize_high_tanimoto_v2,
     contrast_tau: tpx.Annotated[
         float,
         Option("--tau"),
@@ -1372,6 +1376,7 @@ def train(
         dist_ged_ds_id=dist_ged_ds_id,
         dist_prop_ds_id=dist_prop_ds_id,
         penalize_high_tanimoto=penalize_high_tanimoto,
+        penalize_high_tanimoto_v2=penalize_high_tanimoto_v2,
         tanimoto_alpha=tanimoto_alpha,
         ds_vocab=ds_vocab,
         break_encoder=break_encoder,

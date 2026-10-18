@@ -324,6 +324,8 @@ class TokensDataset(Dataset[tuple[Tensor, Tensor]]):
 
     @property
     def anchor_labels(self) -> Tensor:
+        if self.anchor_flags is None:
+            raise ValueError("Must have anchor flags to get anchor labels")
         return self.labels[self.anchor_flags]
 
     def calc_anchor_fps(

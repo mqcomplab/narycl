@@ -608,7 +608,10 @@ def run_lit_training(
             fps=ds.calc_anchor_fps(),
             tau=config.contrast_tau,
             alpha=config.tanimoto_alpha,
-            penalize_high_tanimoto=config.penalize_high_tanimoto,
+            # The original penalize_high_tanimoto is correct for this loss
+            penalize_high_tanimoto=(
+                config.penalize_high_tanimoto or config.penalize_high_tanimoto_v2
+            ),
             normalize=False,
         )
         tags.append("narytani-contrast")
@@ -619,6 +622,7 @@ def run_lit_training(
             tau=config.contrast_tau,
             alpha=config.tanimoto_alpha,
             penalize_high_tanimoto=config.penalize_high_tanimoto,
+            penalize_high_tanimoto_v2=config.penalize_high_tanimoto_v2,
             normalize=False,
         )
         tags.append("suptani-contrast")
