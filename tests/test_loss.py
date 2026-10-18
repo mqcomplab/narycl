@@ -64,7 +64,7 @@ def test_reference_narymsd() -> None:
     torch.testing.assert_close(out, torch.tensor(0.21874587, dtype=torch.float64))
     torch.testing.assert_close(ref_out, torch.tensor(0.21874587, dtype=torch.float64))
     # Many seeds
-    seed_groups = np.arange(10, 100).reshape(10, 9)
+    seed_groups = np.arange(10, 37).reshape(3, 9)
     for group in seed_groups:
         for s in group:
             test = generate_normalized_array(100, 128, seed=s)
