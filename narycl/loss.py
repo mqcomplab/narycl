@@ -5,6 +5,7 @@ squared deviation. Both functional and object oriented (`torch.nn.Module`) API a
 provided.
 """
 
+import warnings
 import typing_extensions as tpx
 import typing as tp
 
@@ -84,8 +85,18 @@ class SupConTanimotoWeightedLoss(SupConLoss):
         penalize_high_tanimoto: bool = False,
         sim: tp.Union[str, Sim] = "cos",
         normalize: bool = True,
+        penalize_high_tanimoto_v2: bool = False,
     ) -> None:
         super().__init__(tau, sim, normalize)
+        if penalize_high_tanimoto and penalize_high_tanimoto_v2:
+            raise ValueError(
+                "penalize_high_tanimoto and penalize_high_tanimoto_v2 are exclusive"
+            )
+        if penalize_high_tanimoto:
+            warnings.warn(
+                "penalize_high_tanimoto is broken (it also penalizes positive pairs)"
+                " and should not be used anymore, use penalize_high_tanimoto_v2"
+            )
         if not isinstance(fps, Tensor):
             fps = torch.tensor(list(fps), dtype=torch.bool)
         if not isinstance(labels, Tensor):
@@ -105,16 +116,20 @@ class SupConTanimotoWeightedLoss(SupConLoss):
             raise ValueError("Alpha must be strict positive")
         self._alpha = alpha
         self._penalize_high_tanimoto = penalize_high_tanimoto
+        self._penalize_high_tanimoto_v2 = penalize_high_tanimoto_v2
 
     # Classes given by ints in labels, tensor of shape (N,)
     # z is the latent embedding, of shape (N, F)
     def forward(self, z: Tensor, labels: Tensor) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
-            label_idxs = (labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
+            is_known_label = labels.unsqueeze(-1) == self._all_labels
+            if not is_known_label.any(dim=1).all():
+                raise ValueError("Some labels have no anchor fingerprint")
+            label_idxs = is_known_label.long().argmax(dim=1)
             fps = self._all_fps[label_idxs]
             isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
-            union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
-            if self._penalize_high_tanimoto:
+            union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1).clamp(min=1)
+            if self._penalize_high_tanimoto or self._penalize_high_tanimoto_v2:
                 # Use tanimoto similarity as a metric
                 metric = isect / union
             else:
@@ -124,6 +139,10 @@ class SupConTanimotoWeightedLoss(SupConLoss):
             penalty = torch.log(factor).float() / self.sim.tau
             # For 0 similarity this adds a penalty of ln(alpha + 1) ~ ln(1.25) ~ 0.2
             # For 1 similarity this adds no penalty
+            if self._penalize_high_tanimoto_v2:
+                # Only negative pairs are penalized
+                same_label = labels.unsqueeze(0) == labels.unsqueeze(1)
+                penalty = penalty.masked_fill(same_label, 0.0)
             sim = self.sim(z.float())
             return supcon_loss(sim + penalty, labels).to(z.dtype)
 
@@ -203,12 +222,13 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
             # Should add penalty to norm_inter here, the penalty for all label pairs
             # has to be calculated
 
-            label_idxs = (
-                (all_labels.unsqueeze(-1) == self._all_labels).long().argmax(dim=1)
-            )
+            is_known_label = all_labels.unsqueeze(-1) == self._all_labels
+            if not is_known_label.any(dim=1).all():
+                raise ValueError("Some labels have no anchor fingerprint")
+            label_idxs = is_known_label.long().argmax(dim=1)
             fps = self._all_fps[label_idxs]
             isect = (fps.unsqueeze(0) & fps.unsqueeze(1)).sum(-1)
-            union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1)
+            union = (fps.unsqueeze(0) | fps.unsqueeze(1)).sum(-1).clamp(min=1)
             if self._penalize_high_tanimoto:
                 # Use tanimoto similarity as a metric
                 metric = isect / union
@@ -401,11 +421,10 @@ def simple_nary_msd_loss(
             zb = z[labels_b]
             z_ab = z[labels_a | labels_b]
             denom = za.size(0) * zb.size(0) * tau
-            if half_inter_msd:
+            # The self-term (b == a) has no factor of 2 to correct
+            if half_inter_msd and b != a:
                 denom = denom * 2
             terms[j] = inter_msd(z_ab, za, zb, make_singletons_zero_norm) / denom
-            # TODO: There is a discrepancy between the parallel impl and the simple impl
-            # norm_msds may need a -sign either here or in the parallel impl
             if b == a:
                 terms[j] = -1 * terms[j]
         raw_loss_term = _msd - torch.logsumexp(terms, dim=0)
@@ -515,6 +534,8 @@ def parallel_nary_msd_loss(
     norm_inter = inter / cnts_a / cnts_b / tau
 
     # Divide by 2 to correct normalization
+    # NOTE: If half_inter_msd=False, cross terms are on 2x the scale of the self-term
+    # (like using tau / 2 for them), so the logits are not on a common scale
     if half_inter_msd:
         norm_inter = norm_inter / 2
     pairs_mask = (

@@ -47,8 +47,10 @@ class RnnAutoenc(Autoenc):
         layer_num: int = 2,
         kind: str = "lstm",
         autoreg: bool = True,
+        normalize_eps: float = 1.0e-12,
     ) -> None:
         super().__init__(vocab, regex)
+        self._normalize_eps = normalize_eps
         # NOTE: Makes no sense to use a model trained autoreg in a non-autoreg manner
         # during eval, and vice-versa
         self._autoreg = autoreg
@@ -81,6 +83,7 @@ class RnnAutoenc(Autoenc):
             embed_dim=config.model_dim,
             hidden_dim=config.model_dim,
             kind=config.model_kind,
+            normalize_eps=config.normalize_eps,
         )
 
     @property
@@ -90,7 +93,6 @@ class RnnAutoenc(Autoenc):
     def embed_tokens(self, tkns: Tensor) -> Tensor:
         return self._embedder(tkns)
 
-    # TODO: Padding is incorrectly handled here
     def encode_embeddings_to_memory(
         self, x: Tensor, pad_mask: tp.Optional[Tensor] = None
     ) -> Tensor:
@@ -99,11 +101,19 @@ class RnnAutoenc(Autoenc):
     def bottleneck(
         self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
     ) -> Tensor:
-        return self._project_to_latent(memory[:, -1, :])
+        # Memory at the last non-pad token, which doesn't depend on the padding
+        if pad_mask is None:
+            last_memory = memory[:, -1, :]
+        else:
+            last_idxs = (~pad_mask).sum(-1) - 1
+            batch_idxs = torch.arange(memory.size(0), device=memory.device)
+            last_memory = memory[batch_idxs, last_idxs, :]
+        z = self._project_to_latent(last_memory)
+        return torch.nn.functional.normalize(z, p=2.0, dim=-1, eps=self._normalize_eps)
 
     def decode_latent_to_logits(self, z: Tensor, tkns: Tensor) -> Tensor:
         if self._autoreg:
-            return self._autoregressive_decoding(z, tkns, probabilistic=False)
+            return self._autoregressive_decoding(z, tkns, probabilistic=False)[0]
         return self._simple_decoding(z, tkns)
 
     def _simple_decoding(self, z: Tensor, tkns: Tensor) -> Tensor:
@@ -119,7 +129,8 @@ class RnnAutoenc(Autoenc):
         tkns: Tensor,
         probabilistic: bool = False,
         temperature: float = 1.0,
-    ) -> Tensor:
+    ) -> tuple[Tensor, Tensor]:
+        # Returns the logits, and the tokens fed back to the decoder at each step
         hid = self._memory_from_latent(z)
         # Add extra dimension at the start, to represent number of layers in decoder
         hid = hid.unsqueeze(0).repeat(self._decoder.num_layers, 1, 1)
@@ -130,6 +141,7 @@ class RnnAutoenc(Autoenc):
         logits_shape = (z.size(0), tkns.size(1), self._to_logits.out_features)
         logits = z.new_full(logits_shape, fill_value=self._pad_tkn)
         pred_tkns = tkns.new_full((z.size(0),), fill_value=self._bos_tkn)
+        out_tkns = tkns.new_full((z.size(0), tkns.size(1)), fill_value=self._pad_tkn)
         # This implementation does *not* stop after EOS during *training*, since
         # it may be useful to learn even if the network has wrongly pred. EOS
         for j in range(tkns.size(1)):
@@ -143,11 +155,12 @@ class RnnAutoenc(Autoenc):
                 # Probabilistic decoding is not used during training
                 if probabilistic:
                     # Probabilistic sampling
-                    probs = torch.softmax(logits / temperature, dim=-1)
-                    pred_tkns = torch.multinomial(probs, 1)
+                    probs = torch.softmax(logits[:, j, :] / temperature, dim=-1)
+                    pred_tkns = torch.multinomial(probs, 1).squeeze(1)
                 else:
                     pred_tkns = logits[:, j, :].argmax(-1)
-        return logits
+            out_tkns[:, j] = pred_tkns
+        return logits, out_tkns
 
     # NOTE: If eos is not predicted then this decodes until tgt_len and stops
     def decode(
@@ -176,17 +189,17 @@ class RnnAutoenc(Autoenc):
             raise RuntimeError("Can't generate sequence if teacher forcing is True")
         dummy_tkns = z.new_empty((0, tgt_len), dtype=torch.int32)
         if self._autoreg:
-            logits = self._autoregressive_decoding(
+            _, tkns = self._autoregressive_decoding(
                 z, dummy_tkns, probabilistic=strat == "sample", temperature=temperature
             )
         else:
             if strat == "sample":
                 raise ValueError("'sample' not implemented for non-autoreg decoding")
-            logits = self._simple_decoding(z, dummy_tkns)
+            tkns = self._simple_decoding(z, dummy_tkns).argmax(-1)
 
         # Reset teacher forcing state
         self.teacher_forcing_(saved_teacher_forcing)
-        tkns = logits.squeeze(0).argmax(-1)  # output is 1D tensor
+        tkns = tkns.squeeze(0)  # output is 1D tensor
         eos_positions = (tkns == self._eos_tkn).nonzero().view(-1)
         if eos_positions.size(0):
             return tkns[: eos_positions[0] + 1]

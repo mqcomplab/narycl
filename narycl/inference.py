@@ -123,6 +123,7 @@ def calc_dist_ged_corr(
     maha_filter: tp.Optional[MahalanobisFilter] = None,
     verbose: bool = True,
 ) -> DistGedCorr:
+    _saved_training = model.training
     model.eval()
     if dist_kind == "euclidean":
         dist_fn = functools.partial(torch.linalg.norm, dim=-1)
@@ -167,7 +168,7 @@ def calc_dist_ged_corr(
                 assert mutator is not None  # mypy
                 assert ged_num is not None  # mypy
                 anchor_smi, mut_smis, geds = _supermut_smiles_from_anchor(
-                    mutator, src[1], ged_num, maha_filter, permissive
+                    mutator, src, ged_num, maha_filter, permissive
                 )
                 if not mut_smis:
                     skipped_num += 1
@@ -180,6 +181,7 @@ def calc_dist_ged_corr(
             all_dists.append(dists)
         if skipped_num > 0 and verbose:
             console.print(f"Skipped {skipped_num} smiles due to mutation errors")
+    model.train(_saved_training)
     dists_arr = np.stack(all_dists)
     # Calculate average correlations over all smiles
     # Corr of things that are "all equal" is nan, so use nanmean and nanstd to avoid

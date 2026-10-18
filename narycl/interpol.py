@@ -157,7 +157,7 @@ class Ecfp4TanimotoCalculator:
                 dist_0_mid = self.distance(fp0, smi_mid)
                 dist_1_mid = self.distance(fp1, smi_mid)
                 is_invalid = True
-            if not smi_mid:
+            elif not smi_mid:
                 invalid_num += 1
                 if discard_invalid_midpoints:
                     continue

@@ -36,6 +36,7 @@ class TrainConfig:
     latent_dim: int = 32
     tanimoto_alpha: float = 0.25
     penalize_high_tanimoto: bool = False
+    penalize_high_tanimoto_v2: bool = False
     log_step_interval: int = 100
     clip_grad_norm: bool = False
     workers: tp.Optional[int] = None
@@ -95,7 +96,7 @@ class TrainConfig:
     maha_threshold: float = MAX_MAHA_DISTANCE
     cov_id: str = "chembl-salsa"
     cov_path: tp.Optional[str] = None
-    use_maha_filter: bool = True
+    use_maha_filter: bool = False
 
     @staticmethod
     def parse_nary_loss_options(opts: str) -> dict[str, bool]:
@@ -164,6 +165,8 @@ class TrainConfig:
             dict_.pop("use_salsa_tokenizer", "")
             if dict_.get("contrast_kind", None) is not None:
                 dict_["contrast_kind"] = ContrastKind(dict_["contrast_kind"])
+            if dict_.get("contrast_kind", None) is ContrastKind.NONE:
+                dict_["contrast_kind"] = None
             if dict_.get("recon_kind", None) is not None:
                 dict_["recon_kind"] = ReconKind(dict_["recon_kind"])
         return cls(**dict_)

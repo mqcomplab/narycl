@@ -4,8 +4,7 @@ __pycache__/
 
 *.csv
 *.smi
-!resources/*.csv
-!resources/*.smi
+!tests/*.csv
 
 # Setuptools-scm file
 _version.py

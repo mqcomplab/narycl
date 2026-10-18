@@ -58,7 +58,7 @@ class MahalanobisFilter:
         df = pd.read_parquet(path)
         # NOTE: Covariance matrix for these datasets is ill-conditioned, using shrunk
         # covariance improves numerical stability of inversion
-        return cls(cls._invert(df.values), df.columns.tolist(), max_distance)
+        return cls(cls._invert(df), df.columns.tolist(), max_distance)
 
     def descriptor_vector(
         self, molec_or_smi: tp.Union[Mol, str]
