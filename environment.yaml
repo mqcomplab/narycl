@@ -17,6 +17,7 @@ dependencies:
   - mypy  # Type checker
   # Non automatic CI
   - pytest  # Python testing framework
+  - pytest-cov  # Test coverage reports
   - cruft # Keep up with cookiecutter updates
   # CLI
   - typer  # Handy cli library with support for type checking

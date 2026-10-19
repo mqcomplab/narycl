@@ -5,12 +5,11 @@ from torch import Tensor
 from rdkit.Chem import rdFingerprintGenerator
 
 from narycl.autoenc import Autoenc
-from narycl.utils import to_mol
+from narycl.utils import to_mol, remove_padding
 
 
 # NOTE: Can only encode to latent, decoding should raise, so it is not implemented
 # NOTE: Not torchscriptable
-# TODO:: Padding may be wrong here
 class Ecfp4Encoder(Autoenc):
 
     _dummy: Tensor
@@ -49,9 +48,8 @@ class Ecfp4Encoder(Autoenc):
     def bottleneck(
         self, memory: Tensor, pad_mask: tp.Optional[Tensor] = None
     ) -> Tensor:
-        smiles = self.tokenizer.detokenize(
-            [mem for mem in memory.squeeze(-1).int().cpu()]
-        )
+        tkns = memory.squeeze(-1).int().cpu()
+        smiles = self.tokenizer.detokenize(remove_padding(tkns, self.pad_tkn))
         fps = memory.new_empty((memory.size(0), self.latent_dim))
         for i, smi in enumerate(smiles):
             # By default rdkit returns arrays of dtype u8

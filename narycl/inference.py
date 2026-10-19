@@ -196,7 +196,7 @@ def calc_dist_ged_corr(
 def make_dist_hists(
     dists: NDArray[np.float32], dist_kind: str = "euclidean"
 ) -> tuple[plt.Figure, list[plt.Axes]]:
-    cmap = plt.cm.get_cmap("viridis")
+    cmap = plt.get_cmap("viridis")
     fig, axs = plt.subplots(2, 3, sharex=True, sharey=True)
     axs = axs.ravel()
     for j in range(dists.shape[1]):
@@ -234,7 +234,8 @@ def calc_dist_prop_corr(
     device = model.device
     ds = SmilesDataset.from_hf(ds_id).sample_num(smiles_num * repeats, seed)
     corrs: dict[str, list[float]] = {k: [] for i, k in enumerate(prop_names)}
-    dfs = np.array_split(ds.dataframe, indices_or_sections=repeats)
+    parts_idxs = np.array_split(np.arange(len(ds)), repeats)
+    dfs = [ds.dataframe.iloc[idxs] for idxs in parts_idxs]
     with torch.inference_mode():
         for j, df in enumerate(dfs):
             props = torch.zeros((smiles_num, prop_num), device=device)

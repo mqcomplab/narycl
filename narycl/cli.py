@@ -268,8 +268,8 @@ def abc_compare(
         ):
             if num >= limit:
                 break
-            smiles_a, smiles_b = ds.smiles[ds.labels == pair[0]][:2]
-            smiles_c = ds.smiles[ds.labels == pair[1]][0]
+            smiles_a, smiles_b = ds.smiles[ds.labels == pair[0].item()][:2]
+            smiles_c = ds.smiles[ds.labels == pair[1].item()][0]
             z = model.encode_smiles([smiles_a, smiles_b, smiles_c])
             za, zb, zc = z.unbind(0)
             dist_ab, dist_ac, dist_bc = torch.linalg.norm(
@@ -522,7 +522,7 @@ def mut(
         SamplingSpec,
     )
 
-    mut_kind = Mut(kind)
+    mut_kind = Mut(kind) if kind is not None else None
 
     if elements is not None:
         specs = {k: v for k, v in DEFAULT_SAMPLING_SPECS.items() if k in elements}
@@ -904,10 +904,9 @@ def dssplit(
         ds.drop_outside_heavy_atoms_num_range(1, max_heavy + 1)
         ds.drop_duplicates()
         ds.drop_frags()
-    parts = np.array_split(ds.dataframe, splits_num)
-    for j, df in enumerate(parts):
-        assert isinstance(df, pd.DataFrame)  # mypy
-        df.reset_index(drop=True, inplace=True)
+    parts_idxs = np.array_split(np.arange(len(ds)), splits_num)
+    for j, idxs in enumerate(parts_idxs):
+        df = ds.dataframe.iloc[idxs].reset_index(drop=True)
         df.to_parquet(splits_dir / f"{str(j).zfill(3)}.pq")
 
 

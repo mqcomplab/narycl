@@ -1,5 +1,6 @@
 import numpy as np
 import functools
+import pytest
 import torch
 import pytorch_lightning
 
@@ -11,6 +12,10 @@ from narycl.loss import (
     supcon_cos_loss,
     simple_nary_msd_loss,
     parallel_nary_msd_loss,
+    lean_parallel_nary_msd_loss,
+    supcon_msd_loss,
+    SupConTanimotoWeightedLoss,
+    CrossEntropyFlatLoss,
 )
 from reference_losses import _RefSupConLoss, _AltRefSupConLoss
 from rmq_reference_narymsd_loss import generate_normalized_array, msd_loss
@@ -290,3 +295,67 @@ def test_msd_handwritten() -> None:
     loss2 = _parallel_nary_msd_loss(z, labels, tau=1.0)
     torch.testing.assert_close(loss1.item(), 0.4)
     torch.testing.assert_close(loss1, loss2)
+
+
+# NOTE: AI written test
+def test_simple_and_parallel_nary_agree() -> None:
+    z = torch.nn.functional.normalize(torch.randn(12, 8, dtype=torch.float64), dim=-1)
+    labels = torch.tensor([0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4])
+    for self_term in (False, True):
+        for half in (False, True):
+            kwargs = dict(add_self_term=self_term, half_inter_msd=half, normalize=False)
+            simple = simple_nary_msd_loss(z, labels, **kwargs)  # type: ignore
+            parallel = parallel_nary_msd_loss(z, labels, **kwargs)  # type: ignore
+            torch.testing.assert_close(simple, parallel)
+
+
+# NOTE: AI written test
+def test_lean_parallel_nary_matches_fast_variant_options() -> None:
+    z = torch.nn.functional.normalize(torch.randn(9, 4), dim=-1)
+    labels = torch.tensor([0, 0, 0, 1, 1, 1, 2, 2, 2])
+    lean = lean_parallel_nary_msd_loss(z, labels, normalize=False)
+    fast = NaryMsdLoss.fast_variant()
+    torch.testing.assert_close(lean, fast(z, labels))
+
+
+# NOTE: AI written test
+def test_supcon_tanimoto_penalties() -> None:
+    fps = torch.rand((4, 64), generator=torch.Generator().manual_seed(0)) > 0.5
+    z = torch.nn.functional.normalize(torch.randn(8, 16), dim=-1)
+    labels = torch.tensor([0, 0, 1, 1, 2, 2, 3, 3])
+    all_labels = torch.arange(4)
+    with pytest.warns(UserWarning):
+        v1 = SupConTanimotoWeightedLoss(all_labels, fps, penalize_high_tanimoto=True)
+    v2 = SupConTanimotoWeightedLoss(all_labels, fps, penalize_high_tanimoto_v2=True)
+    # With a single positive pair per label v2 only changes the negatives, so it
+    # differs from v1, which also changes the positives
+    assert not torch.isclose(v1(z, labels), v2(z, labels))
+    with pytest.raises(ValueError):
+        SupConTanimotoWeightedLoss(
+            all_labels, fps, penalize_high_tanimoto=True, penalize_high_tanimoto_v2=True
+        )
+    with pytest.raises(ValueError):
+        SupConTanimotoWeightedLoss(all_labels[:3], fps[:3])(z, labels)
+    empty_fps = torch.zeros((4, 64), dtype=torch.bool)
+    loss = SupConTanimotoWeightedLoss(all_labels, empty_fps)(z, labels)
+    assert torch.isfinite(loss)
+
+
+# NOTE: AI written test
+def test_cross_entropy_ignores_padding() -> None:
+    logits = torch.randn(2, 3, 5)
+    tokens = torch.tensor([[1, 2, 0], [3, 0, 0]])
+    loss_fn = CrossEntropyFlatLoss(pad_tkn=0)
+    changed_logits = logits.clone()
+    changed_logits[1, 1:] = 100.0
+    torch.testing.assert_close(loss_fn(logits, tokens), loss_fn(changed_logits, tokens))
+
+
+# NOTE: AI written test
+def test_supcon_variants_run() -> None:
+    z = torch.nn.functional.normalize(torch.randn(6, 4), dim=-1)
+    labels = torch.tensor([0, 0, 1, 1, 2, 2])
+    assert torch.isfinite(supcon_msd_loss(z, labels))
+    assert torch.isfinite(SupConLoss(sim="msd")(z, labels))
+    with pytest.raises(ValueError):
+        NaryMsdLoss(strat="other")(z, labels)

@@ -279,7 +279,7 @@ class TransformerAutoenc(Autoenc):
                 probs = torch.softmax(logits / temperature, dim=-1)
                 next_tkn = torch.multinomial(probs, 1).view(1, 1)
             elif strat == "topp":
-                probs = torch.softmax(logits / temperature, dim=-1)
+                probs = torch.softmax(logits / temperature, dim=-1).squeeze(0)
                 sort_probs, sort_idxs = torch.sort(probs, stable=True, descending=True)
                 cumsum_probs = torch.cumsum(sort_probs, dim=0)
                 # +1 is required here, since this selects until right before the topp
