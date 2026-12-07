@@ -130,7 +130,6 @@ class TrainConfig:
             "divide_by_num_labels": self.nary_divide_by_num_labels,
             "out_weighted": self.nary_out_weighted,
             "half_inter_msd": self.nary_half_inter_msd,
-            "allow_fast_path": self.nary_allow_fast_path,
         }
 
     @property
