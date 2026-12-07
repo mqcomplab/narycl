@@ -194,31 +194,16 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
     ) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
             tau = self._tau
-            normalize = self._normalize
-            all_labels = torch.unique(labels)
+            all_labels, sums, cnts = _group_sums(z, labels, self._normalize)
             num_labels = len(all_labels)
             if num_labels <= 1:
                 return torch.tensor(0.0, device=z.device, dtype=z.dtype)
 
-            z = z.unsqueeze(1)
-            if normalize:
-                z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
-
-            label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
-            cnts = label_mask.sum(0)
-            z = z * label_mask.unsqueeze(-1)
-
             # MSD has shape (L,) since there is one per label, all calculated in
-            msds = parallel_msd(z, cnts, False)
-            label_pairs = torch.triu_indices(
-                num_labels, num_labels, device=z.device, offset=1
-            )
-            cnts_a = cnts[label_pairs[0]]
-            cnts_b = cnts[label_pairs[1]]
-            total_za = z[:, label_pairs[0], :].sum(0)
-            total_zb = z[:, label_pairs[1], :].sum(0)
-            inter = 2 * (total_za * total_zb).sum(-1)  # shape is (LP,)
-            norm_inter = inter / cnts_a / cnts_b / tau / 2
+            msds = sums.square().sum(-1)
+            inter = 2 * (sums @ sums.T)  # shape is (L, L)
+            # Divide by 2 to correct normalization
+            norm_inter = inter / (cnts[:, None] * cnts[None, :]) / tau / 2
             # Should add penalty to norm_inter here, the penalty for all label pairs
             # has to be calculated
 
@@ -237,18 +222,12 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
                 metric = 1.0 - (isect / union)
             factor = self._alpha * metric.pow(self._expo) + 1.0
             penalty = torch.log(factor).float() / tau
-            penalty = penalty[label_pairs[0], label_pairs[1]]
             norm_inter = norm_inter + penalty
-
-            # Divide by 2 to correct normalization
-            pairs_mask = (
-                all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
-            ).all(dim=1)
-            norm_inter = norm_inter.view(1, -1).repeat(pairs_mask.size(0), 1)
-            norm_inter.masked_fill_(pairs_mask, float("-inf"))
+            is_self = torch.eye(num_labels, dtype=torch.bool, device=z.device)
+            norm_inter = norm_inter.masked_fill(is_self, float("-inf"))
 
             # Self term added here
-            norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
+            norm_msds = msds / cnts.pow(2) / tau
             norm_inter = torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1)
 
             loss = norm_msds - torch.logsumexp(norm_inter, dim=1)
@@ -327,7 +306,6 @@ class NaryMsdLoss(torch.nn.Module):
         divide_by_num_labels: bool = False,
         out_weighted: bool = True,
         half_inter_msd: bool = True,
-        allow_fast_path: bool = False,
         normalize: bool = True,
     ) -> None:
         super().__init__()
@@ -340,14 +318,12 @@ class NaryMsdLoss(torch.nn.Module):
         self._out_weighted = out_weighted
         self._divide_by_num_labels = divide_by_num_labels
         self._half_inter_msd = half_inter_msd
-        self._allow_fast_path = allow_fast_path
 
     @classmethod
     def fast_variant(cls) -> tpx.Self:
         # Fast variant of the loss, with different defaults
         return cls(
             strat="parallel",
-            allow_fast_path=True,
             make_singletons_zero_norm=False,
             divide_by_num_labels=True,
             add_self_term=True,
@@ -378,7 +354,6 @@ class NaryMsdLoss(torch.nn.Module):
                     self._divide_by_num_labels,
                     self._out_weighted,
                     self._half_inter_msd,
-                    self._allow_fast_path,
                     self._normalize,
                 ).to(z.dtype)
             raise ValueError("Unknown Startegy, must be one of 'simple|parallel'")
@@ -462,33 +437,27 @@ def _alt_inter_msd(z0: Tensor, z1: Tensor) -> Tensor:
     return 2 * (z0.sum(0) * z1.sum(0)).sum()
 
 
-# Calculate the average msd of a batch, input has shape (N, F)
-# Unnormalized
-def parallel_msd(
-    z: Tensor, label_counts: Tensor, make_singletons_zero_norm: bool = True
-) -> Tensor:
-    # Note that this is correct even if there are padding zeros
-    # and even if there are 0 of some label
-    out = z.sum(0).pow(2).sum(-1)
-    if make_singletons_zero_norm:
-        out.masked_fill_(label_counts == 1, 0.0)
-    return out
+# Returns the sorted unique labels, the (G, F) sums of the (optionally normalized)
+# embeddings of each label, and the (G,) number of embeddings of each label
+def _group_sums(
+    z: Tensor, labels: Tensor, normalize: bool
+) -> tuple[Tensor, Tensor, Tensor]:
+    all_labels, label_idxs = torch.unique(labels, return_inverse=True)
+    num_labels = len(all_labels)
+    if normalize:
+        z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
+    sums = z.new_zeros((num_labels, z.size(-1))).index_add_(0, label_idxs, z)
+    cnts = torch.bincount(label_idxs, minlength=num_labels)
+    return all_labels, sums, cnts
 
 
 # Parallel N-ary
 #
-# TODO: In *some cases* (large num of classes in a batch) this implementation is very
-# memory hungry and slower than a naive for-loop. Investigate ways to improve it,
-# performance cliffs, scaling, etc.
-#
 # Parallelized impl of the msd-contrastive loss
-# Loss vectorization should act on "batches of groups", so that the input shape
-# is (B G F), where G is a padded "max number of elements" in each group
+# Cost is O(B F) to build the group sums plus O(G^2 F) for the (G, G) group scores
 #
 # Variation with different normalization, includes msd as last term and does *not* use
 # weights
-
-
 def parallel_nary_msd_loss(
     z: Tensor,
     labels: Tensor,
@@ -498,57 +467,37 @@ def parallel_nary_msd_loss(
     divide_by_num_labels: bool = False,
     out_weighted: bool = True,
     half_inter_msd: bool = True,
-    allow_fast_path: bool = False,
     normalize: bool = True,
 ) -> Tensor:
     # make_singletons_zero_norm=False (=1 for singletons) works better it seems
-    all_labels = torch.unique(labels)
+    all_labels, sums, cnts = _group_sums(z, labels, normalize)
     num_labels = len(all_labels)
     if num_labels <= 1:
         return torch.tensor(0.0, device=z.device, dtype=z.dtype)
 
-    z = z.unsqueeze(1)
-    if normalize:
-        z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
-
-    label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
-    cnts = label_mask.sum(0)
-    z = z * label_mask.unsqueeze(-1)
-
     # MSD has shape (L,) since there is one per label, all calculated in parallel
-    msds = parallel_msd(z, cnts, make_singletons_zero_norm)
-    label_pairs = torch.triu_indices(num_labels, num_labels, device=z.device, offset=1)
-    cnts_a = cnts[label_pairs[0]]
-    cnts_b = cnts[label_pairs[1]]
-    if (not make_singletons_zero_norm) and allow_fast_path:
-        # TODO: Untested
-        # This alternate path is faster, but it gives different results if
-        # make_singletons_zero_norm=True
-        total_za = z[:, label_pairs[0], :].sum(0)
-        total_zb = z[:, label_pairs[1], :].sum(0)
-        inter = 2 * (total_za * total_zb).sum(-1)
-    else:
-        z_ab = z[:, label_pairs[0], :] + z[:, label_pairs[1], :]
-        msd_ab = parallel_msd(z_ab, cnts_a + cnts_b, make_singletons_zero_norm)
-        inter = msd_ab - msds[label_pairs[0]] - msds[label_pairs[1]]
-    norm_inter = inter / cnts_a / cnts_b / tau
+    msds = sums.square().sum(-1)
+    inter = 2 * (sums @ sums.T)
+    if make_singletons_zero_norm:
+        # The pair msd keeps |S_a|^2 that the zeroed singleton msd no longer cancels
+        singleton_msds = msds * (cnts == 1)
+        inter = inter + singleton_msds[:, None] + singleton_msds[None, :]
+        msds = msds.masked_fill(cnts == 1, 0.0)
+    norm_inter = inter / (cnts[:, None] * cnts[None, :]) / tau
 
     # Divide by 2 to correct normalization
     # NOTE: If half_inter_msd=False, cross terms are on 2x the scale of the self-term
     # (like using tau / 2 for them), so the logits are not on a common scale
     if half_inter_msd:
         norm_inter = norm_inter / 2
-    pairs_mask = (
-        all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
-    ).all(dim=1)
-    norm_inter = norm_inter.view(1, -1).repeat(pairs_mask.size(0), 1)
-    norm_inter.masked_fill_(pairs_mask, float("-inf"))
-    norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
+    is_self = torch.eye(num_labels, dtype=torch.bool, device=z.device)
+    norm_inter = norm_inter.masked_fill(is_self, float("-inf"))
+    norm_msds = msds / cnts.pow(2) / tau
     if add_self_term:
         norm_inter = torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1)
     loss = norm_msds - torch.logsumexp(norm_inter, dim=1)
     if out_weighted:
-        loss = loss / cnts.clamp(min=1)
+        loss = loss / cnts
     loss = loss.sum()
     if divide_by_num_labels:
         loss = loss / num_labels
@@ -561,38 +510,14 @@ def lean_parallel_nary_msd_loss(
     tau: float = 0.1,
     normalize: bool = True,
 ) -> Tensor:
-    all_labels = torch.unique(labels)
+    all_labels, sums, cnts = _group_sums(z, labels, normalize)
     num_labels = len(all_labels)
     if num_labels <= 1:
         return torch.tensor(0.0, device=z.device, dtype=z.dtype)
 
-    z = z.unsqueeze(1)
-    if normalize:
-        z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
-
-    label_mask = labels.unsqueeze(-1) == all_labels.unsqueeze(0)
-    cnts = label_mask.sum(0)
-    z = z * label_mask.unsqueeze(-1)
-
-    # MSD has shape (L,) since there is one per label, all calculated in parallel
-    msds = parallel_msd(z, cnts, False)
-    label_pairs = torch.triu_indices(num_labels, num_labels, device=z.device, offset=1)
-    cnts_a = cnts[label_pairs[0]]
-    cnts_b = cnts[label_pairs[1]]
-    total_za = z[:, label_pairs[0], :].sum(0)
-    total_zb = z[:, label_pairs[1], :].sum(0)
-    inter = 2 * (total_za * total_zb).sum(-1)
-    norm_inter = inter / cnts_a / cnts_b / tau / 2
-
-    # Divide by 2 to correct normalization
-    pairs_mask = (
-        all_labels[label_pairs].unsqueeze(0) != all_labels.view(-1, 1, 1)
-    ).all(dim=1)
-    norm_inter = norm_inter.view(1, -1).repeat(pairs_mask.size(0), 1)
-    norm_inter.masked_fill_(pairs_mask, float("-inf"))
-    norm_msds = msds / cnts.clamp(min=1).pow(2) / tau
-    norm_inter = torch.cat((norm_inter, norm_msds.unsqueeze(1)), dim=1)
-    loss = norm_msds - torch.logsumexp(norm_inter, dim=1)
+    # Off-diagonal entries are the (halved) inter scores, the diagonal is the self term
+    scores = (sums @ sums.T) / (cnts[:, None] * cnts[None, :]) / tau
+    loss = scores.diagonal() - torch.logsumexp(scores, dim=1)
     loss = loss.sum()
     loss = loss / num_labels
     return -loss
