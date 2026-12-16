@@ -194,10 +194,11 @@ class NaryMsdTanimotoWeightedLoss(torch.nn.Module):
     ) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
             tau = self._tau
-            all_labels, sums, cnts = _group_sums(z, labels, self._normalize)
+            all_labels, group_idxs = torch.unique(labels, return_inverse=True)
             num_labels = len(all_labels)
             if num_labels <= 1:
                 return torch.tensor(0.0, device=z.device, dtype=z.dtype)
+            sums, cnts = _group_sums(z, group_idxs, num_labels, self._normalize)
 
             # MSD has shape (L,) since there is one per label, all calculated in
             msds = sums.square().sum(-1)
@@ -330,9 +331,14 @@ class NaryMsdLoss(torch.nn.Module):
             out_weighted=False,
         )
 
-    def forward(self, z: Tensor, labels: Tensor) -> Tensor:
+    # See parallel_nary_msd_loss for the meaning of num_labels
+    def forward(
+        self, z: Tensor, labels: Tensor, num_labels: tp.Optional[int] = None
+    ) -> Tensor:
         with torch.autocast(z.device.type, enabled=False):
             if self._strat == "simple":
+                if num_labels is not None:
+                    raise ValueError("num_labels is only supported by strat='parallel'")
                 return simple_nary_msd_loss(
                     z.float(),
                     labels,
@@ -355,6 +361,7 @@ class NaryMsdLoss(torch.nn.Module):
                     self._out_weighted,
                     self._half_inter_msd,
                     self._normalize,
+                    num_labels,
                 ).to(z.dtype)
             raise ValueError("Unknown Startegy, must be one of 'simple|parallel'")
 
@@ -437,18 +444,19 @@ def _alt_inter_msd(z0: Tensor, z1: Tensor) -> Tensor:
     return 2 * (z0.sum(0) * z1.sum(0)).sum()
 
 
-# Returns the sorted unique labels, the (G, F) sums of the (optionally normalized)
-# embeddings of each label, and the (G,) number of embeddings of each label
+# Returns the (G, F) sums of the (optionally normalized) embeddings of each group, and
+# the (G,) number of embeddings of each group. group_idxs must take the values
+# 0, ..., num_labels - 1. No host-device sync happens here.
 def _group_sums(
-    z: Tensor, labels: Tensor, normalize: bool
-) -> tuple[Tensor, Tensor, Tensor]:
-    all_labels, label_idxs = torch.unique(labels, return_inverse=True)
-    num_labels = len(all_labels)
+    z: Tensor, group_idxs: Tensor, num_labels: int, normalize: bool
+) -> tuple[Tensor, Tensor]:
     if normalize:
         z = torch.nn.functional.normalize(z, p=2.0, dim=-1)
-    sums = z.new_zeros((num_labels, z.size(-1))).index_add_(0, label_idxs, z)
-    cnts = torch.bincount(label_idxs, minlength=num_labels)
-    return all_labels, sums, cnts
+    sums = z.new_zeros((num_labels, z.size(-1))).index_add_(0, group_idxs, z)
+    cnts = group_idxs.new_zeros(num_labels).index_add_(
+        0, group_idxs, torch.ones_like(group_idxs)
+    )
+    return sums, cnts
 
 
 # Parallel N-ary
@@ -458,6 +466,10 @@ def _group_sums(
 #
 # Variation with different normalization, includes msd as last term and does *not* use
 # weights
+#
+# If num_labels is passed, labels must already be the group indices 0, ..., G - 1 with
+# G = num_labels, each present in the batch. This avoids torch.unique, which syncs the
+# host with the device (the mapping can be done on the CPU, e.g. in the dataloader)
 def parallel_nary_msd_loss(
     z: Tensor,
     labels: Tensor,
@@ -468,12 +480,16 @@ def parallel_nary_msd_loss(
     out_weighted: bool = True,
     half_inter_msd: bool = True,
     normalize: bool = True,
+    num_labels: tp.Optional[int] = None,
 ) -> Tensor:
     # make_singletons_zero_norm=False (=1 for singletons) works better it seems
-    all_labels, sums, cnts = _group_sums(z, labels, normalize)
-    num_labels = len(all_labels)
+    group_idxs = labels
+    if num_labels is None:
+        all_labels, group_idxs = torch.unique(labels, return_inverse=True)
+        num_labels = len(all_labels)
     if num_labels <= 1:
         return torch.tensor(0.0, device=z.device, dtype=z.dtype)
+    sums, cnts = _group_sums(z, group_idxs, num_labels, normalize)
 
     # MSD has shape (L,) since there is one per label, all calculated in parallel
     msds = sums.square().sum(-1)
@@ -509,11 +525,16 @@ def lean_parallel_nary_msd_loss(
     labels: Tensor,
     tau: float = 0.1,
     normalize: bool = True,
+    num_labels: tp.Optional[int] = None,
 ) -> Tensor:
-    all_labels, sums, cnts = _group_sums(z, labels, normalize)
-    num_labels = len(all_labels)
+    # See parallel_nary_msd_loss for the meaning of num_labels
+    group_idxs = labels
+    if num_labels is None:
+        all_labels, group_idxs = torch.unique(labels, return_inverse=True)
+        num_labels = len(all_labels)
     if num_labels <= 1:
         return torch.tensor(0.0, device=z.device, dtype=z.dtype)
+    sums, cnts = _group_sums(z, group_idxs, num_labels, normalize)
 
     # Off-diagonal entries are the (halved) inter scores, the diagonal is the self term
     scores = (sums @ sums.T) / (cnts[:, None] * cnts[None, :]) / tau

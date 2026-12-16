@@ -359,3 +359,21 @@ def test_supcon_variants_run() -> None:
     assert torch.isfinite(SupConLoss(sim="msd")(z, labels))
     with pytest.raises(ValueError):
         NaryMsdLoss(strat="other")(z, labels)
+
+
+def test_nary_premapped_labels_match_raw_labels() -> None:
+    z = torch.randn(40, 8, generator=torch.Generator().manual_seed(0))
+    labels = torch.tensor([7, 3, 1000, 3, 7, 42] * 6 + [5, 5, 9, 11])
+    all_labels, group_idxs = torch.unique(labels, return_inverse=True)
+    num_labels = len(all_labels)
+    for kwargs in ({}, {"make_singletons_zero_norm": False, "add_self_term": True}):
+        raw = parallel_nary_msd_loss(z, labels, **kwargs)  # type: ignore
+        mapped = parallel_nary_msd_loss(
+            z, group_idxs, num_labels=num_labels, **kwargs  # type: ignore
+        )
+        torch.testing.assert_close(raw, mapped)
+    raw = lean_parallel_nary_msd_loss(z, labels)
+    mapped = lean_parallel_nary_msd_loss(z, group_idxs, num_labels=num_labels)
+    torch.testing.assert_close(raw, mapped)
+    fast = NaryMsdLoss.fast_variant()
+    torch.testing.assert_close(fast(z, labels), fast(z, group_idxs, num_labels))

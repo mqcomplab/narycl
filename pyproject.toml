@@ -1,7 +1,7 @@
 [project]
 name = "narycl"
 authors = [{name = "Ignacio Pickering", email = "ign.pickering@gmail.com"}]
-license = "MIT"
+license = "GPL-3.0-only"
 description = "Python package narycl"
 requires-python = ">=3.9"
 dynamic = ["version", "readme"]
